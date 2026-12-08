@@ -7,3 +7,4 @@ pyyaml
 pytest
 requests-mock
 pillow
+numpy

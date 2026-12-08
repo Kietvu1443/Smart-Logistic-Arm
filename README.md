@@ -72,3 +72,16 @@ python tools/capture_gui.py
 - **Bỏ ảnh mờ**: bỏ ảnh có điểm Laplacian thấp hơn ngưỡng (tính trên vùng sẽ lưu; tick **Bỏ qua lọc mờ khi chụp tay** để SPACE/nút Chụp luôn lưu, chế độ tự động vẫn lọc); điểm nét hiển thị trực tiếp.
 - **Xoá ảnh vừa chụp** hoàn tác ảnh gần nhất trong phiên; **Mở thư mục** mở `dataset/raw`.
 - Tên file có dấu thời gian, không bao giờ ghi đè. Cài đặt lần trước lưu ở `tools/capture_settings.json`.
+
+## Gán nhãn dữ liệu
+Công cụ gán nhãn YOLO offline (thay Roboflow):
+```
+python -m tools.label_gui
+```
+- Mở ảnh trong `dataset/raw/<lớp>/`; nhãn ghi vào `dataset/labeled/<lớp>/<tên>.txt` (định dạng YOLO). File `.txt` **rỗng** = đã xác nhận ảnh nền (phím **E**); không có file = chưa gán. Chỉ xem ảnh không tạo nhãn.
+- Lớp đọc từ `dataset/data.yaml` (`names`). Chuột trái kéo để vẽ, kéo box để di chuyển, kéo 4 góc để đổi cỡ; lăn chuột zoom, chuột phải (hoặc Space + kéo) để pan, **Vừa khung** để về toàn ảnh.
+- Phím: **A/D** hoặc **←/→** đổi ảnh, **1–9** chọn lớp (đổi lớp box đang chọn), **Del** xoá, **Ctrl+Z/Y** hoàn tác, **Ctrl+C/V** chép box sang ảnh khác, **Enter** nhận gợi ý AI. Tự lưu khi đổi ảnh/đóng.
+- **Gợi ý nhãn (AI)** cần `ultralytics` import được và `models/best.pt`; gợi ý vẽ nét đứt, chỉ được lưu khi nhấn Enter.
+- **Kiểm tra trùng lặp** gắn ⚠ cho ảnh gần giống nhau (dHash, khoảng cách Hamming ≤ 5). Khi xuất, ảnh trùng trong cùng thư mục lớp luôn nằm cùng một tập (tránh rò rỉ train/val).
+- **Xuất dataset** chia train/val/test theo từng thư mục lớp, ghi `dataset/images|labels/{train,val,test}` (tên file có tiền tố thư mục lớp) và **ghi đè** `dataset/data.yaml` (giữ thứ tự `names`). Bỏ qua ảnh chưa gán; ảnh nền (nhãn rỗng) được xuất. Thư mục đích cũ bị xoá sau khi xác nhận.
+- Số box mỗi lớp hiển thị bên phải, đỏ nếu dưới 50.
