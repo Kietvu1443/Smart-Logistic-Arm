@@ -7,3 +7,5 @@ dataset/images/
 dataset/labels/
 samples/
 .claude/
+dataset/raw/
+tools/capture_settings.json

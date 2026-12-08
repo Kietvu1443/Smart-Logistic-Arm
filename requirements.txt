@@ -6,3 +6,4 @@ requests
 pyyaml
 pytest
 requests-mock
+pillow
