@@ -68,6 +68,7 @@ python tools/capture_gui.py
 - Chọn camera (0–3) + độ phân giải → **Kết nối**. Chọn nhãn `box / bag / damaged / no_code`, ảnh lưu vào `dataset/raw/<nhãn>/`.
 - **Chụp** hoặc phím **SPACE**. Mặc định lưu **cả khung hình**. Bật **Cắt vuông giữa** để lưu ô vuông 640×640 ở giữa (nếu camera nhỏ hơn thì lấy cạnh ngắn); khung xanh trên preview luôn hiển thị làm hướng dẫn.
 - **Tự động**: chụp mỗi 0.5–5 giây; tuỳ chọn *Chỉ chụp khi có chuyển động*.
+- **Số ảnh mục tiêu** (mặc định 50, 0 = không giới hạn): chế độ tự động tự tắt và kêu bíp khi nhãn hiện tại đủ ảnh; thanh tiến trình hiện "x / mục tiêu". Chụp tay vẫn chụp được quá mục tiêu.
 - **Bỏ ảnh mờ**: bỏ ảnh có điểm Laplacian thấp hơn ngưỡng (tính trên vùng sẽ lưu; tick **Bỏ qua lọc mờ khi chụp tay** để SPACE/nút Chụp luôn lưu, chế độ tự động vẫn lọc); điểm nét hiển thị trực tiếp.
 - **Xoá ảnh vừa chụp** hoàn tác ảnh gần nhất trong phiên; **Mở thư mục** mở `dataset/raw`.
 - Tên file có dấu thời gian, không bao giờ ghi đè. Cài đặt lần trước lưu ở `tools/capture_settings.json`.

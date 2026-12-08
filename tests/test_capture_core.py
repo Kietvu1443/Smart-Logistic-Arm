@@ -58,7 +58,16 @@ def test_save_square_crop_option(tmp_path):
     assert cv2.imread(p).shape[:2] == (480, 480)
 
 
+def test_target():
+    assert cc.parse_target("50") == 50
+    assert cc.parse_target("") == 0 and cc.parse_target("abc") == 0 and cc.parse_target("-3") == 0
+    assert cc.target_reached(50, 50) and cc.target_reached(51, 50)
+    assert not cc.target_reached(49, 50)
+    assert not cc.target_reached(10**6, 0)   # 0 = không giới hạn
+
+
 def test_new_setting_defaults():
+    assert cc.DEFAULT_SETTINGS["target"] == 50
     assert cc.DEFAULT_SETTINGS["square_crop"] is False
     assert cc.DEFAULT_SETTINGS["manual_skip_blur"] is False
 

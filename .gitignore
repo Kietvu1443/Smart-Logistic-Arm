@@ -9,3 +9,4 @@ samples/
 .claude/
 dataset/raw/
 tools/capture_settings.json
+.venv/

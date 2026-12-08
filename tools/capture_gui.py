@@ -47,6 +47,7 @@ class App:
         self.motion_thr = s["motion_thr"]
         self.v_blur_on = tk.BooleanVar(value=s["blur_filter"])
         self.v_blur_thr = tk.DoubleVar(value=s["blur_thr"])
+        self.v_target = tk.StringVar(value=str(s["target"]))
         self.v_crop = tk.BooleanVar(value=s["square_crop"])
         self.v_skip_blur = tk.BooleanVar(value=s["manual_skip_blur"])
         self.v_status = tk.StringVar(value="Chưa kết nối camera")
@@ -91,6 +92,15 @@ class App:
                  label="Khoảng cách (giây)", takefocus=0).pack(fill="x")
         ttk.Checkbutton(f, text="Chỉ chụp khi có chuyển động", variable=self.v_motion,
                         takefocus=0).pack(anchor="w")
+        g = ttk.Frame(f)
+        g.pack(fill="x")
+        ttk.Label(g, text="Số ảnh mục tiêu (0 = không giới hạn)").pack(side="left")
+        ttk.Spinbox(g, from_=0, to=100000, width=6, textvariable=self.v_target, takefocus=0,
+                    command=self._refresh_counts).pack(side="left", padx=4)
+        self.bar = ttk.Progressbar(f, mode="determinate")
+        self.bar.pack(fill="x", pady=2)
+        self.lbl_progress = ttk.Label(f, text="")
+        self.lbl_progress.pack(anchor="w")
 
         f = box("Lọc ảnh mờ")
         ttk.Checkbutton(f, text="Bỏ ảnh mờ", variable=self.v_blur_on, takefocus=0).pack(anchor="w")
@@ -154,9 +164,29 @@ class App:
             subprocess.Popen(["xdg-open", RAW])
 
     def _refresh_counts(self):
-        c = cc.count_images(RAW)
+        c = self.counts = cc.count_images(RAW)
+        self._update_progress()
         self.v_counts.set("Tổng: %d\n" % sum(c.values()) + "\n".join(
             ("▶ " if l == self.v_label.get() else "   ") + "%s: %d" % (l, n) for l, n in c.items()))
+
+    def _target(self):
+        return cc.parse_target(self.v_target.get())
+
+    def _update_progress(self):
+        n, t = self.counts[self.v_label.get()], self._target()
+        self.bar.config(maximum=t or 1, value=min(n, t) if t else 0)
+        self.lbl_progress.config(text="%s: %d / %s" % (self.v_label.get(), n, t if t else "∞"))
+
+    def _stop_if_done(self):
+        """Tự động dừng + báo khi nhãn hiện tại đủ mục tiêu. Trả về True nếu đã dừng."""
+        t = self._target()
+        if self.v_auto.get() and cc.target_reached(self.counts[self.v_label.get()], t):
+            self.v_auto.set(False)
+            self.msg = "Hoàn thành: đủ %d ảnh cho '%s'" % (t, self.v_label.get())
+            log.info("target reached: %s %d", self.v_label.get(), t)
+            self.root.bell()
+            return True
+        return False
 
     # ---- vòng lặp UI (không chặn) ----
     msg = "Chưa kết nối camera"
@@ -176,11 +206,14 @@ class App:
             moved = cc.has_motion(self.prev, frame, self.motion_thr)
             self.prev, self.prev_t = frame, now
             self.moved = moved
+        if self._stop_if_done():
+            return
         if self.v_auto.get() and now - self.last_auto >= self.v_interval.get():
             if self.v_motion.get() and not getattr(self, "moved", False):
                 self.msg = "Bỏ qua: không có chuyển động"
             else:
                 self.capture(auto=True)
+                self._stop_if_done()
             self.last_auto = now
 
     def _show(self, frame, now):
@@ -204,7 +237,7 @@ class App:
             "auto": self.v_auto.get(), "interval": self.v_interval.get(),
             "motion_only": self.v_motion.get(), "motion_thr": self.motion_thr,
             "blur_filter": self.v_blur_on.get(), "blur_thr": self.v_blur_thr.get(),
-            "square_crop": self.v_crop.get(), "manual_skip_blur": self.v_skip_blur.get()})
+            "target": self._target(), "square_crop": self.v_crop.get(), "manual_skip_blur": self.v_skip_blur.get()})
         self.cam.stop()
         self.root.destroy()
 
