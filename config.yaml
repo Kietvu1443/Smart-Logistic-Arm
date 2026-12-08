@@ -1,0 +1,24 @@
+# Cấu hình hệ thống phân loại bưu kiện
+zones:            # toạ độ thả (mm) trong hệ toạ độ của cánh tay
+  A: {x: 200, y: 100}
+  B: {x: 200, y: 0}
+  C: {x: 200, y: -100}
+  REJECT: {x: 0, y: 200}
+
+origin_to_zone: {HN: A, HCM: B, DN: C}   # nơi gửi -> vùng
+
+thresholds:
+  max_weight_kg: 2.0     # TODO: đặt tải trọng thật của cánh tay (hiện là giá trị tạm)
+  reject_risk: 60        # risk > 60 -> REJECT
+  qr_max_failures: 3
+  esp32_timeout_s: 10
+
+coords:   # shortcut: tuyến tính; nếu camera nghiêng hãy nâng cấp lên homography
+  mm_per_px: 0.5
+  origin_x: 0.0
+  origin_y: 0.0
+
+serial: {port: COM5, baud: 115200}
+backend: {url: "http://localhost:8000", poll_interval_s: 1.0}
+yolo: {weights: models/best.pt}
+camera: {source: samples}   # thư mục ảnh (sim) hoặc số webcam, vd 0

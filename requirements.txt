@@ -1,0 +1,8 @@
+ultralytics
+opencv-python
+scikit-fuzzy
+pyserial
+requests
+pyyaml
+pytest
+requests-mock

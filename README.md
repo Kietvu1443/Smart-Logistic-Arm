@@ -1,3 +1,57 @@
-# Smart-Logistic-Arm
+# Smart-Logistic-Arm – "bộ não" phân loại bưu kiện
 
-Parcel sorting robot arm brain.
+YOLO tìm bưu kiện → QR chọn vùng → logic mờ đánh giá rủi ro/lực kẹp → FSM chạy chu trình → gửi lệnh cho ESP32-S3 và báo trạng thái lên backend.
+
+> **Chưa kiểm chứng:** chưa chạy với phần cứng thật hay model YOLO đã huấn luyện. Phần YOLO chỉ được test bằng detector giả; phần còn lại có test tự động (`pytest -q`).
+
+## Cài đặt
+```
+pip install -r requirements.txt
+```
+
+## Chạy
+1. Gán nhãn + huấn luyện: xem `docs/roboflow_labeling.md` → có `models/best.pt`.
+2. Giả lập (camera = ảnh trong thư mục `samples/`, cân/ESP32 giả, không cần backend):
+   ```
+   python main.py --sim
+   ```
+   Thiếu `models/best.pt` thì chương trình thoát kèm thông báo "run train.py".
+3. Thật: `python main.py` (webcam, cổng serial, backend theo `config.yaml`).
+
+Test: `pytest -q`.
+
+## Cấu hình (`config.yaml`)
+- `zones`: vùng thả A/B/C/REJECT (mm).
+- `origin_to_zone`: nơi gửi trong QR → vùng, vd `HN: A`.
+- `thresholds.max_weight_kg`: **giá trị tạm 2 kg – hãy đặt tải trọng thật**. `reject_risk: 60`, `qr_max_failures: 3`.
+- `coords`: đổi pixel → mm tuyến tính (`mm_per_px`, `origin_x`, `origin_y`). Camera nghiêng thì cần homography.
+- `serial`, `backend`, `yolo.weights`, `camera.source`.
+
+QR có dạng `P001|HN` (mã kiện | nơi gửi). Nơi gửi lạ, sai định dạng hoặc không đọc được = lỗi QR; 3 lần lỗi → ERROR → vùng REJECT.
+
+## Logic mờ
+Đầu vào: cân nặng 0–5 kg, độ tin cậy YOLO 0–1. Đầu ra: risk 0–100 (> 60 thì REJECT), lực kẹp %, tốc độ %. Lớp `bag` kẹp nhẹ hơn `box` (×0.7); `damaged` đi thẳng REJECT. Dùng scikit-fuzzy, lỗi thì tự chuyển sang luật viết tay; biến `fuzzy.controller.engine` cho biết bộ nào đang chạy (`skfuzzy` hoặc `fallback`).
+
+## FSM
+```
+IDLE -> DETECT -> SCAN -> WEIGH -> DECIDE -> PICK -> PLACE -> IDLE
+          |         |                          |
+      damaged   3 lỗi QR                  ESP32 lỗi
+          v         v                          v
+        PICK(REJECT) ERROR -> PICK(REJECT)   ERROR -> IDLE
+Bất kỳ lúc nào: manual_on / estop -> MANUAL;  manual_off -> IDLE
+```
+
+## Giao thức serial ESP32-S3 (USB-CDC, 115200)
+Brain gửi 1 dòng JSON kết thúc `\n`:
+```
+{"x": 50.0, "y": 100.0, "zone": "B", "grip": 60, "speed": 80}
+```
+`x,y` = vị trí lấy (mm), `zone` = A/B/C/REJECT, `grip`/`speed` = %. ESP32 trả 1 dòng: `DONE` hoặc `ERR:<lý do>`. Quá thời gian chờ (`esp32_timeout_s`) = lỗi. Firmware không nằm trong repo.
+
+## REST backend
+- `POST {url}/api/state` mỗi lần đổi trạng thái: `{"state": "PICK", "parcel": "P001", "zone": "A", ...}`.
+- `GET {url}/api/manual` (hỏi ~1 giây/lần) trả `{}` hoặc một lệnh:
+  `{"cmd":"manual_on"}`, `{"cmd":"manual_off"}`, `{"cmd":"pick","x":..,"y":..,"zone":"A"}`, `{"cmd":"estop"}`.
+  Sau `estop` phải `manual_off` mới chạy lại; trong lúc estop lệnh `pick` bị bỏ qua.
+- Backend lỗi chỉ ghi log, robot vẫn chạy. Backend không nằm trong repo.
