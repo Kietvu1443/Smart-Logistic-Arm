@@ -45,12 +45,22 @@ def test_save_count_undo(tmp_path):
     p1 = s.save(noisy(), "bag")
     p2 = s.save(noisy(), "bag")
     s.save(noisy(), "box")
-    assert cv2.imread(p1).shape[:2] == (480, 480)
+    assert cv2.imread(p1).shape[:2] == (480, 640)   # mặc định: cả khung hình
     assert cc.count_images(str(tmp_path))["bag"] == 2
     assert s.undo_last().endswith(".jpg")      # box
     assert s.undo_last() == p2 and not os.path.exists(p2)
     assert s.undo_last() == p1
     assert s.undo_last() is None
+
+
+def test_save_square_crop_option(tmp_path):
+    p = cc.Saver(str(tmp_path)).save(noisy(), "box", crop=True)
+    assert cv2.imread(p).shape[:2] == (480, 480)
+
+
+def test_new_setting_defaults():
+    assert cc.DEFAULT_SETTINGS["square_crop"] is False
+    assert cc.DEFAULT_SETTINGS["manual_skip_blur"] is False
 
 
 def test_settings_roundtrip(tmp_path):

@@ -17,6 +17,7 @@ DEFAULT_SETTINGS = {
     "camera": 0, "resolution": "1280x720", "label": "box", "auto": False,
     "interval": 2.0, "motion_only": False, "motion_thr": 4.0,
     "blur_filter": True, "blur_thr": 100.0,
+    "square_crop": False, "manual_skip_blur": False,
 }
 
 
@@ -71,15 +72,15 @@ def count_images(root):
 
 
 class Saver:
-    """Lưu ảnh đã cắt giữa và nhớ danh sách để hoàn tác."""
+    """Lưu ảnh (mặc định cả khung hình, tuỳ chọn cắt vuông giữa) và nhớ danh sách để hoàn tác."""
 
     def __init__(self, root):
         self.root = root
         self.history = []
 
-    def save(self, frame, label, now=None):
+    def save(self, frame, label, now=None, crop=False):
         path = make_path(self.root, label, now)
-        ok, buf = cv2.imencode(".jpg", center_crop(frame))
+        ok, buf = cv2.imencode(".jpg", center_crop(frame) if crop else frame)
         if not ok:
             raise RuntimeError("encode failed")
         buf.tofile(path)  # tofile an toàn với đường dẫn Unicode trên Windows

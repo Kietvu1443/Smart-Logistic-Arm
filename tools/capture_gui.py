@@ -47,6 +47,8 @@ class App:
         self.motion_thr = s["motion_thr"]
         self.v_blur_on = tk.BooleanVar(value=s["blur_filter"])
         self.v_blur_thr = tk.DoubleVar(value=s["blur_thr"])
+        self.v_crop = tk.BooleanVar(value=s["square_crop"])
+        self.v_skip_blur = tk.BooleanVar(value=s["manual_skip_blur"])
         self.v_status = tk.StringVar(value="Chưa kết nối camera")
         self.v_counts = tk.StringVar()
 
@@ -80,6 +82,7 @@ class App:
             ttk.Radiobutton(f, text=l, value=l, variable=self.v_label, takefocus=0,
                             command=self._refresh_counts).grid(row=i // 2, column=i % 2, sticky="w", padx=6)
 
+        ttk.Checkbutton(p, text="Cắt vuông giữa", variable=self.v_crop, takefocus=0).pack(anchor="w")
         ttk.Button(p, text="Chụp (SPACE)", command=self.capture, takefocus=0).pack(fill="x", pady=3)
 
         f = box("Tự động")
@@ -91,6 +94,8 @@ class App:
 
         f = box("Lọc ảnh mờ")
         ttk.Checkbutton(f, text="Bỏ ảnh mờ", variable=self.v_blur_on, takefocus=0).pack(anchor="w")
+        ttk.Checkbutton(f, text="Bỏ qua lọc mờ khi chụp tay", variable=self.v_skip_blur,
+                        takefocus=0).pack(anchor="w")
         tk.Scale(f, from_=0, to=500, orient="horizontal", variable=self.v_blur_thr,
                  label="Ngưỡng (Laplacian)", takefocus=0).pack(fill="x")
         self.lbl_blur = ttk.Label(f, text="Độ nét: -")
@@ -115,16 +120,21 @@ class App:
         log.info("connect camera %s %s -> %s", self.v_cam.get(), self.v_res.get(), ok)
         self.msg = self.cam_state
 
+    def _saved_region(self, frame):
+        """Vùng sẽ được lưu: cả khung hình hoặc ô vuông giữa."""
+        return cc.center_crop(frame) if self.v_crop.get() else frame
+
     def capture(self, auto=False):
         frame = self.cam.latest()
         if frame is None:
             self.msg = "Chưa có hình từ camera"
             return False
-        score = cc.blur_score(cc.center_crop(frame))
-        if self.v_blur_on.get() and score < self.v_blur_thr.get():
+        score = cc.blur_score(self._saved_region(frame))
+        skip_filter = not auto and self.v_skip_blur.get()   # SPACE/nút Chụp bỏ qua lọc mờ nếu bật
+        if self.v_blur_on.get() and not skip_filter and score < self.v_blur_thr.get():
             self.msg = "Bỏ qua: ảnh mờ (%.0f)" % score
             return False
-        path = self.saver.save(frame, self.v_label.get())
+        path = self.saver.save(frame, self.v_label.get(), crop=self.v_crop.get())
         self.flash_until = time.monotonic() + FLASH_S
         self.msg = "Đã lưu: " + os.path.basename(path)
         self._refresh_counts()
@@ -174,7 +184,7 @@ class App:
             self.last_auto = now
 
     def _show(self, frame, now):
-        self.blur = cc.blur_score(cc.center_crop(frame))
+        self.blur = cc.blur_score(self._saved_region(frame))
         ok = self.blur >= self.v_blur_thr.get()
         self.lbl_blur.config(text="Độ nét: %.0f (%s)" % (self.blur, "nét" if ok else "mờ"))
         h, w = frame.shape[:2]
@@ -193,7 +203,8 @@ class App:
             "camera": self.v_cam.get(), "resolution": self.v_res.get(), "label": self.v_label.get(),
             "auto": self.v_auto.get(), "interval": self.v_interval.get(),
             "motion_only": self.v_motion.get(), "motion_thr": self.motion_thr,
-            "blur_filter": self.v_blur_on.get(), "blur_thr": self.v_blur_thr.get()})
+            "blur_filter": self.v_blur_on.get(), "blur_thr": self.v_blur_thr.get(),
+            "square_crop": self.v_crop.get(), "manual_skip_blur": self.v_skip_blur.get()})
         self.cam.stop()
         self.root.destroy()
 

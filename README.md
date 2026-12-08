@@ -66,8 +66,8 @@ python tools/capture_gui.py
 <!-- TODO: chụp màn hình app và lưu vào docs/capture_gui.png -->
 
 - Chọn camera (0–3) + độ phân giải → **Kết nối**. Chọn nhãn `box / bag / damaged / no_code`, ảnh lưu vào `dataset/raw/<nhãn>/`.
-- **Chụp** hoặc phím **SPACE**. Ảnh lưu là vùng vuông 640×640 ở giữa khung hình (khung xanh trên preview; nếu camera nhỏ hơn thì lấy cạnh ngắn).
+- **Chụp** hoặc phím **SPACE**. Mặc định lưu **cả khung hình**. Bật **Cắt vuông giữa** để lưu ô vuông 640×640 ở giữa (nếu camera nhỏ hơn thì lấy cạnh ngắn); khung xanh trên preview luôn hiển thị làm hướng dẫn.
 - **Tự động**: chụp mỗi 0.5–5 giây; tuỳ chọn *Chỉ chụp khi có chuyển động*.
-- **Bỏ ảnh mờ**: bỏ ảnh có điểm Laplacian thấp hơn ngưỡng (áp dụng cả khi chụp tay); điểm nét hiển thị trực tiếp.
+- **Bỏ ảnh mờ**: bỏ ảnh có điểm Laplacian thấp hơn ngưỡng (tính trên vùng sẽ lưu; tick **Bỏ qua lọc mờ khi chụp tay** để SPACE/nút Chụp luôn lưu, chế độ tự động vẫn lọc); điểm nét hiển thị trực tiếp.
 - **Xoá ảnh vừa chụp** hoàn tác ảnh gần nhất trong phiên; **Mở thư mục** mở `dataset/raw`.
 - Tên file có dấu thời gian, không bao giờ ghi đè. Cài đặt lần trước lưu ở `tools/capture_settings.json`.
