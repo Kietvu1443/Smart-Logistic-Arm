@@ -55,3 +55,19 @@ Brain gửi 1 dòng JSON kết thúc `\n`:
   `{"cmd":"manual_on"}`, `{"cmd":"manual_off"}`, `{"cmd":"pick","x":..,"y":..,"zone":"A"}`, `{"cmd":"estop"}`.
   Sau `estop` phải `manual_off` mới chạy lại; trong lúc estop lệnh `pick` bị bỏ qua.
 - Backend lỗi chỉ ghi log, robot vẫn chạy. Backend không nằm trong repo.
+
+## Chụp ảnh dataset (GUI)
+Công cụ chụp ảnh huấn luyện YOLO bằng webcam:
+```
+pip install -r requirements.txt
+python tools/capture_gui.py
+```
+![Ảnh chụp màn hình giao diện chụp ảnh](docs/capture_gui.png)
+<!-- TODO: chụp màn hình app và lưu vào docs/capture_gui.png -->
+
+- Chọn camera (0–3) + độ phân giải → **Kết nối**. Chọn nhãn `box / bag / damaged / no_code`, ảnh lưu vào `dataset/raw/<nhãn>/`.
+- **Chụp** hoặc phím **SPACE**. Ảnh lưu là vùng vuông 640×640 ở giữa khung hình (khung xanh trên preview; nếu camera nhỏ hơn thì lấy cạnh ngắn).
+- **Tự động**: chụp mỗi 0.5–5 giây; tuỳ chọn *Chỉ chụp khi có chuyển động*.
+- **Bỏ ảnh mờ**: bỏ ảnh có điểm Laplacian thấp hơn ngưỡng (áp dụng cả khi chụp tay); điểm nét hiển thị trực tiếp.
+- **Xoá ảnh vừa chụp** hoàn tác ảnh gần nhất trong phiên; **Mở thư mục** mở `dataset/raw`.
+- Tên file có dấu thời gian, không bao giờ ghi đè. Cài đặt lần trước lưu ở `tools/capture_settings.json`.
