@@ -59,16 +59,17 @@ Brain gửi 1 dòng JSON kết thúc `\n`:
   Sau `estop` phải `manual_off` mới chạy lại; trong lúc estop lệnh `pick` bị bỏ qua.
 - Backend lỗi chỉ ghi log, robot vẫn chạy. Backend không nằm trong repo.
 
-## Xem live / test model
-
-Chạy `models/best.pt` trực tiếp trên camera, không cần FSM/ESP32:
+## Xem live / test model (GUI)
 
 ```
-python tools/live_detect.py [--cam 0|video.mp4|thư_mục] [--model models/best.pt] [--conf 0.25] [--width W --height H]
+python tools/live_detect_gui.py
 ```
 
-Vẽ mọi box + `class conf`, đọc QR trong từng box, HUD có FPS, ms suy luận, số box, ngưỡng conf, thiết bị.
-Phím: `q` thoát | `s` lưu ảnh gốc vào `dataset/raw/box/live_<ms>.jpg` | `+`/`-` đổi conf (0.05) | `p` tạm dừng.
+Chạy `models/best.pt` trực tiếp trên webcam / video / thư mục ảnh, không cần FSM/ESP32. Video bên trái, điều khiển bên phải:
+chọn camera (dò 0-5, nút "Làm mới"), độ phân giải (hiện độ phân giải thực tế), model, ngưỡng conf, bật/tắt QR / FPS / lật gương.
+Box tô màu theo conf (xanh = cao, vàng = vừa, cam = thấp); thống kê FPS, ms suy luận, số box, QR cuối (+ vùng nếu đúng `P001|HN`).
+Phím: `SPACE` chụp (ảnh gốc -> `dataset/raw/box/live_<ms>.jpg`) | `P` tạm dừng | `Q`/`Esc` thoát.
+Cài đặt nhớ trong `tools/live_detect_settings.json` (bị gitignore). Logic ở `tools/live_core.py`.
 
 ## Chụp ảnh dataset (GUI)
 Công cụ chụp ảnh huấn luyện YOLO bằng webcam:

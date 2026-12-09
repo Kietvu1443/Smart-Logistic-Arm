@@ -13,3 +13,6 @@ tools/capture_settings.json
 tools/label_settings.json
 dataset/labeled/
 dist/
+
+CLAUDE.md
+tools/live_detect_settings.json
