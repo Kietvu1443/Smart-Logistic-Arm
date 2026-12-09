@@ -1,9 +1,6 @@
-# Dataset YOLOv8 (xuất từ Roboflow, giải nén vào dataset/)
 path: dataset
 train: images/train
 val: images/val
+test: images/test
 names:
   0: box
-  1: bag
-  2: damaged
-  3: no_code

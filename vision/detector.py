@@ -1,4 +1,5 @@
 """YOLO phát hiện bưu kiện (ultralytics thật, không có bản giả)."""
+import time
 from dataclasses import dataclass
 
 
@@ -8,18 +9,34 @@ class Detection:
     conf: float
     cx: float    # tâm bbox (pixel)
     cy: float
+    w: float = 0.0   # kích thước bbox (pixel), chỉ dùng để vẽ
+    h: float = 0.0
 
 
 class YoloDetector:
-    def __init__(self, weights):
+    def __init__(self, weights, device="auto", half=True):
+        import logging
+        import numpy as np
+        import torch
         from ultralytics import YOLO
+        if device == "auto":
+            device = "cuda:0" if torch.cuda.is_available() else "cpu"
+        self.device = device
+        self.half = bool(half) and device.startswith("cuda")
         self.model = YOLO(weights)
+        self.infer_ms = 0.0
+        name = torch.cuda.get_device_name(device) if device.startswith("cuda") else "CPU"
+        self.label = "%s (%s), %s" % (device, name, "fp16" if self.half else "fp32")
+        logging.getLogger(__name__).info("YOLO on %s", self.label)
+        self.detect(np.zeros((640, 640, 3), np.uint8))   # warm-up
 
     def detect(self, frame):
         """Trả về Detection có conf cao nhất, hoặc None."""
-        r = self.model(frame, verbose=False)[0]
+        t0 = time.perf_counter()
+        r = self.model.predict(frame, device=self.device, quantize=16 if self.half else None, verbose=False)[0]
+        self.infer_ms = (time.perf_counter() - t0) * 1000
         if len(r.boxes) == 0:
             return None
         i = int(r.boxes.conf.argmax())
-        cx, cy = r.boxes.xywh[i][:2].tolist()
-        return Detection(r.names[int(r.boxes.cls[i])], float(r.boxes.conf[i]), cx, cy)
+        cx, cy, w, h = r.boxes.xywh[i].tolist()
+        return Detection(r.names[int(r.boxes.cls[i])], float(r.boxes.conf[i]), cx, cy, w, h)

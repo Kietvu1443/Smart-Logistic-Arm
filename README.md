@@ -5,9 +5,12 @@ YOLO tìm bưu kiện → QR chọn vùng → logic mờ đánh giá rủi ro/l�
 > **Chưa kiểm chứng:** chưa chạy với phần cứng thật hay model YOLO đã huấn luyện. Phần YOLO chỉ được test bằng detector giả; phần còn lại có test tự động (`pytest -q`).
 
 ## Cài đặt
+Cài PyTorch CUDA trước (GPU NVIDIA), rồi mới cài phần còn lại:
 ```
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
 pip install -r requirements.txt
 ```
+`yolo.device` trong `config.yaml`: `auto` (cuda:0 nếu có, không thì cpu), `cpu` hoặc `cuda:0`; `yolo.half` bật fp16 trên cuda.
 
 ## Chạy
 1. Gán nhãn + huấn luyện: xem `docs/roboflow_labeling.md` → có `models/best.pt`.
