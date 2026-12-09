@@ -9,3 +9,7 @@ samples/
 .claude/
 dataset/raw/
 tools/capture_settings.json
+.venv/
+tools/label_settings.json
+dataset/labeled/
+dist/

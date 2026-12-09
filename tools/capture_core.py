@@ -17,7 +17,7 @@ DEFAULT_SETTINGS = {
     "camera": 0, "resolution": "1280x720", "label": "box", "auto": False,
     "interval": 2.0, "motion_only": False, "motion_thr": 4.0,
     "blur_filter": True, "blur_thr": 100.0,
-    "square_crop": False, "manual_skip_blur": False,
+    "square_crop": False, "manual_skip_blur": False, "target": 50,
 }
 
 
@@ -62,6 +62,19 @@ def make_path(root, label, now=None):
         path = os.path.join(folder, "%s_%d.jpg" % (base, n))
         n += 1
     return path
+
+
+def parse_target(text):
+    """Đọc số ảnh mục tiêu từ ô nhập; sai/âm -> 0 (không giới hạn)."""
+    try:
+        return max(0, int(float(text)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def target_reached(count, target):
+    """target = 0 nghĩa là không giới hạn."""
+    return target > 0 and count >= target
 
 
 def count_images(root):
