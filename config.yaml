@@ -20,5 +20,5 @@ coords:   # shortcut: tuyến tính; nếu camera nghiêng hãy nâng cấp lên
 
 serial: {port: COM5, baud: 115200}
 backend: {url: "http://localhost:8000", poll_interval_s: 1.0}
-yolo: {weights: models/best.pt}
-camera: {source: samples}   # thư mục ảnh (sim) hoặc số webcam, vd 0
+yolo: {weights: models/best.pt, device: auto, half: true}   # device: auto|cpu|cuda:0; half chỉ có tác dụng trên cuda
+camera: {source: dataset/raw/box}   # thư mục ảnh (sim) hoặc số webcam, vd 0

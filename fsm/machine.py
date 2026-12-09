@@ -35,6 +35,8 @@ class Brain:
     def _reset(self):
         self.frame = self.det = self.zone = self.parcel_id = None
         self.weight = 0.0
+        self.risk = None
+        self.qr_text = ""
         self.grip = self.speed = 50.0
         self.qr_fails = 0
         self.hw_error = ""
@@ -107,7 +109,8 @@ class Brain:
             self._go(State.SCAN)
 
     def _do_scan(self):
-        parsed = parse_payload(decode_qr(self.frame))
+        self.qr_text = decode_qr(self.frame)
+        parsed = parse_payload(self.qr_text)
         zone = zone_for_origin(parsed[1], self.cfg["origin_to_zone"]) if parsed else None
         if zone:
             self.parcel_id, self.zone = parsed[0], zone
@@ -129,6 +132,7 @@ class Brain:
     def _do_decide(self):
         t = self.cfg["thresholds"]
         risk, self.grip, self.speed = assess(self.weight, self.det.conf, self.det.cls)
+        self.risk = risk
         if self.weight > t["max_weight_kg"] or risk > t["reject_risk"]:
             self.zone = "REJECT"
         self._go(State.PICK, risk=round(risk))

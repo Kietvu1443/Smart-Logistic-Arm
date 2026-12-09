@@ -1,3 +1,4 @@
+# torch KHÔNG nằm ở đây: cài bản CUDA trước (xem README), nếu không ultralytics sẽ kéo bản CPU.
 ultralytics
 opencv-python
 scikit-fuzzy
