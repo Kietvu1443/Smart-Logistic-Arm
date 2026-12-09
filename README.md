@@ -59,6 +59,17 @@ Brain gửi 1 dòng JSON kết thúc `\n`:
   Sau `estop` phải `manual_off` mới chạy lại; trong lúc estop lệnh `pick` bị bỏ qua.
 - Backend lỗi chỉ ghi log, robot vẫn chạy. Backend không nằm trong repo.
 
+## Xem live / test model
+
+Chạy `models/best.pt` trực tiếp trên camera, không cần FSM/ESP32:
+
+```
+python tools/live_detect.py [--cam 0|video.mp4|thư_mục] [--model models/best.pt] [--conf 0.25] [--width W --height H]
+```
+
+Vẽ mọi box + `class conf`, đọc QR trong từng box, HUD có FPS, ms suy luận, số box, ngưỡng conf, thiết bị.
+Phím: `q` thoát | `s` lưu ảnh gốc vào `dataset/raw/box/live_<ms>.jpg` | `+`/`-` đổi conf (0.05) | `p` tạm dừng.
+
 ## Chụp ảnh dataset (GUI)
 Công cụ chụp ảnh huấn luyện YOLO bằng webcam:
 ```
