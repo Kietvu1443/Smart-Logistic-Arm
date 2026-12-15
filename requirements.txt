@@ -2,6 +2,7 @@
 ultralytics
 opencv-python
 scikit-fuzzy
+scipy
 pyserial
 requests
 pyyaml
