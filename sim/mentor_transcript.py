@@ -4,8 +4,9 @@ from collections import deque
 
 
 class MentorTranscript:
-    def __init__(self, *fragments):
+    def __init__(self, *fragments, on_write=None):
         self._incoming = deque(fragments)
+        self._on_write = on_write
         self.writes = []
         self.connected = True
 
@@ -24,6 +25,8 @@ class MentorTranscript:
     def write(self, data):
         self._require_connection()
         self.writes.append(data)
+        if self._on_write is not None:
+            self._incoming.extend(self._on_write(data))
         return len(data)
 
     def _require_connection(self):

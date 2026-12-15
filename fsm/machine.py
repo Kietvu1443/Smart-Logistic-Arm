@@ -24,10 +24,11 @@ class State(Enum):
 
 
 class Brain:
-    def __init__(self, cfg, camera, detector, scale, esp32, backend=None):
+    def __init__(self, cfg, camera, detector, scale, esp32, backend=None, *, supervisor=None):
         self.cfg, self.camera, self.detector = cfg, camera, detector
         self.scale, self.esp32, self.backend = scale, esp32, backend
         self.mentor = esp32 if isinstance(esp32, MentorAdapter) else None
+        self._supervisor = supervisor
         self.state = State.IDLE
         self.estopped = False
         self._last_poll = 0.0
@@ -61,6 +62,11 @@ class Brain:
 
     def step(self):
         """Chạy đúng một bước; gọi lặp trong vòng lặp chính."""
+        self._step()
+        if self._supervisor is not None:
+            self._supervisor.brain_progress()
+
+    def _step(self):
         before = self.state
         self._poll_manual()
         if self.mentor:
@@ -90,6 +96,8 @@ class Brain:
             # Hủy trước khi đọc phản hồi có thể chuyển job sang pha đặt.
             self.mentor.cancel(self._job_id)
         if cmd == "estop":
+            if self._supervisor is not None:
+                self._supervisor.request_stop()
             self.estopped = True
             self._go(State.MANUAL, estop=True)
         elif cmd == "manual_on" and self.state != State.MANUAL:

@@ -8,6 +8,7 @@ and bounded write(bytes), and raise OSError when the link is lost.
 import re
 from dataclasses import dataclass
 from threading import Lock
+from uuid import uuid4
 from weakref import WeakValueDictionary
 
 
@@ -116,3 +117,115 @@ class MentorSession:
                     raise ProtocolError("non-printable serial data")
                 events.append(parse_event(line.decode("ascii")))
         return events, not chunk and not self._partial
+
+
+_FIELD = re.compile(r"[A-Za-z0-9_,|.\-]+")
+_VERB = re.compile(r"[A-Z]+")
+
+
+def v3_frame(verb, *fields):
+    """Encode a complete v3 frame, counting all bytes before LF."""
+    if not _VERB.fullmatch(verb) or not all(_FIELD.fullmatch(field) for field in fields):
+        raise ProtocolError("invalid v3 field")
+    frame = ":".join(("V3", verb, *fields)).encode("ascii")
+    if len(frame) > MAX_COMMAND:
+        raise ProtocolError("v3 frame exceeds the serial length limit")
+    return frame + b"\n"
+
+
+class MentorV3Session(MentorSession):
+    """Own one offline stream and establish authority explicitly."""
+
+    def __init__(self, transport, *, nonce=lambda: uuid4().hex):
+        super().__init__(transport)
+        self._nonce = nonce
+        self._client = self._challenge = self.session_id = None
+        self._seq = 0
+        self._discard_line = False
+
+    def invalidate(self):
+        self._client = self._challenge = self.session_id = None
+
+    def begin(self):
+        self.invalidate()
+        client = self._nonce()
+        if not TOKEN.fullmatch(client):
+            raise ProtocolError("invalid client nonce")
+        self.send(v3_frame("HELLO", client))
+        self._client = client
+
+    def command(self, verb, *fields):
+        if self.session_id is None or self._seq >= 0xFFFFFFFF:
+            raise ProtocolError("v3 control authority unavailable")
+        if verb not in ("HB", "RESET", "TARE", "ARM", "STATUS", "JOB", "CANCEL", "BELT"):
+            raise ProtocolError("invalid v3 command")
+        seq = self._seq + 1
+        frame = v3_frame(verb, self.session_id, str(seq), *fields)
+        try:
+            self.send(frame)
+        except OSError:
+            self.invalidate()
+            raise
+        self._seq = seq
+        return seq
+
+    def stop(self):
+        # Poison any partial command before framing the independent STOP.
+        self.send(b"\x00\nSTOP\n")
+
+    def receive(self):
+        try:
+            chunk = self._transport.read(4096)
+        except OSError:
+            self.invalidate()
+            raise
+        events = []
+        for byte in chunk:
+            if byte != 10:
+                if not self._discard_line:
+                    if len(self._partial) == MAX_COMMAND + 1:
+                        self._partial = b""
+                        self._discard_line = True
+                    else:
+                        self._partial += bytes((byte,))
+                continue
+            if self._discard_line:
+                events.append(("MALFORMED", ()))
+            elif self._partial:
+                events.extend(self._receive_line(self._partial.removesuffix(b"\r")))
+            self._partial = b""
+            self._discard_line = False
+        return events, not chunk and not self._partial and not self._discard_line
+
+    def _receive_line(self, line):
+        if line == b"BOOT":
+            self.invalidate()
+            return [("BOOT", ())]
+        if not line.startswith(b"V3:"):
+            return [("TELEMETRY", (line,))]
+        try:
+            _, verb, *fields = line.decode("ascii").split(":")
+            v3_frame(verb, *fields)
+        except (UnicodeError, ProtocolError):
+            return [("MALFORMED", ())]
+        if verb == "CHALLENGE":
+            if (len(fields) == 2 and self._client is not None and fields[0] == self._client
+                    and self._challenge is None and TOKEN.fullmatch(fields[1])):
+                self.send(v3_frame("SESSION", *fields))
+                self._challenge = fields[1]
+        elif verb == "SESSION":
+            if (len(fields) == 3 and self._challenge is not None
+                    and fields[:2] == [self._client, self._challenge] and TOKEN.fullmatch(fields[2])):
+                self.session_id = fields[2]
+                self._client = self._challenge = None
+                self._seq = 0
+                return [("SESSION", (self.session_id,))]
+        elif verb == "STOPPED":
+            if not fields:
+                return [(verb, ())]
+        elif verb == "STOPSTATUS":
+            if len(fields) == 7 and TOKEN.fullmatch(fields[0]):
+                return [(verb, tuple(fields))]
+        elif self.session_id is not None and fields and fields[0] == self.session_id:
+            return [(verb, tuple(fields[1:]))]
+        return []

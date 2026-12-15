@@ -6,13 +6,16 @@ The transport must implement the correlated transcript contract, not the frozen
 firmware's uncorrelated motion protocol.
 """
 
+from collections import deque
 from dataclasses import dataclass
 from math import isfinite
 from threading import RLock
 from time import monotonic
 from uuid import uuid4
 
-from .mentor_session import MentorSession, ProtocolError, cancel_command, encode_waypoints, job_command
+from .mentor_session import (
+    TOKEN, MentorSession, MentorV3Session, ProtocolError, cancel_command, encode_waypoints, job_command, v3_frame,
+)
 
 
 class JobRejected(ValueError):
@@ -256,3 +259,275 @@ class MentorAdapter:
             self._latch(f"{job.phase} completion arrived before acceptance")
         else:
             job.state = "between" if job.phase == "PICK" else "finishing"
+
+
+_TRANSFERS = {
+    "T1": ("1", "INTAKE", "SCALE"),
+    "T2": ("1", "SCALE", "ENTRY"),
+    "T3A": ("2", "SORT", "A"),
+    "T3B": ("2", "SORT", "B"),
+}
+
+
+@dataclass(frozen=True)
+class TransferPhase:
+    transfer: str
+    phase: str
+    parcel_id: str
+    station_cycle_id: str
+    job_id: str
+    phase_token: str
+    sample_id: str = "-"
+
+    def fields(self):
+        if self.transfer not in _TRANSFERS or self.phase not in ("PICK", "PLACE"):
+            raise JobRejected("invalid transfer or phase")
+        ids = (self.parcel_id, self.station_cycle_id, self.job_id, self.phase_token)
+        if not all(TOKEN.fullmatch(value) for value in ids):
+            raise JobRejected("invalid transfer identity")
+        if (self.sample_id != "-" if self.transfer == "T1" else not TOKEN.fullmatch(self.sample_id)):
+            raise JobRejected("invalid sample reference for transfer")
+        arm, source, destination = _TRANSFERS[self.transfer]
+        station = source if self.phase == "PICK" else destination
+        return (self.transfer, self.phase, arm, station, *ids, self.sample_id)
+
+
+class MentorV3Adapter:
+    """Correlate explicit simulated transfers on one injected stream."""
+
+    def __init__(self, transport, *, clock=monotonic, **session_options):
+        self.session = MentorV3Session(transport, **session_options)
+        self._clock = clock
+        self._deadline = 0.0
+        self._lock = RLock()
+        self._phase = None
+        self._correlation = ()
+        self.state = "idle"
+        self._fault = False
+        self._used_jobs = set()
+
+    def begin(self):
+        with self._lock:
+            self._phase = None
+            self._correlation = ()
+            self.state = "idle"
+            self._fault = False
+            self._used_jobs.clear()
+            self.session.begin()
+
+    def submit(self, phase, steps, limits):
+        fields = phase.fields()
+        script = encode_waypoints(steps, limits)
+        with self._lock:
+            if self._fault:
+                raise JobRejected("v3 adapter faulted")
+            if phase.phase == "PICK":
+                if self.state not in ("idle", "done") or phase.job_id in self._used_jobs:
+                    raise JobRejected("existing or previously used transfer")
+            else:
+                pick = self._phase
+                if (self.state != "picked" or pick is None or phase.phase_token == pick.phase_token
+                        or (phase.transfer, phase.parcel_id, phase.job_id, phase.sample_id)
+                        != (pick.transfer, pick.parcel_id, pick.job_id, pick.sample_id)):
+                    raise JobRejected("PLACE requires its correlated PICK")
+            try:
+                seq = self.session.command("JOB", *fields, script)
+            except OSError:
+                self._latch()
+                raise
+            self._phase = phase
+            self._correlation = (str(seq), *fields)
+            self._used_jobs.add(phase.job_id)
+            self._deadline = self._clock() + 60.0
+            self.state = "sent"
+            return seq
+
+    def stop(self):
+        with self._lock:
+            self._latch()
+            self.session.invalidate()
+            self.session.stop()
+
+    def service(self):
+        """Keep telemetry and STOP acknowledgement available during faults."""
+        with self._lock:
+            if self.state in ("sent", "accepted") and self._clock() >= self._deadline:
+                self.stop()
+            try:
+                events, drained = self.session.receive()
+            except OSError:
+                self._latch()
+                raise
+            diagnostics = []
+            for kind, fields in events:
+                if kind in ("BOOT", "STOPPED", "ERROR", "MALFORMED"):
+                    self._latch()
+                if kind not in ("ACCEPT", "COMPLETE"):
+                    diagnostics.append((kind, fields))
+                elif not self._fault and fields == self._correlation:
+                    if kind == "ACCEPT" and self.state == "sent":
+                        self.state = "accepted"
+                    elif kind == "COMPLETE" and self.state == "accepted":
+                        self.state = "picked" if self._phase.phase == "PICK" else "done"
+                    elif kind == "COMPLETE" and self.state == "sent":
+                        self.stop()
+            return diagnostics, drained
+
+    def _latch(self):
+        self._fault = True
+        self._phase = None
+        self._correlation = ()
+        self.state = "fault"
+
+
+@dataclass
+class StopTiming:
+    requested_at: float
+    write_started_at: float | None = None
+    write_finished_at: float | None = None
+    acknowledged_at: float | None = None
+    delivery_error: str = ""
+    attempts: int = 0
+    last_attempt_at: float | None = None
+
+
+class MentorSupervisor:
+    """Run tick on the communication worker, independently of Brain.step."""
+
+    def __init__(self, adapter, *, clock=monotonic, nonce=lambda: uuid4().hex):
+        self.adapter = adapter
+        self._clock = clock
+        self._lock = RLock()
+        self._pending = deque()
+        self._healthy_at = clock()
+        self._completed_step = False
+        self._nonce = nonce
+        self._stop_probe = None
+        self._probe_attempts = 0
+        self._probe_at = None
+        self._heartbeat_at = None
+        self._expired = False
+        self.stop_timing = None
+
+    def brain_progress(self):
+        with self._lock:
+            now = self._clock()
+            if now - self._healthy_at >= 0.5:
+                self._expired = True
+            self._healthy_at = now
+            self._completed_step = True
+
+    def request_stop(self):
+        with self._lock:
+            if self.stop_timing is None:
+                self.stop_timing = StopTiming(self._clock())
+            self._pending.clear()
+
+    def queue(self, verb, *args):
+        if verb not in ("BEGIN", "RESET", "TARE", "ARM", "STATUS", "BELT", "CANCEL", "JOB"):
+            raise ValueError("unsupported supervised operation")
+        with self._lock:
+            if self._expired or self.stop_timing is not None or len(self._pending) >= 16:
+                raise JobRejected("supervisory queue unavailable")
+            self._pending.append((verb, args))
+
+    def _service_stop(self):
+        with self._lock:
+            now = self._clock()
+            if self._expired or now - self._healthy_at >= 0.5:
+                self._expired = True
+                self.request_stop()
+            stop = self.stop_timing
+            if stop is None:
+                return False
+            if (stop.write_finished_at is not None or stop.attempts >= 3
+                    or (stop.last_attempt_at is not None and now - stop.last_attempt_at < 0.01)):
+                return True
+            if stop.write_started_at is None:
+                stop.write_started_at = now
+            stop.attempts += 1
+            stop.last_attempt_at = now
+        try:
+            self.adapter.stop()
+        except OSError as exc:
+            stop.delivery_error = str(exc)
+        else:
+            stop.write_finished_at = self._clock()
+        return True
+
+    def _confirm_stop(self, diagnostics):
+        timing = self.stop_timing
+        if timing.write_finished_at is None or timing.acknowledged_at is not None:
+            return
+        if self._stop_probe is not None:
+            expected = (self._stop_probe, "FAULT_LATCHED", "0", "0", "0", "0", "0")
+            if ("STOPSTATUS", expected) in diagnostics:
+                timing.acknowledged_at = self._clock()
+                return
+        now = self._clock()
+        if self._probe_attempts >= 3 or (self._probe_at is not None and now - self._probe_at < 0.05):
+            return
+        if self._stop_probe is None:
+            self._stop_probe = self._nonce()
+        self._probe_at = now
+        self._probe_attempts += 1
+        try:
+            self.adapter.session.send(v3_frame("STATUS", self._stop_probe))
+        except OSError:
+            pass  # Retain the independently measured STOP write and retry only the diagnostic.
+
+    def tick(self):
+        stopped = self._service_stop()
+        try:
+            diagnostics, drained = self.adapter.service()
+        except OSError:
+            self.request_stop()
+            self._service_stop()
+            return []
+        if stopped:
+            self._confirm_stop(diagnostics)
+            return diagnostics
+        if self._service_stop():
+            return diagnostics
+        if self.adapter.state == "fault":
+            self.request_stop()
+            self._service_stop()
+            return diagnostics
+        now = self._clock()
+        session = self.adapter.session
+        if (self._completed_step and session.session_id is not None
+                and (self._heartbeat_at is None or now - self._heartbeat_at >= 0.20)):
+            try:
+                session.command("HB")
+            except (OSError, ProtocolError):
+                self.request_stop()
+                self._service_stop()
+                return diagnostics
+            self._heartbeat_at = now
+        if drained:
+            with self._lock:
+                command = self._pending.popleft() if self._pending and self.stop_timing is None else None
+            if command is not None and not self._service_stop():
+                verb, args = command
+                try:
+                    if verb == "BEGIN":
+                        self.adapter.begin()
+                        self._heartbeat_at = None
+                    elif verb == "JOB":
+                        self.adapter.submit(*args)
+                    else:
+                        session.command(verb, *args)
+                except (OSError, ProtocolError, JobRejected):
+                    self.request_stop()
+                    self._service_stop()
+        return diagnostics
+
+    def run(self, shutdown):
+        """Serve an injected nonblocking transport until the caller stops the worker."""
+        try:
+            while not shutdown.is_set():
+                self.tick()
+                shutdown.wait(0.01)
+        finally:
+            self.request_stop()
+            self._service_stop()

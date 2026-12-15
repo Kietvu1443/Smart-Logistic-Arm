@@ -23,7 +23,7 @@ def make_brain(frame=None, *, label="box", routes=None):
     cfg["backend"]["poll_interval_s"] = 0
     link = MentorTranscript()
     adapter = MentorAdapter(link, PICK, routes if routes is not None else {"A": PLACE},
-                            LIMITS, (0, 0, 20, 20), 0.5)
+                            LIMITS, (0, 0, 20, 20), 0.5, clock=lambda: 0.0)
     camera = CountingCamera(make_qr("P001|HN") if frame is None else frame)
     backend = FakeBackend()
     brain = Brain(cfg, camera, FakeDet(Detection(label, 0.95, 10, 10)), adapter, adapter, backend)
