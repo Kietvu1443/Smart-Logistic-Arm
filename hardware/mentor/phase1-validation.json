@@ -1,0 +1,94 @@
+{
+  "date": "2026-12-13",
+  "scope": "Phase 1 offline asset freeze; numerical checks are not hardware commissioning",
+  "source_and_snapshot_sha256": "PASS: 26/26",
+  "preexisting_file_preservation": "PASS: 101 files outside approved planning updates match baseline",
+  "original_audit_prefix": "PASS: retained",
+  "scenario_checks": "PASS: tests/test_mentor_assets.py validates six integer angles, logical-joint limits, mapping candidates and protocol size limits",
+  "scenarios": [
+    {
+      "script": "original/mentor/scenarios/place_white_cube_v2026-11-05.json",
+      "steps": 6,
+      "run_bytes_before_newline": 116,
+      "runhold_bytes_before_newline": 120
+    },
+    {
+      "script": "original/mentor/scenarios/place_yellow_cube_v2026-11-05.json",
+      "steps": 6,
+      "run_bytes_before_newline": 125,
+      "runhold_bytes_before_newline": 129
+    },
+    {
+      "script": "original/mentor/scenarios/zone2_pick_v2026-11-05.json",
+      "steps": 5,
+      "run_bytes_before_newline": 100,
+      "runhold_bytes_before_newline": 104
+    },
+    {
+      "script": "original/mentor/scenarios/zone3_pick_v2026-11-05.json",
+      "steps": 5,
+      "run_bytes_before_newline": 97,
+      "runhold_bytes_before_newline": 101
+    },
+    {
+      "script": "original/mentor/scenarios/zone4_pick_v2026-11-05.json",
+      "steps": 5,
+      "run_bytes_before_newline": 97,
+      "runhold_bytes_before_newline": 101
+    },
+    {
+      "script": "original/mentor/scenarios/zone5_pick_v2026-11-05.json",
+      "steps": 5,
+      "run_bytes_before_newline": 103,
+      "runhold_bytes_before_newline": 107
+    },
+    {
+      "script": "original/mentor/scenarios/zone6_pick_v2026-11-05.json",
+      "steps": 5,
+      "run_bytes_before_newline": 100,
+      "runhold_bytes_before_newline": 104
+    },
+    {
+      "script": "original/mentor/scenarios/zone7_pick_v2026-11-05.json",
+      "steps": 5,
+      "run_bytes_before_newline": 100,
+      "runhold_bytes_before_newline": 104
+    }
+  ],
+  "mapping_conflict": "UNRESOLVED: disk [0,1,2,3,4,7] versus firmware [0,1,8,3,4,5]; commissioned map unset",
+  "deployment_enabled": false,
+  "hardware_access": "none",
+  "astra_consultations": "none",
+  "firmware_build": "not run; outside Phase 1",
+  "licensing": "Mentor permission unverified; bogde MIT LICENSE retained",
+  "phase1_asset_freeze": "completed; stopped before Phase 2",
+  "targeted_tests": {
+    "command": "python -m pytest tests/test_mentor_assets.py -q",
+    "passed": 11,
+    "warnings": [
+      "pytest cache permission warning"
+    ]
+  },
+  "root_collection": {
+    "command": "python -m pytest -q -p no:cacheprovider",
+    "result": "collection error: existing MicroPython firmware/arm_test/arm_test.py imports machine"
+  },
+  "sandbox_desktop_suite": {
+    "command": "python -m pytest tests/ -q -p no:cacheprovider",
+    "passed": 83,
+    "skipped": 10,
+    "failed": 1,
+    "errors": 48,
+    "limitation": "temporary-directory permissions plus missing dependencies"
+  },
+  "desktop_suite": {
+    "command": "python -m pytest tests/ -q -p no:cacheprovider --tb=short",
+    "execution": "authorized unsandboxed offline run",
+    "passed": 137,
+    "failed": 1,
+    "errors": 4,
+    "failure": "test_engine_reported: missing scipy",
+    "errors_reason": "backend tests: fixture requests_mock not found",
+    "status": "PARTIAL; no dependencies changed"
+  }
+}
