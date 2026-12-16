@@ -1,0 +1,54 @@
+- generic [ref=f7e2]:
+  - generic [ref=f7e3]:
+    - generic [ref=f7e4]:
+      - generic [ref=f7e5] [cursor=pointer]
+      - list [ref=f7e28]:
+        - listitem [ref=f7e29] [cursor=pointer]:
+          - link "Projects" [ref=f7e30]:
+            - /url: /projects
+        - listitem [ref=f7e32] [cursor=pointer]:
+          - text: /
+          - link "Kilo-Picker" [ref=f7e33]:
+            - /url: /projects/5
+        - listitem [ref=f7e35] [cursor=pointer]:
+          - text: /
+          - link "Settings" [ref=f7e36]:
+            - /url: /projects/5/settings
+        - listitem [ref=f7e38]:
+          - text: /
+          - generic [ref=f7e39]: Cloud Storage
+      - button [ref=f7e42] [cursor=pointer]
+      - button "Light" [ref=f7e46] [cursor=pointer]
+      - generic "tuankiet.vtnktv@gmail.com" [ref=f7e56] [cursor=pointer]:
+        - generic [ref=f7e58]:
+          - img "TUANKIET.VTNKTV"
+          - generic [ref=f7e59]: TU
+    - generic [ref=f7e62]:
+      - list [ref=f7e64]:
+        - listitem [ref=f7e65]:
+          - link "General" [ref=f7e66] [cursor=pointer]:
+            - /url: /projects/5/settings/
+        - listitem [ref=f7e67]:
+          - link "Labeling Interface" [ref=f7e68] [cursor=pointer]:
+            - /url: /projects/5/settings/labeling
+        - listitem [ref=f7e69]:
+          - link "Annotation" [ref=f7e70] [cursor=pointer]:
+            - /url: /projects/5/settings/annotation
+        - listitem [ref=f7e71]:
+          - link "Model" [ref=f7e72] [cursor=pointer]:
+            - /url: /projects/5/settings/ml
+        - listitem [ref=f7e73]:
+          - link "Predictions" [ref=f7e74] [cursor=pointer]:
+            - /url: /projects/5/settings/predictions
+        - listitem [ref=f7e75]:
+          - link "Cloud Storage" [ref=f7e76] [cursor=pointer]:
+            - /url: /projects/5/settings/storage
+        - listitem [ref=f7e77]:
+          - link "Webhooks" [ref=f7e78] [cursor=pointer]:
+            - /url: /projects/5/settings/webhooks
+        - listitem [ref=f7e79]:
+          - link "Danger Zone" [ref=f7e80] [cursor=pointer]:
+            - /url: /projects/5/settings/danger-zone
+      - heading "Cloud Storage" [level=2] [ref=f7e83]
+  - generic:
+    - region "Notifications (F8)"

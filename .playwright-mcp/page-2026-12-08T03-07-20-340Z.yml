@@ -1,0 +1,11 @@
+- generic [ref=f6e2]:
+  - generic [ref=f6e4]:
+    - generic [ref=f6e5] [cursor=pointer]
+    - list [ref=f6e28]:
+      - listitem:
+        - generic: Projects
+    - button [ref=f6e31] [cursor=pointer]
+    - button "Light" [ref=f6e35] [cursor=pointer]
+    - generic [ref=f6e45] [cursor=pointer]
+  - generic:
+    - region "Notifications (F8)"

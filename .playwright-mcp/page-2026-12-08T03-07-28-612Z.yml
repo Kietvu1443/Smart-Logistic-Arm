@@ -1,0 +1,129 @@
+- generic [ref=f7e1]:
+  - generic [ref=f7e2]:
+    - generic [ref=f7e3]:
+      - generic [ref=f7e4]:
+        - generic [ref=f7e5] [cursor=pointer]
+        - list [ref=f7e28]:
+          - listitem [ref=f7e29] [cursor=pointer]:
+            - link "Projects" [ref=f7e30]:
+              - /url: /projects
+          - listitem [ref=f7e32] [cursor=pointer]:
+            - text: /
+            - link "Kilo-Picker" [ref=f7e33]:
+              - /url: /projects/5
+          - listitem [ref=f7e35] [cursor=pointer]:
+            - text: /
+            - link "Settings" [ref=f7e36]:
+              - /url: /projects/5/settings
+          - listitem [ref=f7e38]:
+            - text: /
+            - generic [ref=f7e39]: Cloud Storage
+        - button [ref=f7e42] [cursor=pointer]
+        - button "Light" [ref=f7e46] [cursor=pointer]
+        - generic "tuankiet.vtnktv@gmail.com" [ref=f7e56] [cursor=pointer]:
+          - generic [ref=f7e58]:
+            - img "TUANKIET.VTNKTV"
+            - generic [ref=f7e59]: TU
+      - generic [ref=f7e62]:
+        - list [ref=f7e64]:
+          - listitem [ref=f7e65]:
+            - link "General" [ref=f7e66] [cursor=pointer]:
+              - /url: /projects/5/settings/
+          - listitem [ref=f7e67]:
+            - link "Labeling Interface" [ref=f7e68] [cursor=pointer]:
+              - /url: /projects/5/settings/labeling
+          - listitem [ref=f7e69]:
+            - link "Annotation" [ref=f7e70] [cursor=pointer]:
+              - /url: /projects/5/settings/annotation
+          - listitem [ref=f7e71]:
+            - link "Model" [ref=f7e72] [cursor=pointer]:
+              - /url: /projects/5/settings/ml
+          - listitem [ref=f7e73]:
+            - link "Predictions" [ref=f7e74] [cursor=pointer]:
+              - /url: /projects/5/settings/predictions
+          - listitem [ref=f7e75]:
+            - link "Cloud Storage" [ref=f7e76] [cursor=pointer]:
+              - /url: /projects/5/settings/storage
+          - listitem [ref=f7e77]:
+            - link "Webhooks" [ref=f7e78] [cursor=pointer]:
+              - /url: /projects/5/settings/webhooks
+          - listitem [ref=f7e79]:
+            - link "Danger Zone" [ref=f7e80] [cursor=pointer]:
+              - /url: /projects/5/settings/danger-zone
+        - generic [ref=f7e82]:
+          - heading "Cloud Storage" [level=2] [ref=f7e83]
+          - generic [ref=f7e86]:
+            - heading "Add your first cloud storage" [level=2] [ref=f7e92]
+            - paragraph [ref=f7e93]: Use cloud or database storage as the source for your labeling tasks or the target of your completed annotations.
+            - generic [ref=f7e95]:
+              - generic "Amazon S3" [ref=f7e96]
+              - generic "Google Cloud Storage" [ref=f7e111]
+              - generic "Azure Blob Storage" [ref=f7e117]
+              - generic "Redis Storage" [ref=f7e123]
+            - generic [ref=f7e136]:
+              - button "Add Source Storage" [active] [ref=f7e137] [cursor=pointer]
+              - button "Add Target Storage" [ref=f7e139] [cursor=pointer]
+            - paragraph [ref=f7e142]:
+              - link "Learn more about cloud storage (opens in new window)" [ref=f7e143] [cursor=pointer]:
+                - /url: https://docs.humansignal.com/guide/storage
+                - text: Learn more
+    - generic:
+      - region "Notifications (F8)"
+  - generic:
+    - generic:
+      - region "Notifications (F8)"
+  - generic [ref=f7e150]:
+    - generic [ref=f7e151]:
+      - generic [ref=f7e152]:
+        - heading "Connect Source Storage" [level=2] [ref=f7e153]
+        - generic [ref=f7e154]: Import your data from cloud storage providers
+      - button [ref=f7e155] [cursor=pointer]
+    - generic [ref=f7e160]:
+      - generic [ref=f7e161]:
+        - generic [ref=f7e162]: Select Provider
+        - generic [ref=f7e163]: Configure Connection
+        - generic [ref=f7e164]: Import Settings & Preview
+        - generic [ref=f7e165]: Review & Confirm
+      - generic [ref=f7e169]:
+        - generic [ref=f7e170]: "1"
+        - generic [ref=f7e173]: "2"
+        - generic [ref=f7e176]: "3"
+        - generic [ref=f7e179]: "4"
+    - generic [ref=f7e183]:
+      - generic [ref=f7e184]:
+        - heading "Choose your cloud storage provider" [level=2] [ref=f7e185]
+        - paragraph [ref=f7e186]: Select the cloud storage service where your data is stored
+      - generic [ref=f7e188]:
+        - generic [ref=f7e190]:
+          - generic [ref=f7e191]: Storage Provider
+          - text: Required
+        - generic [ref=f7e193]:
+          - button [pressed] [ref=f7e194] [cursor=pointer]:
+            - heading "Amazon S3" [level=3] [ref=f7e210]
+          - button [ref=f7e211] [cursor=pointer]:
+            - heading "Google Cloud Storage" [level=3] [ref=f7e218]
+          - button [ref=f7e219] [cursor=pointer]:
+            - heading "Azure Blob Storage" [level=3] [ref=f7e226]
+          - button [ref=f7e227] [cursor=pointer]:
+            - heading "Redis Storage" [level=3] [ref=f7e239]
+          - button "Amazon S3 with IAM Role Enterprise" [disabled] [ref=f7e240] [cursor=pointer]:
+            - generic [ref=f7e255]:
+              - heading "Amazon S3 with IAM Role" [level=3] [ref=f7e256]
+              - generic [ref=f7e257]: Enterprise
+          - button "Google Cloud Storage (WIF Auth) Enterprise" [disabled] [ref=f7e265] [cursor=pointer]:
+            - generic [ref=f7e271]:
+              - heading "Google Cloud Storage (WIF Auth)" [level=3] [ref=f7e272]
+              - generic [ref=f7e273]: Enterprise
+          - button "Azure Blob Storage with Service Principal Enterprise" [disabled] [ref=f7e281] [cursor=pointer]:
+            - generic [ref=f7e287]:
+              - heading "Azure Blob Storage with Service Principal" [level=3] [ref=f7e288]
+              - generic [ref=f7e289]: Enterprise
+          - button "Databricks Files (UC Volumes) Enterprise" [disabled] [ref=f7e297] [cursor=pointer]:
+            - generic [ref=f7e300]:
+              - heading "Databricks Files (UC Volumes)" [level=3] [ref=f7e301]
+              - generic [ref=f7e302]: Enterprise
+          - button [ref=f7e310] [cursor=pointer]:
+            - heading "Local Files" [level=3] [ref=f7e314]
+    - generic [ref=f7e316]:
+      - button "Previous" [disabled] [ref=f7e317]
+      - button "Next" [ref=f7e320] [cursor=pointer]

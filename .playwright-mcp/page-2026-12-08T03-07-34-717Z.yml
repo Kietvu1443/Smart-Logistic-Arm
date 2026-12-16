@@ -1,0 +1,114 @@
+- generic [active] [ref=f7e1]:
+  - generic [ref=f7e2]:
+    - generic [ref=f7e3]:
+      - generic [ref=f7e4]:
+        - generic [ref=f7e5] [cursor=pointer]
+        - list [ref=f7e28]:
+          - listitem [ref=f7e29] [cursor=pointer]:
+            - link "Projects" [ref=f7e30]:
+              - /url: /projects
+          - listitem [ref=f7e32] [cursor=pointer]:
+            - text: /
+            - link "Kilo-Picker" [ref=f7e33]:
+              - /url: /projects/5
+          - listitem [ref=f7e35] [cursor=pointer]:
+            - text: /
+            - link "Settings" [ref=f7e36]:
+              - /url: /projects/5/settings
+          - listitem [ref=f7e38]:
+            - text: /
+            - generic [ref=f7e39]: Cloud Storage
+        - button [ref=f7e42] [cursor=pointer]
+        - button "Light" [ref=f7e46] [cursor=pointer]
+        - generic "tuankiet.vtnktv@gmail.com" [ref=f7e56] [cursor=pointer]:
+          - generic [ref=f7e58]:
+            - img "TUANKIET.VTNKTV"
+            - generic [ref=f7e59]: TU
+      - generic [ref=f7e62]:
+        - list [ref=f7e64]:
+          - listitem [ref=f7e65]:
+            - link "General" [ref=f7e66] [cursor=pointer]:
+              - /url: /projects/5/settings/
+          - listitem [ref=f7e67]:
+            - link "Labeling Interface" [ref=f7e68] [cursor=pointer]:
+              - /url: /projects/5/settings/labeling
+          - listitem [ref=f7e69]:
+            - link "Annotation" [ref=f7e70] [cursor=pointer]:
+              - /url: /projects/5/settings/annotation
+          - listitem [ref=f7e71]:
+            - link "Model" [ref=f7e72] [cursor=pointer]:
+              - /url: /projects/5/settings/ml
+          - listitem [ref=f7e73]:
+            - link "Predictions" [ref=f7e74] [cursor=pointer]:
+              - /url: /projects/5/settings/predictions
+          - listitem [ref=f7e75]:
+            - link "Cloud Storage" [ref=f7e76] [cursor=pointer]:
+              - /url: /projects/5/settings/storage
+          - listitem [ref=f7e77]:
+            - link "Webhooks" [ref=f7e78] [cursor=pointer]:
+              - /url: /projects/5/settings/webhooks
+          - listitem [ref=f7e79]:
+            - link "Danger Zone" [ref=f7e80] [cursor=pointer]:
+              - /url: /projects/5/settings/danger-zone
+        - generic [ref=f7e82]:
+          - heading "Cloud Storage" [level=2] [ref=f7e83]
+          - generic [ref=f7e86]:
+            - heading "Add your first cloud storage" [level=2] [ref=f7e92]
+            - paragraph [ref=f7e93]: Use cloud or database storage as the source for your labeling tasks or the target of your completed annotations.
+            - generic [ref=f7e95]:
+              - generic "Amazon S3" [ref=f7e96]
+              - generic "Google Cloud Storage" [ref=f7e111]
+              - generic "Azure Blob Storage" [ref=f7e117]
+              - generic "Redis Storage" [ref=f7e123]
+            - generic [ref=f7e136]:
+              - button "Add Source Storage" [ref=f7e137] [cursor=pointer]
+              - button "Add Target Storage" [ref=f7e139] [cursor=pointer]
+            - paragraph [ref=f7e142]:
+              - link "Learn more about cloud storage (opens in new window)" [ref=f7e143] [cursor=pointer]:
+                - /url: https://docs.humansignal.com/guide/storage
+                - text: Learn more
+    - generic:
+      - region "Notifications (F8)"
+  - generic:
+    - generic:
+      - region "Notifications (F8)"
+  - generic [ref=f7e150]:
+    - generic [ref=f7e151]:
+      - generic [ref=f7e152]:
+        - heading "Connect Source Storage" [level=2] [ref=f7e153]
+        - generic [ref=f7e154]: Import your data from cloud storage providers
+      - button [ref=f7e155] [cursor=pointer]
+    - generic [ref=f7e160]:
+      - generic [ref=f7e161]:
+        - generic [ref=f7e162]: Select Provider
+        - generic [ref=f7e163]: Configure Connection
+        - generic [ref=f7e164]: Import Settings & Preview
+        - generic [ref=f7e165]: Review & Confirm
+      - generic [ref=f7e169]:
+        - img "Line" [ref=f7e322] [cursor=pointer]
+        - generic [ref=f7e173]: "2"
+        - generic [ref=f7e176]: "3"
+        - generic [ref=f7e179]: "4"
+    - generic [ref=f7e324]:
+      - generic [ref=f7e325]:
+        - heading "Local Files" [level=2] [ref=f7e326]
+        - paragraph [ref=f7e327]: Configure your local file storage connection with all required Label Studio settings
+      - generic [ref=f7e329]:
+        - generic [ref=f7e331]:
+          - generic [ref=f7e332]: Storage TitleRequired
+          - generic [ref=f7e334]: This name will help you identify this connection in your project
+        - textbox "Storage TitleRequired This name will help you identify this connection in your project" [ref=f7e336]:
+          - /placeholder: Enter a descriptive name (e.g., 'Legal Documents', 'Training Data')
+      - generic [ref=f7e340]:
+        - generic [ref=f7e342]:
+          - generic [ref=f7e343]: Absolute local pathRequired
+          - generic [ref=f7e345]: This path must be an absolute path on the host machine where Label Studio is running and start with "C:\Work\Kilo-Arm\dataset" (LOCAL_FILES_DOCUMENT_ROOT).
+        - textbox "Absolute local pathRequired This path must be an absolute path on the host machine where Label Studio is running and start with \"C:\\Work\\Kilo-Arm\\dataset\" (LOCAL_FILES_DOCUMENT_ROOT)." [ref=f7e347]:
+          - /placeholder: C:\Work\Kilo-Arm\dataset/your-subdirectory
+          - text: C:\Work\Kilo-Arm\dataset/your-subdirectory
+    - generic [ref=f7e316]:
+      - button "Previous" [ref=f7e317] [cursor=pointer]
+      - generic [ref=f7e319]:
+        - button "Test Connection" [ref=f7e348] [cursor=pointer]
+        - button "Next" [disabled] [ref=f7e351]
+  - generic: Test connection before continuing
