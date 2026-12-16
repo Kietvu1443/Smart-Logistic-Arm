@@ -1,0 +1,82 @@
+- generic [ref=f7e2]:
+  - generic [ref=f7e3]:
+    - generic [ref=f7e4]:
+      - generic [ref=f7e5] [cursor=pointer]
+      - list [ref=f7e28]:
+        - listitem [ref=f7e29] [cursor=pointer]:
+          - link "Projects" [ref=f7e30]:
+            - /url: /projects
+        - listitem [ref=f7e32] [cursor=pointer]:
+          - text: /
+          - link "Kilo-Picker" [ref=f7e33]:
+            - /url: /projects/5
+        - listitem [ref=f7e35] [cursor=pointer]:
+          - text: /
+          - link "Settings" [ref=f7e36]:
+            - /url: /projects/5/settings
+        - listitem [ref=f7e38]:
+          - text: /
+          - generic [ref=f7e39]: Cloud Storage
+      - button [ref=f7e42] [cursor=pointer]
+      - button "Light" [ref=f7e46] [cursor=pointer]
+      - generic "tuankiet.vtnktv@gmail.com" [ref=f7e56] [cursor=pointer]:
+        - generic [ref=f7e58]:
+          - img "TUANKIET.VTNKTV"
+          - generic [ref=f7e59]: TU
+    - generic [ref=f7e62]:
+      - list [ref=f7e64]:
+        - listitem [ref=f7e65]:
+          - link "General" [ref=f7e66] [cursor=pointer]:
+            - /url: /projects/5/settings/
+        - listitem [ref=f7e67]:
+          - link "Labeling Interface" [ref=f7e68] [cursor=pointer]:
+            - /url: /projects/5/settings/labeling
+        - listitem [ref=f7e69]:
+          - link "Annotation" [ref=f7e70] [cursor=pointer]:
+            - /url: /projects/5/settings/annotation
+        - listitem [ref=f7e71]:
+          - link "Model" [ref=f7e72] [cursor=pointer]:
+            - /url: /projects/5/settings/ml
+        - listitem [ref=f7e73]:
+          - link "Predictions" [ref=f7e74] [cursor=pointer]:
+            - /url: /projects/5/settings/predictions
+        - listitem [ref=f7e75]:
+          - link "Cloud Storage" [ref=f7e76] [cursor=pointer]:
+            - /url: /projects/5/settings/storage
+        - listitem [ref=f7e77]:
+          - link "Webhooks" [ref=f7e78] [cursor=pointer]:
+            - /url: /projects/5/settings/webhooks
+        - listitem [ref=f7e79]:
+          - link "Danger Zone" [ref=f7e80] [cursor=pointer]:
+            - /url: /projects/5/settings/danger-zone
+      - generic [ref=f7e82]:
+        - heading "Cloud Storage" [level=2] [ref=f7e83]
+        - paragraph [ref=f7e1157]: Use cloud or database storage as the source for your labeling tasks or the target of your completed annotations.
+        - generic [ref=f7e1159]:
+          - generic [ref=f7e1160]:
+            - generic [ref=f7e1161]: Source Cloud Storage
+            - button "Add Source Storage" [ref=f7e1163] [cursor=pointer]
+            - generic [ref=f7e1165]:
+              - generic [ref=f7e1166]:
+                - generic [ref=f7e1167]: dataset-raw
+                - button "Storage options" [ref=f7e1169] [cursor=pointer]
+              - generic [ref=f7e1173]:
+                - generic [ref=f7e1175]:
+                  - term [ref=f7e1176]: Type
+                  - definition [ref=f7e1177]: Local files
+                  - term [ref=f7e1178]: Path
+                  - definition [ref=f7e1179]: C:\Work\Kilo-Arm\dataset\raw
+                  - term [ref=f7e1180]: Status
+                  - definition [ref=f7e1183]: Completed
+                  - term [ref=f7e1184]: Tasks
+                  - definition [ref=f7e1187]:
+                    - text: "300"
+                    - generic [ref=f7e1188]: (300 new)
+                  - term [ref=f7e1189]: Last Sync
+                  - definition [ref=f7e1190]: December 08, 2026 ∙ 10:08:28
+                - button "Sync Storage" [ref=f7e1193] [cursor=pointer]
+          - generic [ref=f7e1195]:
+            - generic [ref=f7e1196]: Target Cloud Storage
+            - button "Add Target Storage" [ref=f7e1198] [cursor=pointer]
+  - generic:
+    - region "Notifications (F8)"

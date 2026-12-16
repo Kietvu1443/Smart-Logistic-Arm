@@ -1,0 +1,274 @@
+{
+  "snapshot_date": "2026-12-13",
+  "scope": "Phase 1 offline freeze only; original assets must never be executed as an integrated controller",
+  "inherited_versions": {
+    "esp32_arduino_core": "3.3.13",
+    "Adafruit_PWM_Servo_Driver": "3.0.3",
+    "Adafruit_BusIO": "1.17.4",
+    "version_evidence": "historical mentor daily report; not rebuilt or installed by this phase",
+    "bogde_HX711": "0.7.5",
+    "hx711_version_evidence": "snapshotted installed library.properties"
+  },
+  "files": [
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/robot_teaching_web/robot_teaching_web.ino",
+      "snapshot_path": "original/mentor/robot_teaching_web/robot_teaching_web.ino",
+      "sha256": "70ab0d8258240ff4c831e05ddfc7d2e9c7f65521861624e99218b443425389fe",
+      "bytes": 65425,
+      "source_modified_utc": "2026-11-05T05:13:03.733370+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/serial_utils.py",
+      "snapshot_path": "original/mentor/serial_utils.py",
+      "sha256": "8a6a70d81ff015f8dab3c94e1b031a60d1666b98c00d6e7a2db91f624afa3ff8",
+      "bytes": 37546,
+      "source_modified_utc": "2026-11-04T08:20:24.765575+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/server-detection-2.py",
+      "snapshot_path": "original/mentor/server-detection-2.py",
+      "sha256": "5b257a1a40ca3261b27b38275a4988119fa039c0918dc7e3d42d49fab2172d13",
+      "bytes": 195676,
+      "source_modified_utc": "2026-12-12T03:08:26.644446+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/vision_workspace.py",
+      "snapshot_path": "original/mentor/vision_workspace.py",
+      "sha256": "a0fe9367f2b034d33a7363663eeb963b3a38dc2cde937b3211674a0b94bef3a3",
+      "bytes": 7942,
+      "source_modified_utc": "2026-11-05T02:09:19.626662+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/pca_map.json",
+      "snapshot_path": "original/mentor/pca_map.json",
+      "sha256": "d7bd9598399dd2e0b96a5918d19e0f759367b274c18d29fa859a163e7348937d",
+      "bytes": 135,
+      "source_modified_utc": "2026-12-12T02:23:30.246818+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/home.json",
+      "snapshot_path": "original/mentor/home.json",
+      "sha256": "a3171c0f3f242f6e8e7e98866352ed841f71763b48669c140f7838d43fdd6d3b",
+      "bytes": 153,
+      "source_modified_utc": "2026-11-05T05:13:04.614427+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/servo_limits.json",
+      "snapshot_path": "original/mentor/servo_limits.json",
+      "sha256": "98667ea87de82add4dee30d1b06347fb8c8323e1a223678aad9f263c9aed0718",
+      "bytes": 416,
+      "source_modified_utc": "2026-11-05T03:27:40.650894+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/workspace_calibration.json",
+      "snapshot_path": "original/mentor/workspace_calibration.json",
+      "sha256": "6b128929cf13bfbe47806f692a3b66ec9e26d5d6d8bc36afcd983b04285ef759",
+      "bytes": 1653,
+      "source_modified_utc": "2026-10-13T09:08:17.822259+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/robot_config.json",
+      "snapshot_path": "original/mentor/robot_config.json",
+      "sha256": "128e3fe80e153ca8dfaedaa4abe6a476fa43e969bea0dd9ea797c1c0ac6e9577",
+      "bytes": 3367,
+      "source_modified_utc": "2026-10-13T09:18:54.364283+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/requirements.txt",
+      "snapshot_path": "original/mentor/requirements.txt",
+      "sha256": "b75062e413bfd729b5de6bb098982bbc69dd64d4e0c5efe3e401faf58d21291c",
+      "bytes": 665,
+      "source_modified_utc": "2026-10-12T05:29:04.444506+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/docs/DAILY_REPORT_2026-12-12.md",
+      "snapshot_path": "original/mentor/docs/DAILY_REPORT_2026-12-12.md",
+      "sha256": "c18759ac16fb3fc41b84b632e33b6330c92044899d248a1e5284589efb8e00f4",
+      "bytes": 22779,
+      "source_modified_utc": "2026-12-12T03:23:14.350898+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/scenarios/place_white_cube_v2026-11-05.json",
+      "snapshot_path": "original/mentor/scenarios/place_white_cube_v2026-11-05.json",
+      "sha256": "e3ad1296671dd64347820e04898d743f357efb9afde1e96ee864cf5ddd7cec25",
+      "bytes": 690,
+      "source_modified_utc": "2026-11-05T08:10:37.949811+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/scenarios/place_yellow_cube_v2026-11-05.json",
+      "snapshot_path": "original/mentor/scenarios/place_yellow_cube_v2026-11-05.json",
+      "sha256": "64d5354b535c26140f9dff1f6f96b3e7ca3d09bad1e65b7f4da4b21af620e909",
+      "bytes": 701,
+      "source_modified_utc": "2026-11-05T08:04:55.678579+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/scenarios/zone2_pick_v2026-11-05.json",
+      "snapshot_path": "original/mentor/scenarios/zone2_pick_v2026-11-05.json",
+      "sha256": "190ea64da99cc3bff3ed1d528a543427dea2699b47a7d207f32ffb098bab85c0",
+      "bytes": 600,
+      "source_modified_utc": "2026-11-05T07:51:08.412861+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/scenarios/zone3_pick_v2026-11-05.json",
+      "snapshot_path": "original/mentor/scenarios/zone3_pick_v2026-11-05.json",
+      "sha256": "da45a733c04e9f7f934e51a7faa26ab6629a0af0beba1a2773e50457480ec997",
+      "bytes": 597,
+      "source_modified_utc": "2026-11-05T07:53:06.258865+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/scenarios/zone4_pick_v2026-11-05.json",
+      "snapshot_path": "original/mentor/scenarios/zone4_pick_v2026-11-05.json",
+      "sha256": "e311e487141120ff3ac64d61ef80493aa2b7da00c6905da3adf0fc7b71554709",
+      "bytes": 597,
+      "source_modified_utc": "2026-11-05T07:55:44.623110+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/scenarios/zone5_pick_v2026-11-05.json",
+      "snapshot_path": "original/mentor/scenarios/zone5_pick_v2026-11-05.json",
+      "sha256": "00af5b01b33ba682d4a926e766e5cb2532946ad20d21078b34296db6299ca316",
+      "bytes": 603,
+      "source_modified_utc": "2026-11-05T07:58:18.163243+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/scenarios/zone6_pick_v2026-11-05.json",
+      "snapshot_path": "original/mentor/scenarios/zone6_pick_v2026-11-05.json",
+      "sha256": "1da96ce6620f9a6478629e9e702cda3b999e98aa4696c0743b7e70b9f64dc292",
+      "bytes": 600,
+      "source_modified_utc": "2026-11-05T08:08:37.966352+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/ArmTest/arm_belt_2/scenarios/zone7_pick_v2026-11-05.json",
+      "snapshot_path": "original/mentor/scenarios/zone7_pick_v2026-11-05.json",
+      "sha256": "e796075e0c421a5b4ce9aae43c061dae03c54dee8757c3b6cb30ed8214e8ea6c",
+      "bytes": 600,
+      "source_modified_utc": "2026-11-05T07:59:49.709190+00:00",
+      "ownership": "mentor",
+      "license": "Unverified; no license found in source root or its ArmTest parent",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/Kilo-Arm/firmware/hx711_test/platformio.ini",
+      "snapshot_path": "original/kilo/hx711_test/platformio.ini",
+      "sha256": "397a4b17d182939d3dd6e058c08f39ef760b87413023ae821c5eeac6459e7ee3",
+      "bytes": 733,
+      "source_modified_utc": "2026-12-11T09:04:16.036736+00:00",
+      "ownership": "Kilo-Arm bench code",
+      "license": "Existing project provenance; no license inferred",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/Kilo-Arm/firmware/hx711_test/src/main.cpp",
+      "snapshot_path": "original/kilo/hx711_test/src/main.cpp",
+      "sha256": "cef1b3a0d0f3e5ee32079b3f91b5f7972f19dde9514805fa029db7a5d5cdd666",
+      "bytes": 5020,
+      "source_modified_utc": "2026-12-11T08:50:43.256957+00:00",
+      "ownership": "Kilo-Arm bench code",
+      "license": "Existing project provenance; no license inferred",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/Kilo-Arm/firmware/hx711_test/README.md",
+      "snapshot_path": "original/kilo/hx711_test/README.md",
+      "sha256": "a4e7d6ccad3b57ae915684348c0c8adcb11ed3be8873dfbceb2e772398e73ec5",
+      "bytes": 6399,
+      "source_modified_utc": "2026-12-11T09:04:16.036736+00:00",
+      "ownership": "Kilo-Arm bench code",
+      "license": "Existing project provenance; no license inferred",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/Kilo-Arm/firmware/hx711_test/.pio/libdeps/esp32-s3-devkitc-1/HX711/src/HX711.h",
+      "snapshot_path": "original/third_party/HX711/src/HX711.h",
+      "sha256": "2077d54ad18d5878a21d29e84469569c333d09b974590ae7ae815230ddc00a7c",
+      "bytes": 2830,
+      "source_modified_utc": "2021-11-24T15:49:58+00:00",
+      "ownership": "bogde HX711 0.7.5",
+      "license": "MIT; included original LICENSE",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/Kilo-Arm/firmware/hx711_test/.pio/libdeps/esp32-s3-devkitc-1/HX711/src/HX711.cpp",
+      "snapshot_path": "original/third_party/HX711/src/HX711.cpp",
+      "sha256": "32fef2ea5c64bfab5de0fa2e7eca9b0aace3a2b98a9dcb895c98896c7cf2ea85",
+      "bytes": 7317,
+      "source_modified_utc": "2021-11-24T15:49:58+00:00",
+      "ownership": "bogde HX711 0.7.5",
+      "license": "MIT; included original LICENSE",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/Kilo-Arm/firmware/hx711_test/.pio/libdeps/esp32-s3-devkitc-1/HX711/library.properties",
+      "snapshot_path": "original/third_party/HX711/library.properties",
+      "sha256": "03e1c4851837514e75e12493b6bf6acf4376a0a77726bca19c8861a3e62cff51",
+      "bytes": 504,
+      "source_modified_utc": "2021-11-24T15:49:58+00:00",
+      "ownership": "bogde HX711 0.7.5",
+      "license": "MIT; included original LICENSE",
+      "local_changes": "none; byte-for-byte snapshot"
+    },
+    {
+      "source_path": "C:/Work/Kilo-Arm/firmware/hx711_test/.pio/libdeps/esp32-s3-devkitc-1/HX711/LICENSE",
+      "snapshot_path": "original/third_party/HX711/LICENSE",
+      "sha256": "3344398f7d4dc4a3a6540e9f9c8fbddce97c615339fef1e2148520e66f072b9a",
+      "bytes": 1070,
+      "source_modified_utc": "2021-11-24T15:49:58+00:00",
+      "ownership": "bogde HX711 0.7.5",
+      "license": "MIT; included original LICENSE",
+      "local_changes": "none; byte-for-byte snapshot"
+    }
+  ]
+}

@@ -1,0 +1,128 @@
+{
+  "dh": {
+    "L_base": 50.0,
+    "L1": 180.0,
+    "L2": 157.5,
+    "L3": 45.0,
+    "L_tool": 67.5
+  },
+  "joints": [
+    {
+      "name": "Base",
+      "servo_min": 0,
+      "servo_max": 180,
+      "direction": 1,
+      "zero_offset": 90,
+      "joint_min": -90.0,
+      "joint_max": 90.0,
+      "home_angle": 0.0
+    },
+    {
+      "name": "Shoulder",
+      "servo_min": 0,
+      "servo_max": 180,
+      "direction": -1,
+      "zero_offset": 90,
+      "joint_min": -90.0,
+      "joint_max": 90.0,
+      "home_angle": 0.0
+    },
+    {
+      "name": "Elbow",
+      "servo_min": 0,
+      "servo_max": 180,
+      "direction": 1,
+      "zero_offset": 0,
+      "joint_min": 0.0,
+      "joint_max": 180.0,
+      "home_angle": 0.0
+    },
+    {
+      "name": "Wrist",
+      "servo_min": 0,
+      "servo_max": 180,
+      "direction": -1,
+      "zero_offset": 90,
+      "joint_min": -90.0,
+      "joint_max": 90.0,
+      "home_angle": 0.0
+    },
+    {
+      "name": "Tool",
+      "servo_min": 0,
+      "servo_max": 180,
+      "direction": 1,
+      "zero_offset": 90,
+      "joint_min": -90.0,
+      "joint_max": 90.0,
+      "home_angle": 0.0
+    },
+    {
+      "name": "Gripper",
+      "servo_min": 0,
+      "servo_max": 180,
+      "direction": 1,
+      "zero_offset": 30,
+      "joint_min": 0.0,
+      "joint_max": 180.0,
+      "home_angle": 0.0
+    }
+  ],
+  "_meta": {
+    "version": "1.1",
+    "description": "Default config cho robot arm 6 DOF reach ~50cm + BTS7960 belt config",
+    "notes": [
+      "DON VI: mm cho link length, deg cho angle",
+      "Servo mapping: servo_angle = joint_angle * direction + zero_offset",
+      "joint_angle = 0 nghia la link nam ngang (theo DH convention)",
+      "QUAN TRONG: cac gia tri L1..L_tool can do thuc te tren phan cung, khong nen dung default",
+      "QUAN TRONG: zero_offset can calib bang tay (xem CALIBRATION.md)",
+      "Elbow co joint range [0, 180] (fully folded) - yeu cau elbow servo 0 = straight arm",
+      "Base co range [-90, 90] (chi quet mot nua khong gian phia truoc)",
+      "BELT: cau hinh JGB37-545 + BTS7960. ENC_PPR_SHAFT = 11 PPR motor * gearbox ratio",
+      "  gearbox 1:30  -> 330 PPR",
+      "  gearbox 1:45  -> 495 PPR",
+      "  gearbox 1:60  -> 660 PPR",
+      "PID defaults (Kp=1.5, Ki=0.2, Kd=0.0) hoat dong tot voi motor 12V + BTS7960 + load nhe.",
+      "Neu belt khong dat target RPM, tang Kp; neu rung thi giam Kp / tang Kd."
+    ],
+    "belt_hardware": {
+      "driver": "BTS7960",
+      "motor": "JGB37-545 DC encoder motor",
+      "rpwm_pin": 2,
+      "lpwm_pin": 4,
+      "enc_a_pin": 5,
+      "enc_b_pin": 6,
+      "pwm_freq_hz": 5000,
+      "pwm_resolution_bits": 8,
+      "r_en_tied_5v": true,
+      "l_en_tied_5v": true,
+      "current_sense_used": false
+    },
+    "belt_motor": {
+      "ppr_motor_shaft": 11,
+      "gearbox_ratio": 30,
+      "ppr_output_shaft": 330,
+      "max_rpm_estimate": 100,
+      "rated_voltage_v": 12,
+      "stall_torque_kgcm": 5
+    },
+    "belt_pid": {
+      "kp": 1.5,
+      "ki": 0.2,
+      "kd": 0.0,
+      "target_rpm_default": 36.0,
+      "default_speed_pct": 60,
+      "integral_limit": 500.0,
+      "pid_output_scale": 2.55
+    },
+    "belt_safety": {
+      "ramp_step_duty": 5,
+      "ramp_interval_ms": 20,
+      "pid_interval_ms": 100,
+      "rpm_window_ms": 200,
+      "stall_timeout_ms": 1500,
+      "dir_change_deadtime_ms": 800
+    }
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "belt_to_robot_transform": null,
+  "camera_to_belt_homography": [
+    [
+      0.28728032195694825,
+      0.002927575833812667,
+      -34.54045381670285
+    ],
+    [
+      -0.00423913091606882,
+      0.26547551739932723,
+      -21.183196723511035
+    ],
+    [
+      -1.6252418630470023e-06,
+      2.545718231321407e-05,
+      1
+    ]
+  ],
+  "description": "Fill with measurements from the real cell, then set enabled=true. Units are mm.",
+  "enabled": true,
+  "max_position_uncertainty_mm": 10,
+  "motion": {
+    "approach_height_mm": 60,
+    "belt_surface_z_mm": 30,
+    "gripper_closed": 90,
+    "gripper_open": 70,
+    "home_robot_mm": {
+      "x": 200,
+      "y": 0,
+      "z": 220
+    },
+    "lift_height_mm": 90,
+    "object_center_z_mm": 15,
+    "pick_z_mm": 426.1,
+    "place_approach_height_mm": 70,
+    "roll_deg": 0
+  },
+  "pick_zone_belt_mm": {
+    "x_max": 115,
+    "x_min": 0,
+    "y_max": 80,
+    "y_min": 0
+  },
+  "place_bins_robot_mm": {
+    "default": {
+      "x": 250,
+      "y": 0,
+      "z": 45
+    },
+    "red_cube": {
+      "x": 220,
+      "y": -120,
+      "z": 45
+    },
+    "white_cube": {
+      "x": 260,
+      "y": 0,
+      "z": 45
+    },
+    "yellow_cube": {
+      "x": 220,
+      "y": 120,
+      "z": 45
+    }
+  },
+  "position_uncertainty_mm": 2,
+  "robot_corner_points": [
+    [
+      134.0500030517578,
+      -43.560001373291016
+    ],
+    [
+      111,
+      61.529998779296875
+    ],
+    [
+      99.6199951171875,
+      81.25
+    ],
+    [
+      122.66999816894531,
+      -23.84000015258789
+    ]
+  ],
+  "safe_edge_margin_mm": 20
+}

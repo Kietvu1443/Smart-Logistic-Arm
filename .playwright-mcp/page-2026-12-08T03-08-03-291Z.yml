@@ -1,0 +1,129 @@
+- generic [ref=f7e1]:
+  - generic [ref=f7e2]:
+    - generic [ref=f7e3]:
+      - generic [ref=f7e4]:
+        - generic [ref=f7e5] [cursor=pointer]
+        - list [ref=f7e28]:
+          - listitem [ref=f7e29] [cursor=pointer]:
+            - link "Projects" [ref=f7e30]:
+              - /url: /projects
+          - listitem [ref=f7e32] [cursor=pointer]:
+            - text: /
+            - link "Kilo-Picker" [ref=f7e33]:
+              - /url: /projects/5
+          - listitem [ref=f7e35] [cursor=pointer]:
+            - text: /
+            - link "Settings" [ref=f7e36]:
+              - /url: /projects/5/settings
+          - listitem [ref=f7e38]:
+            - text: /
+            - generic [ref=f7e39]: Cloud Storage
+        - button [ref=f7e42] [cursor=pointer]
+        - button "Light" [ref=f7e46] [cursor=pointer]
+        - generic "tuankiet.vtnktv@gmail.com" [ref=f7e56] [cursor=pointer]:
+          - generic [ref=f7e58]:
+            - img "TUANKIET.VTNKTV"
+            - generic [ref=f7e59]: TU
+      - generic [ref=f7e62]:
+        - list [ref=f7e64]:
+          - listitem [ref=f7e65]:
+            - link "General" [ref=f7e66] [cursor=pointer]:
+              - /url: /projects/5/settings/
+          - listitem [ref=f7e67]:
+            - link "Labeling Interface" [ref=f7e68] [cursor=pointer]:
+              - /url: /projects/5/settings/labeling
+          - listitem [ref=f7e69]:
+            - link "Annotation" [ref=f7e70] [cursor=pointer]:
+              - /url: /projects/5/settings/annotation
+          - listitem [ref=f7e71]:
+            - link "Model" [ref=f7e72] [cursor=pointer]:
+              - /url: /projects/5/settings/ml
+          - listitem [ref=f7e73]:
+            - link "Predictions" [ref=f7e74] [cursor=pointer]:
+              - /url: /projects/5/settings/predictions
+          - listitem [ref=f7e75]:
+            - link "Cloud Storage" [ref=f7e76] [cursor=pointer]:
+              - /url: /projects/5/settings/storage
+          - listitem [ref=f7e77]:
+            - link "Webhooks" [ref=f7e78] [cursor=pointer]:
+              - /url: /projects/5/settings/webhooks
+          - listitem [ref=f7e79]:
+            - link "Danger Zone" [ref=f7e80] [cursor=pointer]:
+              - /url: /projects/5/settings/danger-zone
+        - generic [ref=f7e82]:
+          - heading "Cloud Storage" [level=2] [ref=f7e83]
+          - generic [ref=f7e86]:
+            - heading "Add your first cloud storage" [level=2] [ref=f7e92]
+            - paragraph [ref=f7e93]: Use cloud or database storage as the source for your labeling tasks or the target of your completed annotations.
+            - generic [ref=f7e95]:
+              - generic "Amazon S3" [ref=f7e96]
+              - generic "Google Cloud Storage" [ref=f7e111]
+              - generic "Azure Blob Storage" [ref=f7e117]
+              - generic "Redis Storage" [ref=f7e123]
+            - generic [ref=f7e136]:
+              - button "Add Source Storage" [ref=f7e137] [cursor=pointer]
+              - button "Add Target Storage" [ref=f7e139] [cursor=pointer]
+            - paragraph [ref=f7e142]:
+              - link "Learn more about cloud storage (opens in new window)" [ref=f7e143] [cursor=pointer]:
+                - /url: https://docs.humansignal.com/guide/storage
+                - text: Learn more
+    - generic:
+      - region "Notifications (F8)"
+  - generic:
+    - generic:
+      - region "Notifications (F8)"
+  - generic [ref=f7e150]:
+    - generic [ref=f7e151]:
+      - generic [ref=f7e152]:
+        - heading "Connect Source Storage" [level=2] [ref=f7e153]
+        - generic [ref=f7e154]: Import your data from cloud storage providers
+      - button [ref=f7e155] [cursor=pointer]
+    - generic [ref=f7e160]:
+      - generic [ref=f7e161]:
+        - generic [ref=f7e162]: Select Provider
+        - generic [ref=f7e163]: Configure Connection
+        - generic [ref=f7e164]: Import Settings & Preview
+        - generic [ref=f7e165]: Review & Confirm
+      - generic [ref=f7e169]:
+        - img "Line" [ref=f7e322] [cursor=pointer]
+        - img "Line" [ref=f7e355] [cursor=pointer]
+        - generic [ref=f7e176]: "3"
+        - generic [ref=f7e179]: "4"
+    - generic [ref=f7e357]:
+      - generic [ref=f7e358]:
+        - heading "Configure Import Settings & Preview Data" [level=2] [ref=f7e359]
+        - paragraph [ref=f7e360]: Set up filters for your files and preview what will be synchronized
+      - generic [ref=f7e361]:
+        - heading "Import Configuration" [level=4] [ref=f7e362]
+        - heading "Files Preview" [level=4] [ref=f7e364]
+        - generic [ref=f7e365]:
+          - generic [ref=f7e367]:
+            - generic [ref=f7e368]:
+              - generic [ref=f7e369]: Import Method (optional)
+              - paragraph [ref=f7e372]: Choose how to interpret your data from storage
+              - button "Files - Automatically creates a task for each storage object (e.g. JPG, MP3, TXT)" [ref=f7e420] [cursor=pointer]
+            - generic [ref=f7e376]:
+              - generic [ref=f7e377]: File Name Filter (optional)
+              - paragraph [ref=f7e380]: Use regex patterns to filter which files are imported
+              - textbox ".*\\.(jpg|png)$ - imports only JPG, PNG files" [ref=f7e422]
+              - generic [ref=f7e382]:
+                - generic [ref=f7e383]: "Common filters:"
+                - button "Images" [ref=f7e423] [cursor=pointer]
+                - button "Videos" [ref=f7e424] [cursor=pointer]
+                - button "Audio" [ref=f7e425] [cursor=pointer]
+                - button "Tabular" [ref=f7e426] [cursor=pointer]
+            - generic [ref=f7e388]:
+              - generic [ref=f7e389]:
+                - generic [ref=f7e390]: Scan all sub-folders
+                - paragraph [ref=f7e393]: Include files from all nested folders
+              - checkbox [checked] [active] [ref=f7e395]
+          - generic:
+            - region "Notifications (F8)"
+        - generic [ref=f7e399]:
+          - heading "No Preview Available" [level=3] [ref=f7e403]
+          - paragraph [ref=f7e404]: Configure your import settings and click "Load Preview" to see a sample of files that will be imported.
+    - generic [ref=f7e316]:
+      - button "Previous" [ref=f7e317] [cursor=pointer]
+      - generic [ref=f7e319]:
+        - button "Load Preview" [ref=f7e405] [cursor=pointer]
+        - button "Next" [ref=f7e353] [cursor=pointer]

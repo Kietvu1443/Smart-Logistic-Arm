@@ -30,13 +30,19 @@ class YoloDetector:
         logging.getLogger(__name__).info("YOLO on %s", self.label)
         self.detect(np.zeros((640, 640, 3), np.uint8))   # warm-up
 
+    def detect_all(self, frame, conf=None):
+        """Trả về list Detection (mọi box trên ngưỡng conf; None = mặc định ultralytics 0.25)."""
+        t0 = time.perf_counter()
+        kw = {} if conf is None else {"conf": conf}
+        r = self.model.predict(frame, device=self.device, quantize=16 if self.half else None, verbose=False, **kw)[0]
+        self.infer_ms = (time.perf_counter() - t0) * 1000
+        out = []
+        for i in range(len(r.boxes)):
+            cx, cy, w, h = r.boxes.xywh[i].tolist()
+            out.append(Detection(r.names[int(r.boxes.cls[i])], float(r.boxes.conf[i]), cx, cy, w, h))
+        return out
+
     def detect(self, frame):
         """Trả về Detection có conf cao nhất, hoặc None."""
-        t0 = time.perf_counter()
-        r = self.model.predict(frame, device=self.device, quantize=16 if self.half else None, verbose=False)[0]
-        self.infer_ms = (time.perf_counter() - t0) * 1000
-        if len(r.boxes) == 0:
-            return None
-        i = int(r.boxes.conf.argmax())
-        cx, cy, w, h = r.boxes.xywh[i].tolist()
-        return Detection(r.names[int(r.boxes.cls[i])], float(r.boxes.conf[i]), cx, cy, w, h)
+        dets = self.detect_all(frame)
+        return max(dets, key=lambda d: d.conf) if dets else None

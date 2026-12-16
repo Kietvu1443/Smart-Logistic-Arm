@@ -1,0 +1,76 @@
+{
+  "name": "phase1-staging",
+  "status": "offline_only_uncommissioned",
+  "deployment_enabled": false,
+  "selected_pickup": {
+    "script": "original/mentor/scenarios/zone5_pick_v2026-11-05.json",
+    "band": 5,
+    "reason": "Central band of nine; offline candidate only",
+    "commissioned": false,
+    "verified_pickup_footprint": null
+  },
+  "destinations": {
+    "A": null,
+    "B": null,
+    "C": null,
+    "REJECT": null
+  },
+  "mapping": {
+    "commissioned_channels": null,
+    "firmware_default_candidate": [
+      0,
+      1,
+      8,
+      3,
+      4,
+      5
+    ],
+    "disk_candidate": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      7
+    ],
+    "status": "conflict_unresolved",
+    "required_before_use": "Verify physical wiring; disarm, disable old PCA outputs, apply map and verify readback"
+  },
+  "joint_limits_reference": "original/mentor/servo_limits.json",
+  "home_reference": "original/mentor/home.json",
+  "home_commissioned": false,
+  "serial_reference": {
+    "baud": 115200,
+    "port": null,
+    "max_command_bytes_before_newline": 600,
+    "max_steps": 30,
+    "snapshot_only": true
+  },
+  "hx711": {
+    "controller": "same_esp32_s3",
+    "dt_gpio": 15,
+    "sck_gpio": 16,
+    "calibration_factor": 99.713,
+    "gain": 128,
+    "channel": "A",
+    "library": "bogde/HX711@0.7.5",
+    "measurement_unit": "g",
+    "kg_per_gram": 0.001,
+    "tare": "deliberate_empty_platform_after_startup_only",
+    "sampling": "future_bounded_ready_only_single_conversion; never copy blocking bench loop",
+    "implemented": false
+  },
+  "lifting_limit_kg": null,
+  "blocked_by": [
+    "Firmware boot motion and belt autostart",
+    "Incomplete STOP and blocking waypoints",
+    "Missing strict waypoint limits and atomic command validation",
+    "Missing latched watchdog/recovery",
+    "Stall does not establish protective shutdown",
+    "Physical gripper failure and unverified home",
+    "Brain blocking send/error recovery and unsafe overweight handling",
+    "Uncommissioned mapping, pickup footprint, capacity, destinations, pulse timing, scale load path and electrical behavior",
+    "Mentor redistribution license/permission unverified"
+  ],
+  "phase2_approved": false
+}
