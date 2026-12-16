@@ -1,0 +1,14 @@
+# Browser snapshots may contain captured session data, including tracked snapshots.
+/.playwright-mcp/
+/graphify-out/
+
+# Local credential files and key material.
+.env
+.env.*
+.aws/
+.netrc
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx

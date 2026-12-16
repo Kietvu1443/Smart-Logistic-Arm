@@ -16,3 +16,7 @@ dist/
 
 CLAUDE.md
 tools/live_detect_settings.json
+
+# Local developer artifacts
+/graphify-out/
+/.playwright-mcp/

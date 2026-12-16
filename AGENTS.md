@@ -9,6 +9,14 @@ Smart-Logistic-Arm "brain": YOLO finds parcels → QR picks the drop zone → fu
 - Train: `python train.py` (YOLOv8n → `models/best.pt`); Colab path: `python tools/pack_dataset.py` then `colab/train_yolo_colab_boxes.ipynb`.
 - Dataset tools (Tkinter GUIs): `python tools/capture_gui.py`, `python -m tools.label_gui`.
 
+## Graphify (development only)
+
+- From the repo root, start discovery and architecture review with `graphify query "<question>"` or `graphify-out/GRAPH_REPORT.md`. Use `graphify explain "<symbol>"` and `graphify path "<from>" "<to>" --undirected` to navigate dependencies. Use `graphify affected "<symbol>"` to find candidate callers for impact analysis.
+- Verify every inferred relationship you rely on against the source. For safety-critical paths, trace the actual conditions and call sites and check the relevant tests. Graph edges alone cannot establish runtime behavior, timing, or hardware safety.
+- With Graphify installed separately as a developer tool, run `/graphify .` in a Graphify-enabled agent for a full build and `/graphify . --update` after significant implementation milestones. For a terminal-only code refresh, run `graphify update .`, then `graphify export html` to refresh the viewer. Use the agent workflow when documents need semantic extraction.
+- Keep `graphify-out/` local. Before building or sharing, review `.graphifyignore` and check the graph, report, HTML and cache for secrets, private paths, and captured data. Keep Git ignore rules enabled during extraction.
+- The initial Kilo-Arm build skipped `docs/So_do_chan_dau_noi_ARM.docx` because Office conversion was unavailable, and partially parsed the vendored `HX711.cpp`. Unresolved edge references and collapsed relationships can leave gaps in dependency paths.
+
 ## Architecture
 - `main.py` wires config + modules and loops `Brain.step()`. `--sim` swaps in `ImageFolderCamera`, `sim/mocks.py:MockESP32`, `MockScale`, no backend.
 - `fsm/machine.py` `Brain`: one `step()` per call through IDLE→DETECT→SCAN→WEIGH→DECIDE→PICK→PLACE, plus ERROR and MANUAL (manual/estop commands arrive from backend polling). Hardware is injected (camera, detector, scale, esp32, backend), which is how tests use fakes.
