@@ -11,9 +11,10 @@ Smart-Logistic-Arm "brain": YOLO finds parcels → QR picks the drop zone → fu
 
 ## Graphify (development only)
 
-- From the repo root, start discovery and architecture review with `graphify query "<question>"` or `graphify-out/GRAPH_REPORT.md`. Use `graphify explain "<symbol>"` and `graphify path "<from>" "<to>" --undirected` to navigate dependencies. Use `graphify affected "<symbol>"` to find candidate callers for impact analysis.
-- Verify every inferred relationship you rely on against the source. For safety-critical paths, trace the actual conditions and call sites and check the relevant tests. Graph edges alone cannot establish runtime behavior, timing, or hardware safety.
-- With Graphify installed separately as a developer tool, run `/graphify .` in a Graphify-enabled agent for a full build and `/graphify . --update` after significant implementation milestones. For a terminal-only code refresh, run `graphify update .`, then `graphify export html` to refresh the viewer. Use the agent workflow when documents need semantic extraction.
+- From the repo root, query the existing graph before broad repository exploration. Use `graphify query "<question>" --budget <tokens>` with a focused question and a small budget. Use `graphify explain "<symbol>"`, `graphify path "<from>" "<to>" --undirected`, and `graphify affected "<symbol>"` for targeted navigation and impact analysis.
+- Verify every inferred relationship you rely on and every safety-critical relationship against the source. For safety-critical paths, trace the actual conditions and call sites and check the relevant tests.
+- Run `graphify update .` for local structural updates after major code milestones. Never run a full rebuild automatically. Run semantic document updates only when architectural documentation changes materially. Skip semantic extraction for minor documentation edits and get explicit user approval before spawning any Graphify semantic workers.
+- Prefer deterministic local processing over LLM calls. Avoid repeated help commands, large graph dumps, and redundant validation.
 - Keep `graphify-out/` local. Before building or sharing, review `.graphifyignore` and check the graph, report, HTML and cache for secrets, private paths, and captured data. Keep Git ignore rules enabled during extraction.
 - The initial Kilo-Arm build skipped `docs/So_do_chan_dau_noi_ARM.docx` because Office conversion was unavailable, and partially parsed the vendored `HX711.cpp`. Unresolved edge references and collapsed relationships can leave gaps in dependency paths.
 

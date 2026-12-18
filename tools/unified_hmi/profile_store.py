@@ -1,0 +1,430 @@
+"""Persistent hardware profile and UI preference storage for Unified HMI."""
+
+from copy import deepcopy
+import json
+from pathlib import Path, PurePosixPath
+from threading import RLock
+
+from tools.unified_hmi.link_bridge import (
+    ACTIVE_ARM,
+    PHYSICAL_DEFAULT_LIMITS,
+    ProtocolError,
+    SUPPORTED_BAUDRATES,
+    catalog_lock,
+    kilo_home_pose,
+    replace_json,
+    saved_channel_map,
+    transition_pose,
+)
+
+
+DEFAULT_HARDWARE_PROFILE = {
+    "port": None,
+    "baudrate": 115200,
+    "channels": [0, 1, 2, 3, 4, 5],
+    "limits": [list(pair) for pair in PHYSICAL_DEFAULT_LIMITS],
+    "j5_pulse": {"min_us": 500, "max_us": 2500},
+    "direction_inversion": [False, False, False, False, False, False],
+    "j5_motion_mode": "scurve",
+    "resting_pose_inputs": [None, None, None, None, None, None],
+    "firmware": None,
+    "j5_limits_verified": False,
+}
+
+DEFAULT_UI_PREFS = {
+    "vision": {
+        "source_kind": "synthetic",
+        "cam_index": 0,
+        "model_path": "models/best.pt",
+        "conf": 0.25,
+        "show_qr": True,
+        "mirror": False,
+        "use_yolo": False,
+        "sim_qr_payload": "P001|HN",
+    },
+    "ui": {
+        "theme": "dark",
+        "lang": "en",
+        "active_workspace": "operations",
+        "jog_duration_ms": 1000,
+    },
+}
+
+_FIRMWARE_BACKED_KEYS = {"channels", "limits", "j5_pulse", "j5_motion_mode"}
+_SAFETY_VERIFIED_KEYS = {"j5_limits_verified", "j5_pose_verified", "pose_seeded"}
+
+
+def _validate_port(value):
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ProtocolError("COM port must be a string or null.")
+    cleaned = value.strip()
+    if not cleaned or cleaned.lower() == "simulator":
+        return None
+    if len(cleaned) > 64 or any(ch in cleaned for ch in "\r\n\x00"):
+        raise ProtocolError("Invalid COM port name.")
+    return cleaned
+
+
+def _validate_baudrate(value):
+    if type(value) is not int or value not in SUPPORTED_BAUDRATES:
+        raise ProtocolError("Unsupported baud rate.")
+    return value
+
+
+def _validate_channels(value):
+    if (
+        not isinstance(value, list)
+        or len(value) != 6
+        or any(type(ch) is not int or not 0 <= ch <= 15 for ch in value)
+        or len(set(value)) != 6
+    ):
+        raise ProtocolError("Channel map must be six unique integers in 0..15.")
+    return list(value)
+
+
+def _validate_limits(value):
+    if (
+        not isinstance(value, list)
+        or len(value) != 6
+        or any(
+            not isinstance(pair, list)
+            or len(pair) != 2
+            or type(pair[0]) is not int
+            or type(pair[1]) is not int
+            or not 0 <= pair[0] <= pair[1] <= 180
+            for pair in value
+        )
+    ):
+        raise ProtocolError("Joint limits must be six [min, max] integer pairs in 0..180.")
+    return [list(pair) for pair in value]
+
+
+def _validate_pulse(value):
+    if not isinstance(value, dict):
+        raise ProtocolError("J5 pulse range must be an object.")
+    min_us = value.get("min_us")
+    max_us = value.get("max_us")
+    if type(min_us) is not int or type(max_us) is not int or not 400 <= min_us < max_us <= 2600:
+        raise ProtocolError("J5 pulse bounds must satisfy 400 <= min_us < max_us <= 2600.")
+    return {"min_us": min_us, "max_us": max_us}
+
+
+def _validate_inversion(value):
+    if not isinstance(value, list) or len(value) != 6 or any(type(v) is not bool for v in value):
+        raise ProtocolError("Direction inversion must be six boolean flags.")
+    return list(value)
+
+
+def _validate_motion_mode(value):
+    if value not in ("scurve", "direct"):
+        raise ProtocolError("J5 motion mode must be 'scurve' or 'direct'.")
+    return value
+
+
+def _validate_resting_pose_inputs(value, limits):
+    if not isinstance(value, list) or len(value) != 6:
+        raise ProtocolError("Resting pose inputs must be a six-element list.")
+    out = []
+    for idx, item in enumerate(value):
+        if item is None or item == "":
+            out.append(None)
+        elif type(item) is int:
+            lo, hi = limits[idx]
+            if not lo <= item <= hi:
+                raise ProtocolError(f"Resting pose J{idx} ({item}) outside limits [{lo}, {hi}].")
+            out.append(item)
+        else:
+            raise ProtocolError("Resting pose inputs must be integers or null.")
+    return out
+
+
+def _validate_model_path(value):
+    if not isinstance(value, str) or not value.strip():
+        raise ProtocolError("AI model path must be a non-empty relative path.")
+    norm = value.strip().replace("\\", "/")
+    posix = PurePosixPath(norm)
+    if posix.is_absolute() or ".." in posix.parts or not norm.endswith(".pt"):
+        raise ProtocolError("AI model path must be a safe relative .pt path without '..'.")
+    return norm
+
+
+def _validate_vision_prefs(raw, current=None):
+    base = deepcopy(current if current is not None else DEFAULT_UI_PREFS["vision"])
+    if not isinstance(raw, dict):
+        raise ProtocolError("Vision preferences must be an object.")
+    if "source_kind" in raw:
+        if raw["source_kind"] not in ("synthetic", "folder", "cam"):
+            raise ProtocolError("Vision source_kind must be 'synthetic', 'folder', or 'cam'.")
+        base["source_kind"] = raw["source_kind"]
+    if "cam_index" in raw:
+        if type(raw["cam_index"]) is not int or not 0 <= raw["cam_index"] <= 32:
+            raise ProtocolError("Camera index must be an integer in 0..32.")
+        base["cam_index"] = raw["cam_index"]
+    if "model_path" in raw and raw["model_path"] is not None:
+        base["model_path"] = _validate_model_path(raw["model_path"])
+    if "conf" in raw:
+        conf = raw["conf"]
+        if type(conf) not in (int, float) or not 0.05 <= float(conf) <= 0.95:
+            raise ProtocolError("Vision confidence must be in 0.05..0.95.")
+        base["conf"] = round(float(conf), 2)
+    if "show_qr" in raw:
+        if type(raw["show_qr"]) is not bool:
+            raise ProtocolError("show_qr must be boolean.")
+        base["show_qr"] = raw["show_qr"]
+    if "mirror" in raw:
+        if type(raw["mirror"]) is not bool:
+            raise ProtocolError("mirror must be boolean.")
+        base["mirror"] = raw["mirror"]
+    if "use_yolo" in raw:
+        if type(raw["use_yolo"]) is not bool:
+            raise ProtocolError("use_yolo must be boolean.")
+        base["use_yolo"] = raw["use_yolo"]
+    if "sim_qr_payload" in raw:
+        if not isinstance(raw["sim_qr_payload"], str) or len(raw["sim_qr_payload"]) > 128:
+            raise ProtocolError("sim_qr_payload must be a string <= 128 chars.")
+        base["sim_qr_payload"] = raw["sim_qr_payload"]
+    return base
+
+
+def _validate_ui_section(raw, current=None):
+    base = deepcopy(current if current is not None else DEFAULT_UI_PREFS["ui"])
+    if not isinstance(raw, dict):
+        raise ProtocolError("UI preferences must be an object.")
+    if "theme" in raw:
+        if raw["theme"] not in ("dark", "light"):
+            raise ProtocolError("Theme must be 'dark' or 'light'.")
+        base["theme"] = raw["theme"]
+    if "lang" in raw:
+        if raw["lang"] not in ("en", "vi"):
+            raise ProtocolError("Language must be 'en' or 'vi'.")
+        base["lang"] = raw["lang"]
+    if "active_workspace" in raw:
+        if raw["active_workspace"] not in ("operations", "teaching", "vision", "weighing", "hardware"):
+            raise ProtocolError("Invalid active workspace.")
+        base["active_workspace"] = raw["active_workspace"]
+    if "jog_duration_ms" in raw:
+        dur = raw["jog_duration_ms"]
+        if type(dur) is not int or not 100 <= dur <= 10000:
+            raise ProtocolError("jog_duration_ms must be an integer in 100..10000.")
+        base["jog_duration_ms"] = dur
+    return base
+
+
+class ProfileStore:
+    """Manages persistent hardware profile (.kilo-hmi/hardware.json) and UI preferences."""
+
+    def __init__(self, state_dir, home_store, transition_store, map_store, hw_store):
+        self.state_dir = Path(state_dir)
+        self.home_store = Path(home_store)
+        self.transition_store = Path(transition_store)
+        self.map_store = Path(map_store)
+        self.hw_store = Path(hw_store)
+        self.ui_prefs_store = self.state_dir / "ui_prefs.json"
+        self._io_lock = RLock()
+
+    def _read_hardware_raw(self):
+        try:
+            with self.hw_store.open(encoding="utf-8") as file:
+                data = json.load(file)
+        except FileNotFoundError:
+            return {}
+        if not isinstance(data, dict) or set(data) - {"arm1", "arm2"}:
+            raise ProtocolError("Invalid server hardware config storage.")
+        return data
+
+    def _normalize_hardware(self, saved):
+        merged = deepcopy(DEFAULT_HARDWARE_PROFILE)
+        if isinstance(saved, dict):
+            for key in merged:
+                if key in saved and saved[key] is not None:
+                    merged[key] = deepcopy(saved[key])
+            if "port" in saved:
+                merged["port"] = saved["port"]
+            if "firmware" in saved:
+                merged["firmware"] = saved["firmware"]
+        merged["j5_limits_verified"] = bool(merged.get("j5_limits_verified", False))
+        return merged
+
+    def read_hardware(self):
+        data = self._read_hardware_raw()
+        return self._normalize_hardware(data.get(ACTIVE_ARM))
+
+    def update_hardware_confirmed(self, patch):
+        """Atomically persist firmware-confirmed or validated hardware fields to hardware.json['arm2']."""
+        if not isinstance(patch, dict):
+            raise ProtocolError("Hardware patch must be an object.")
+        with self._io_lock, catalog_lock(self.hw_store):
+            data = self._read_hardware_raw()
+            existing = data.get(ACTIVE_ARM) or {}
+            merged = {**existing, **patch}
+            data[ACTIVE_ARM] = merged
+            replace_json(self.hw_store, data)
+        return self._normalize_hardware(merged)
+
+    def read_ui_prefs(self):
+        try:
+            with self.ui_prefs_store.open(encoding="utf-8") as file:
+                raw = json.load(file)
+        except FileNotFoundError:
+            raw = {}
+        if not isinstance(raw, dict):
+            raw = {}
+        vision = _validate_vision_prefs(raw.get("vision", {}), DEFAULT_UI_PREFS["vision"])
+        ui = _validate_ui_section(raw.get("ui", {}), DEFAULT_UI_PREFS["ui"])
+        return {"vision": vision, "ui": ui}
+
+    def update_ui_prefs(self, vision_patch=None, ui_patch=None):
+        with self._io_lock, catalog_lock(self.ui_prefs_store):
+            current = self.read_ui_prefs()
+            next_vision = _validate_vision_prefs(vision_patch, current["vision"]) if vision_patch is not None else current["vision"]
+            next_ui = _validate_ui_section(ui_patch, current["ui"]) if ui_patch is not None else current["ui"]
+            prefs = {"vision": next_vision, "ui": next_ui}
+            replace_json(self.ui_prefs_store, prefs)
+        return prefs
+
+    def update_host_preferences(self, body):
+        """Persist only host/UI draft preferences; reject firmware-backed or safety-verified fields."""
+        if not isinstance(body, dict):
+            raise ProtocolError("Preferences payload must be an object.")
+        if any(k in body for k in _FIRMWARE_BACKED_KEYS) or any(k in body for k in _SAFETY_VERIFIED_KEYS):
+            raise ProtocolError("Firmware-backed settings and safety flags cannot be saved as unconfirmed preferences.")
+        hw_section = body.get("hardware")
+        if isinstance(hw_section, dict) and (
+            any(k in hw_section for k in _FIRMWARE_BACKED_KEYS) or any(k in hw_section for k in _SAFETY_VERIFIED_KEYS)
+        ):
+            raise ProtocolError("Firmware-backed settings require firmware acknowledgement before persistence.")
+
+        hw_patch = {}
+        current_hw = self.read_hardware()
+        if "port" in body:
+            hw_patch["port"] = _validate_port(body["port"])
+        if "baudrate" in body:
+            hw_patch["baudrate"] = _validate_baudrate(body["baudrate"])
+        if "direction_inversion" in body:
+            hw_patch["direction_inversion"] = _validate_inversion(body["direction_inversion"])
+        if "resting_pose_inputs" in body:
+            hw_patch["resting_pose_inputs"] = _validate_resting_pose_inputs(
+                body["resting_pose_inputs"],
+                current_hw["limits"],
+            )
+        if hw_patch:
+            self.update_hardware_confirmed(hw_patch)
+
+        vision_patch = body.get("vision")
+        ui_patch = body.get("ui")
+        if vision_patch is not None or ui_patch is not None:
+            self.update_ui_prefs(vision_patch=vision_patch, ui_patch=ui_patch)
+        return self.read_full_saved()
+
+    def read_full_saved(self):
+        hw = self.read_hardware()
+        prefs = self.read_ui_prefs()
+        home = kilo_home_pose(self.home_store, limits=hw["limits"])
+        transition = transition_pose(self.transition_store)
+        return {
+            "hardware": hw,
+            "home": home,
+            "transition": transition,
+            "vision": prefs["vision"],
+            "ui": prefs["ui"],
+        }
+
+    def export_profile(self):
+        full = self.read_full_saved()
+        hw_export = deepcopy(full["hardware"])
+        hw_export["j5_limits_verified"] = False
+        return {
+            "version": "1.0",
+            "kind": "kilo_arm_unified_profile",
+            "hardware": hw_export,
+            "home": full["home"]["angles"] if full["home"]["saved"] else None,
+            "transition": full["transition"]["angles"] if full["transition"]["saved"] else None,
+            "vision": deepcopy(full["vision"]),
+            "ui": deepcopy(full["ui"]),
+        }
+
+    def import_profile(self, doc):
+        if not isinstance(doc, dict) or doc.get("version") != "1.0" or doc.get("kind") != "kilo_arm_unified_profile":
+            raise ProtocolError("Profile must be a valid Kilo-Arm v1.0 profile JSON.")
+        hw_in = doc.get("hardware")
+        if not isinstance(hw_in, dict):
+            raise ProtocolError("Profile is missing 'hardware' configuration.")
+
+        limits = _validate_limits(hw_in.get("limits", DEFAULT_HARDWARE_PROFILE["limits"]))
+        channels = _validate_channels(hw_in.get("channels", DEFAULT_HARDWARE_PROFILE["channels"]))
+        pulse = _validate_pulse(hw_in.get("j5_pulse", DEFAULT_HARDWARE_PROFILE["j5_pulse"]))
+        inversion = _validate_inversion(hw_in.get("direction_inversion", DEFAULT_HARDWARE_PROFILE["direction_inversion"]))
+        motion_mode = _validate_motion_mode(hw_in.get("j5_motion_mode", "scurve"))
+        resting = _validate_resting_pose_inputs(
+            hw_in.get("resting_pose_inputs", DEFAULT_HARDWARE_PROFILE["resting_pose_inputs"]),
+            limits,
+        )
+        port = _validate_port(hw_in.get("port"))
+        baudrate = _validate_baudrate(hw_in.get("baudrate", 115200))
+        firmware = hw_in.get("firmware")
+        if firmware is not None and (not isinstance(firmware, str) or len(firmware) > 64):
+            raise ProtocolError("Invalid firmware identifier in profile.")
+
+        vision_prefs = _validate_vision_prefs(doc.get("vision", {}), DEFAULT_UI_PREFS["vision"])
+        ui_prefs = _validate_ui_section(doc.get("ui", {}), DEFAULT_UI_PREFS["ui"])
+
+        home_angles = doc.get("home")
+        if home_angles is not None:
+            if not isinstance(home_angles, list) or len(home_angles) != 6 or any(type(a) is not int for a in home_angles):
+                raise ProtocolError("Profile Home pose must be six integer angles or null.")
+            for idx, angle in enumerate(home_angles):
+                lo, hi = limits[idx]
+                if not lo <= angle <= hi:
+                    raise ProtocolError(f"Profile Home J{idx} ({angle}) outside limits [{lo}, {hi}].")
+
+        trans_angles = doc.get("transition")
+        if trans_angles is not None:
+            if not isinstance(trans_angles, list) or len(trans_angles) != 6 or any(type(a) is not int or not 0 <= a <= 180 for a in trans_angles):
+                raise ProtocolError("Profile Transition pose must be six integer angles in 0..180 or null.")
+
+        # Persist validated configuration; always reset safety verification flags.
+        self.update_hardware_confirmed({
+            "port": port,
+            "baudrate": baudrate,
+            "channels": channels,
+            "limits": limits,
+            "j5_pulse": pulse,
+            "direction_inversion": inversion,
+            "j5_motion_mode": motion_mode,
+            "resting_pose_inputs": resting,
+            "firmware": firmware,
+            "j5_limits_verified": False,
+        })
+        saved_channel_map(self.map_store, channels)
+        self.update_ui_prefs(vision_patch=vision_prefs, ui_patch=ui_prefs)
+
+        with catalog_lock(self.home_store):
+            if home_angles is None:
+                if self.home_store.exists():
+                    self.home_store.unlink()
+            else:
+                replace_json(self.home_store, {"arm2": list(home_angles)})
+
+        with catalog_lock(self.transition_store):
+            if trans_angles is None:
+                if self.transition_store.exists():
+                    self.transition_store.unlink()
+            else:
+                replace_json(self.transition_store, {"arm2": list(trans_angles)})
+
+        return self.read_full_saved()
+
+    def reset_defaults(self):
+        with self._io_lock, catalog_lock(self.hw_store):
+            data = self._read_hardware_raw()
+            data[ACTIVE_ARM] = deepcopy(DEFAULT_HARDWARE_PROFILE)
+            replace_json(self.hw_store, data)
+        with self._io_lock, catalog_lock(self.ui_prefs_store):
+            replace_json(self.ui_prefs_store, deepcopy(DEFAULT_UI_PREFS))
+        for store in (self.home_store, self.transition_store, self.map_store):
+            with catalog_lock(store):
+                if store.exists():
+                    store.unlink()
+        return self.read_full_saved()

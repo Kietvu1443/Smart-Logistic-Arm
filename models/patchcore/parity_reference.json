@@ -1,0 +1,54 @@
+{
+  "reference_device": "cpu",
+  "reference_type": "eager",
+  "stems": [
+    "box_20261216_144453_705",
+    "box_20261216_144457_765",
+    "box_20261216_144501_786",
+    "box_20261216_144505_814",
+    "box_20261216_144509_878",
+    "damaged_20261216_151524_591",
+    "damaged_20261216_151528_638",
+    "damaged_20261216_151532_681",
+    "damaged_20261216_151536_687",
+    "damaged_20261216_151540_720"
+  ],
+  "threshold": 60.9578800201416,
+  "pred_labels": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "pred_scores": [
+    50.4805793762207,
+    50.746585845947266,
+    50.96796798706055,
+    53.99331283569336,
+    50.55710983276367,
+    66.06026458740234,
+    65.5378189086914,
+    66.10287475585938,
+    68.07279205322266,
+    64.25390625
+  ],
+  "export_parity": {
+    "status": "passed",
+    "max_score_diff": 0.0,
+    "max_map_diff": 0.0,
+    "score_tolerance": 0.0001,
+    "map_tolerance": 0.001
+  },
+  "cross_device_diagnostic": {
+    "max_score_diff": 0.034637451171875,
+    "max_map_diff": 0.07600975036621094,
+    "classification_mismatches": 0,
+    "n_samples": 10
+  }
+}

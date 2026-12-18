@@ -1,0 +1,9 @@
+{
+  "version": "2.0",
+  "name": "PICK_P2",
+  "target_color": null,
+  "zone_role": "middle_pickup",
+  "steps": [],
+  "commissioning_status": "unteached_template",
+  "requires_transition_pose": true
+}

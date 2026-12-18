@@ -10,6 +10,7 @@ samples/
 dataset/raw/
 tools/capture_settings.json
 .venv/
+.playwright-mcp/
 tools/label_settings.json
 dataset/labeled/
 dist/
@@ -20,3 +21,8 @@ tools/live_detect_settings.json
 # Local developer artifacts
 /graphify-out/
 /.playwright-mcp/
+/.mentor-hmi/
+/.env
+/.kilo-hmi/
+dataset/
+.codex/

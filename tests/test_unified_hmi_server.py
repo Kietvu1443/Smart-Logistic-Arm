@@ -1,0 +1,476 @@
+"""Server, J5 safety parity, security, arbitration, and native simulator tests for Unified HMI."""
+
+import json
+from pathlib import Path
+from threading import Thread
+from time import monotonic, sleep
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+import pytest
+
+from comms.mentor_session import ProtocolError
+from tools.unified_hmi.link_bridge import CommissioningLink, REQUIRED_PHYSICAL_CHECKS, Simulator
+from tools.unified_hmi.server import UnifiedHmiServer
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SIM_EXE = ROOT / "dist" / "mentor_commissioning_guarded.exe"
+
+
+class _FakePhysicalLink(CommissioningLink):
+    def __init__(self):
+        super().__init__(allow_physical=True)
+        self.port = "fake"
+        self.firmware_id = "C4 Guarded"
+        self.session = "f" * 32
+        self.verified = True
+        self.state = "DISARMED"
+        self.fault = "NONE"
+        self.output_mode = "INHIBITED"
+        self.probe_result = {"ok": True, "sda": 10, "scl": 11, "address": "0x40"}
+        self.channel_map = [0, 1, 2, 3, 4, 5]
+        self.pose_seeded = [90, 90, 90, 90, 90, 90]
+        self.timed_motion = {"phase": "IDLE", "waypoint": 0, "total": 0, "duration_ms": 0, "delay_ms": 0}
+        self.guarded_motion = True
+        self.observed = monotonic()
+        self.angles = [90, 90, 90, 90, 90, 90]
+        self.sent = []
+
+    def alive(self):
+        return True
+
+    def close(self):
+        pass
+
+    def _write(self, frame):
+        self.sent.append(frame)
+
+
+def test_zero_flag_startup_and_unset_home(tmp_path):
+    with UnifiedHmiServer(
+        0,
+        scenarios_dir=tmp_path / "scenarios",
+        state_dir=tmp_path / "state",
+    ) as srv:
+        client = str(uuid4())
+        home_res = srv.dispatch_route("/api/control/get-home", client, {})
+        assert home_res["home"] == {"arm": "arm2", "angles": None, "saved": False}
+
+        # Scenario folder CRUD via route
+        doc = {"version": "2.0", "name": "Demo_1", "steps": [[90, 90, 90, 90, 90, 85]]}
+        saved = srv.dispatch_route("/api/scenarios/save", client, {"filename": "Demo_1", "scenario": doc})
+        assert saved["filename"] == "Demo_1.json"
+        listed = srv.dispatch_route("/api/scenarios/list", client, {})
+        assert [e["filename"] for e in listed["entries"]] == ["Demo_1.json"]
+        with pytest.raises(ProtocolError):
+            srv.dispatch_route("/api/scenarios/read", client, {"filename": "../secret"})
+
+
+def test_j5_safety_parity_and_single_joint_guards(tmp_path):
+    client = str(uuid4())
+    checks = {k: True for k in REQUIRED_PHYSICAL_CHECKS}
+    with UnifiedHmiServer(
+        0,
+        link_factory=_FakePhysicalLink,
+        scenarios_dir=tmp_path / "scenarios",
+        state_dir=tmp_path / "state",
+        allow_physical=True,
+    ) as srv:
+        srv.owner, srv.last_seen = client, monotonic()
+        srv.dispatch_route("/api/control/set-map", client, {"channels": [0, 1, 2, 3, 4, 5], "confirmed_wiring": True})
+        srv.link.pending = None
+
+        res = srv.dispatch_route("/api/control/set-limits", client, {
+            "limits": [[0, 180], [0, 180], [0, 180], [0, 180], [0, 180], [65, 115]],
+        })
+        assert res["j5_limits_status"] == "accepted_unverified"
+        srv.link.pending = None
+
+        # Unverified J5 blocks FULL and SINGLE,5 while allowing SINGLE,0 and CALIBRATE,5
+        with pytest.raises(ProtocolError, match="Verify J5"):
+            srv.dispatch_route("/api/control/authorize-physical", client, {"mode": "full", "checks": checks})
+        with pytest.raises(ProtocolError, match="Verify J5"):
+            srv.dispatch_route("/api/control/authorize-physical", client, {"mode": "single", "joint": 5, "checks": checks})
+
+        srv.dispatch_route("/api/control/authorize-physical", client, {"mode": "single", "joint": 0, "checks": checks})
+        srv.link.pending = None
+        srv.link.state = "READY"
+        srv.link.output_mode = "PHYSICAL_SINGLE_0"
+        with pytest.raises(ProtocolError, match="<=15"):
+            srv.dispatch_route("/api/control/run", client, {"scenario": {"version": "2.0", "steps": [[110, 90, 90, 90, 90, 90]]}})
+        with pytest.raises(ProtocolError, match="locks other joints"):
+            srv.dispatch_route("/api/control/run", client, {"scenario": {"version": "2.0", "steps": [[95, 91, 90, 90, 90, 90]]}})
+        srv.dispatch_route("/api/control/run", client, {"scenario": {"version": "2.0", "steps": [[95, 90, 90, 90, 90, 90]]}})
+        srv.link.pending = None
+
+        # Calibrate J5: 1-2 deg J5-only
+        srv.link.state = "DISARMED"
+        srv.link.output_mode = "INHIBITED"
+        srv.dispatch_route("/api/control/authorize-physical", client, {
+            "mode": "calibrate_j5", "checks": checks, "calibration_acknowledged": True,
+        })
+        srv.link.pending = None
+        srv.link.state = "READY"
+        srv.link.output_mode = "PHYSICAL_CALIBRATE_5"
+        for bad in ([[90, 90, 90, 90, 90, 90]], [[90, 90, 90, 90, 90, 93]], [[91, 90, 90, 90, 90, 91]]):
+            with pytest.raises(ProtocolError):
+                srv.dispatch_route("/api/control/run", client, {"scenario": {"version": "2.0", "steps": bad}})
+        srv.dispatch_route("/api/control/run", client, {"scenario": {"version": "2.0", "steps": [[90, 90, 90, 90, 90, 92]]}})
+        srv.link.pending = None
+
+        # Verify limits & pose, then FULL succeeds
+        srv.link.state = "DISARMED"
+        srv.link.output_mode = "INHIBITED"
+        srv.dispatch_route("/api/control/verify-j5-limits", client, {
+            "min_angle": 65, "max_angle": 115, "min_us": 500, "max_us": 2500, "confirmed_mechanical_limits": True,
+        })
+        srv.link.pending = None
+        srv.link._accept("C4:J5VERIFY:1:0")
+        srv.dispatch_route("/api/control/verify-j5-pose", client, {"angle": 90, "confirmed_physical_j5_pose": True})
+        srv.link.pending = None
+        srv.link._accept("C4:J5VERIFY:1:1")
+        srv.dispatch_route("/api/control/authorize-physical", client, {"mode": "full", "checks": checks})
+        assert any(b"V3:COMMAUTH:" in f and b":FULL\n" in f for f in srv.link.sent)
+
+
+def test_cross_workspace_arbitration_and_http_security(tmp_path):
+    client = str(uuid4())
+    with UnifiedHmiServer(
+        0,
+        link_factory=_FakePhysicalLink,
+        scenarios_dir=tmp_path / "scenarios",
+        state_dir=tmp_path / "state",
+        start_background=True,
+    ) as srv:
+        http_thread = Thread(target=srv.serve_forever, daemon=True)
+        http_thread.start()
+        try:
+            srv.owner, srv.last_seen = client, monotonic()
+
+            # Operations Auto blocks Teaching Arm
+            srv.dispatch_route("/api/operations/start", client, {"mode": "simulated", "interval_s": 0.2})
+            with pytest.raises(ProtocolError, match="AUTO_OPERATIONS"):
+                srv.dispatch_route("/api/control/arm", client, {})
+
+            # Global STOP halts both Operations and Arm
+            srv.dispatch_route("/api/control/stop", client, {})
+            assert srv.operations.status()["estopped"] is True
+            assert any(b"STOP\n" in f for f in srv.link.sent)
+
+            # HTTP security check (bad token -> 403)
+            req = Request(
+                f"http://{srv.host}/api/system/status",
+                data=b"{}",
+                headers={
+                    "Host": srv.host,
+                    "Origin": f"http://{srv.host}",
+                    "Content-Type": "application/json",
+                    "X-HMI-Token": "wrong",
+                    "X-HMI-Client": client,
+                },
+                method="POST",
+            )
+            with pytest.raises(HTTPError) as exc:
+                urlopen(req, timeout=2)
+            assert exc.value.code == 403
+
+            # Valid HTTP POST succeeds
+            req_ok = Request(
+                f"http://{srv.host}/api/system/status",
+                data=b"{}",
+                headers={
+                    "Host": srv.host,
+                    "Origin": f"http://{srv.host}",
+                    "Content-Type": "application/json",
+                    "X-HMI-Token": srv.token,
+                    "X-HMI-Client": client,
+                },
+                method="POST",
+            )
+            with urlopen(req_ok, timeout=2) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+                assert payload["arbiter"]["owner"] == "FAULT_STOP"
+        finally:
+            srv.shutdown()
+            http_thread.join(timeout=1.0)
+
+
+@pytest.mark.skipif(not SIM_EXE.exists(), reason="Native simulator executable not built")
+def test_native_simulator_smoke_in_unified_server(tmp_path):
+    client = str(uuid4())
+    with UnifiedHmiServer(
+        0,
+        link_factory=lambda: Simulator(SIM_EXE, allow_physical=True),
+        scenarios_dir=tmp_path / "scenarios",
+        state_dir=tmp_path / "state",
+        allow_physical=True,
+        start_background=True,
+    ) as srv:
+        sleep(0.1)
+        srv.dispatch_route("/api/control/connect", client, {})
+        deadline = monotonic() + 5.0
+        st = None
+        while monotonic() < deadline:
+            st = srv.dispatch_route("/api/control/poll", client, {})
+            if st["verified"] and st["fresh"] and st["state"] == "DISARMED":
+                break
+            sleep(0.05)
+        assert st is not None and st["verified"] and st["state"] == "DISARMED"
+
+        srv.dispatch_route("/api/control/arm", client, {})
+        while monotonic() < deadline:
+            st = srv.dispatch_route("/api/control/poll", client, {})
+            if st["state"] == "READY":
+                break
+            sleep(0.05)
+        assert st["state"] == "READY"
+        srv.dispatch_route("/api/control/stop", client, {})
+
+
+def test_offline_port_enumeration_separated_from_connection(tmp_path):
+    fake_ports = [
+        {"device": "COM4", "description": "Bluetooth (COM4)", "hwid": "BTHENUM", "is_esp32_native_usb": False},
+        {"device": "COM5", "description": "Bluetooth (COM5)", "hwid": "BTHENUM", "is_esp32_native_usb": False},
+        {"device": "COM6", "description": "Silicon Labs CP210x USB to UART Bridge (COM6)", "hwid": "USB VID:PID=10C4:EA60", "is_esp32_native_usb": False},
+    ]
+    opened_ports = []
+
+    def fail_if_opened(*args, **kwargs):
+        opened_ports.append((args, kwargs))
+        raise AssertionError("Port enumeration must never open a serial port")
+
+    with UnifiedHmiServer(
+        0,
+        scenarios_dir=tmp_path / "scenarios",
+        state_dir=tmp_path / "state",
+        port_lister=lambda: fake_ports,
+        board_link_factory=fail_if_opened,
+    ) as srv:
+        client = str(uuid4())
+        res = srv.dispatch_route("/api/control/ports", client, {})
+        assert [p["device"] for p in res["ports"]] == ["COM4", "COM5", "COM6"]
+        assert res["serial_mode"] is False
+        assert res["connection_mode"] == "offline"
+        assert res["locked_ports"] == {}
+        assert srv.arbiter.com_ports == {}
+        assert srv.arbiter.provenance["arm"] == "DISCONNECTED"
+        assert opened_ports == []
+
+
+def test_serial_connect_opt_in_authorization_and_j5_safety(tmp_path):
+    fake_ports = [
+        {"device": "COM6", "description": "Silicon Labs CP210x USB to UART Bridge (COM6)", "hwid": "USB VID:PID=10C4:EA60", "is_esp32_native_usb": False},
+    ]
+    created_links = []
+
+    class _FakeSerialBoardLink(_FakePhysicalLink):
+        def __init__(self, port, allow_physical=False, baudrate=115200):
+            super().__init__()
+            self.allow_physical = bool(allow_physical)
+            self.port = port
+            self.baudrate = baudrate
+            self.closed = False
+            created_links.append(self)
+
+        def connect(self):
+            self.state = "DISARMED"
+
+        def close(self):
+            self.closed = True
+
+    client = str(uuid4())
+    # 1. Zero-flag startup (allow_physical=False): opt-in required, then connects without restart
+    with UnifiedHmiServer(
+        0,
+        scenarios_dir=tmp_path / "scenarios",
+        state_dir=tmp_path / "state",
+        port_lister=lambda: fake_ports,
+        board_link_factory=_FakeSerialBoardLink,
+        allow_physical=False,
+    ) as srv:
+        with pytest.raises(ProtocolError, match="Explicit opt-in required"):
+            srv.dispatch_route("/api/control/connect", client, {"mode": "serial", "port": "COM6", "baudrate": 115200})
+        with pytest.raises(ProtocolError, match="Explicit opt-in required"):
+            srv.dispatch_route("/api/control/connect", client, {"port": "COM6", "baudrate": 115200})
+        assert created_links == []
+        assert srv.arbiter.com_ports == {}
+
+        st = srv.dispatch_route("/api/control/connect", client, {
+            "mode": "serial",
+            "port": "COM6",
+            "baudrate": 115200,
+            "confirm_serial_connect": True,
+        })
+        assert st["serial_mode"] is True
+        assert st["port"] == "COM6"
+        assert st["provenance"] == "REAL"
+        assert srv.arbiter.com_ports == {"COM6": "arm"}
+        assert len(created_links) == 1
+
+        # Physical controls remain blocked when allow_physical=False
+        with pytest.raises(ProtocolError, match="--allow-physical"):
+            srv.dispatch_route("/api/control/probe", client, {})
+
+        # Disconnect releases COM6 and restores zero-flag opt-in requirement
+        srv.dispatch_route("/api/control/disconnect", client, {})
+        assert created_links[0].closed is True
+        assert srv.arbiter.com_ports == {}
+        assert srv.arbiter.provenance["arm"] == "DISCONNECTED"
+        with pytest.raises(ProtocolError, match="Explicit opt-in required"):
+            srv.dispatch_route("/api/control/connect", client, {"mode": "serial", "port": "COM6", "baudrate": 115200})
+
+    # 2. Failed BoardLink open releases arbiter COM port lock
+    def _failing_open(*_a, **_kw):
+        raise OSError("COM6 busy")
+
+    with UnifiedHmiServer(
+        0,
+        scenarios_dir=tmp_path / "scenarios2",
+        state_dir=tmp_path / "state2",
+        port_lister=lambda: fake_ports,
+        board_link_factory=_failing_open,
+    ) as srv:
+        with pytest.raises(OSError, match="COM6 busy"):
+            srv.dispatch_route("/api/control/connect", client, {
+                "mode": "serial", "port": "COM6", "baudrate": 115200, "confirm_serial_connect": True,
+            })
+        assert srv.arbiter.com_ports == {}
+
+    # 3. Zero-flag startup with allow_physical=True still enforces J5 safety gates
+    with UnifiedHmiServer(
+        0,
+        scenarios_dir=tmp_path / "scenarios3",
+        state_dir=tmp_path / "state3",
+        port_lister=lambda: fake_ports,
+        board_link_factory=_FakeSerialBoardLink,
+        allow_physical=True,
+    ) as srv:
+        srv.dispatch_route("/api/control/connect", client, {
+            "mode": "serial", "port": "COM6", "baudrate": 115200, "confirm_serial_connect": True,
+        })
+        checks = {k: True for k in REQUIRED_PHYSICAL_CHECKS}
+        with pytest.raises(ProtocolError, match="Verify J5"):
+            srv.dispatch_route("/api/control/authorize-physical", client, {"mode": "full", "checks": checks})
+        with pytest.raises(ProtocolError, match="Verify J5"):
+            srv.dispatch_route("/api/control/authorize-physical", client, {"mode": "single", "joint": 5, "checks": checks})
+
+
+def test_unified_j5_direct_gripper_mode_gating_non_actuating_and_ui(tmp_path):
+    client = str(uuid4())
+    checks = {k: True for k in REQUIRED_PHYSICAL_CHECKS}
+
+    # 1. allow_physical=False rejects set-direct-gripper with zero frames sent
+    with UnifiedHmiServer(
+        0,
+        link_factory=_FakePhysicalLink,
+        scenarios_dir=tmp_path / "scenarios_nophys",
+        state_dir=tmp_path / "state_nophys",
+        allow_physical=False,
+    ) as srv:
+        srv.owner, srv.last_seen = client, monotonic()
+        st = srv.dispatch_route("/api/control/poll", client, {})
+        assert st["direct_gripper"] is False
+        assert st["j5_motion_mode"] == "scurve"
+        with pytest.raises(ProtocolError, match="--allow-physical"):
+            srv.dispatch_route("/api/control/set-direct-gripper", client, {"mode": "direct"})
+        assert srv.link.sent == []
+
+    # 2. allow_physical=True: gating, non-actuation, safety preservation, and STOP
+    with UnifiedHmiServer(
+        0,
+        link_factory=_FakePhysicalLink,
+        scenarios_dir=tmp_path / "scenarios_phys",
+        state_dir=tmp_path / "state_phys",
+        allow_physical=True,
+    ) as srv:
+        srv.owner, srv.last_seen = client, monotonic()
+        for bad_mode in ("pwm", "", None):
+            with pytest.raises(ProtocolError, match="scurve.*direct"):
+                srv.dispatch_route("/api/control/set-direct-gripper", client, {"mode": bad_mode})
+        assert srv.link.sent == []
+
+        # Switching to Direct PWM while disarmed, inhibited, and stationary sends only COMMDIRECTGRIPPER:ON
+        srv.dispatch_route("/api/control/set-direct-gripper", client, {"mode": "direct"})
+        assert any(b"V3:COMMDIRECTGRIPPER:" in f and f.endswith(b":ON\n") for f in srv.link.sent)
+        assert not any(
+            verb in f for f in srv.link.sent for verb in (b"COMMARM", b"COMMRUNHOLD", b"COMMRUNT", b"COMMAUTH")
+        )
+        srv.link.pending = None
+        srv.link._accept("C4:DIRECTGRIPPER:ON")
+        polled = srv.dispatch_route("/api/control/poll", client, {})
+        assert polled["direct_gripper"] is True
+        assert polled["j5_motion_mode"] == "direct"
+
+        # Rejected when armed, running, or faulted
+        srv.link.state = "READY"
+        srv.link.output_mode = "PHYSICAL_CALIBRATE_5"
+        with pytest.raises(ProtocolError, match="disarmed, inhibited, and stationary"):
+            srv.dispatch_route("/api/control/set-direct-gripper", client, {"mode": "scurve"})
+        srv.link.state = "DISARMED"
+        srv.link.output_mode = "PHYSICAL_SINGLE_5"
+        with pytest.raises(ProtocolError, match="disarmed, inhibited, and stationary"):
+            srv.dispatch_route("/api/control/set-direct-gripper", client, {"mode": "scurve"})
+        srv.link.output_mode = "INHIBITED"
+        srv.link.fault = "WATCHDOG"
+        with pytest.raises(ProtocolError, match="disarmed, inhibited, and stationary"):
+            srv.dispatch_route("/api/control/set-direct-gripper", client, {"mode": "scurve"})
+        srv.link.fault = "NONE"
+        srv.link.timed_motion["phase"] = "RUNNING"
+        with pytest.raises(ProtocolError, match="disarmed, inhibited, and stationary"):
+            srv.dispatch_route("/api/control/set-direct-gripper", client, {"mode": "scurve"})
+        srv.link.timed_motion["phase"] = "IDLE"
+
+        # Direct PWM preserves J5 authorization gates, 1-2 deg calibration guard, J0-J4 single-joint guard, and STOP
+        with pytest.raises(ProtocolError, match="Verify J5"):
+            srv.dispatch_route("/api/control/authorize-physical", client, {"mode": "full", "checks": checks})
+        with pytest.raises(ProtocolError, match="Verify J5"):
+            srv.dispatch_route("/api/control/authorize-physical", client, {"mode": "single", "joint": 5, "checks": checks})
+
+        srv.link.state = "READY"
+        srv.link.output_mode = "PHYSICAL_CALIBRATE_5"
+        with pytest.raises(ProtocolError, match="1-2 deg"):
+            srv.dispatch_route("/api/control/run", client, {"scenario": {"version": "2.0", "steps": [[90, 90, 90, 90, 90, 93]]}})
+        with pytest.raises(ProtocolError, match="only J5"):
+            srv.dispatch_route("/api/control/run", client, {"scenario": {"version": "2.0", "steps": [[91, 90, 90, 90, 90, 91]]}})
+        srv.dispatch_route("/api/control/run", client, {"scenario": {"version": "2.0", "steps": [[90, 90, 90, 90, 90, 92]]}})
+        srv.link.pending = None
+
+        srv.link.output_mode = "PHYSICAL_SINGLE_0"
+        with pytest.raises(ProtocolError, match="<=15"):
+            srv.dispatch_route("/api/control/run", client, {"scenario": {"version": "2.0", "steps": [[110, 90, 90, 90, 90, 90]]}})
+        with pytest.raises(ProtocolError, match="locks other joints"):
+            srv.dispatch_route("/api/control/run", client, {"scenario": {"version": "2.0", "steps": [[95, 91, 90, 90, 90, 90]]}})
+
+        # Switching back to S-Curve works once disarmed, inhibited, and stationary
+        srv.link.state = "DISARMED"
+        srv.link.output_mode = "INHIBITED"
+        srv.dispatch_route("/api/control/set-direct-gripper", client, {"mode": "scurve"})
+        assert any(b"V3:COMMDIRECTGRIPPER:" in f and f.endswith(b":OFF\n") for f in srv.link.sent)
+        srv.link.pending = None
+        srv.link._accept("C4:DIRECTGRIPPER:OFF")
+        polled_off = srv.dispatch_route("/api/control/poll", client, {})
+        assert polled_off["direct_gripper"] is False
+        assert polled_off["j5_motion_mode"] == "scurve"
+
+        # Global STOP still preempts
+        srv.dispatch_route("/api/control/stop", client, {})
+        assert any(b"STOP\n" in f for f in srv.link.sent)
+        assert srv.arbiter.snapshot()["owner"] == "FAULT_STOP"
+
+    # 3. Static UI assertions in Unified HMI Robot Teaching
+    static_dir = ROOT / "tools" / "unified_hmi" / "static"
+    html = (static_dir / "index.html").read_text(encoding="utf-8")
+    app_js = (static_dir / "app.js").read_text(encoding="utf-8")
+    i18n_js = (static_dir / "i18n.js").read_text(encoding="utf-8")
+    teaching_section = html.split('id="ws-teaching"', 1)[1].split('id="ws-vision"', 1)[0]
+    assert 'id="j5MotionMode"' in teaching_section
+    assert 'value="scurve" selected' in teaching_section
+    assert 'value="direct"' in teaching_section
+    assert 'id="j5MotionModeBadge"' in teaching_section
+    assert 'id="j5MotionModeHint"' in teaching_section
+    assert "set-direct-gripper" in app_js
+    assert "j5MotionModeBadge" in app_js and "j5MotionModeHint" in app_js
+    assert "teach_j5_mode" in i18n_js and "teach_j5_scurve" in i18n_js and "teach_j5_direct" in i18n_js
+

@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="hmi-token" content="__HMI_TOKEN__">
+    <title>Kilo-Arm Unified Operational HMI</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+</head>
+<body>
+<div class="app-shell">
+    <header class="topbar">
+        <div class="topbar-left">
+            <span class="brand-mark">KILO-ARM</span>
+            <span class="brand-sub" data-i18n="brand_sub">Unified Operational HMI</span>
+            <nav class="ws-nav" aria-label="Workspaces">
+                <button class="ws-pill active" data-workspace="operations" data-i18n="ws_operations" type="button">Operations</button>
+                <button class="ws-pill" data-workspace="teaching" data-i18n="ws_teaching" type="button">Robot Teaching</button>
+                <button class="ws-pill" data-workspace="vision" data-i18n="ws_vision" type="button">Vision &amp; QR</button>
+                <button class="ws-pill" data-workspace="weighing" data-i18n="ws_weighing" type="button">Weighing</button>
+                <button class="ws-pill" data-workspace="hardware" data-i18n="ws_hardware" type="button">Hardware Setup</button>
+            </nav>
+        </div>
+        <div class="topbar-right">
+            <span id="topOwnerBadge" class="badge badge-disconnected">OWNER: OFFLINE</span>
+            <span id="topArmBadge" class="badge badge-disconnected">ARM: DISCONNECTED</span>
+            <button id="langToggle" class="btn btn-sm" type="button">EN / VI</button>
+            <button id="themeToggle" class="btn btn-sm" type="button">Theme</button>
+            <button id="globalStop" class="btn-estop-top" data-i18n="btn_stop" type="button">Software STOP</button>
+        </div>
+    </header>
+
+    <div class="banner-bar">
+        <div class="row">
+            <span>State: <strong id="topArmState" class="mono">Disconnected</strong></span>
+            <span>Outputs: <strong id="topOutputs" class="mono">Unconfirmed</strong></span>
+            <span>Fault: <strong id="topFault" class="mono">NONE</strong></span>
+            <span>HB: <strong id="topHb" class="mono">—</strong></span>
+        </div>
+        <div id="globalMessage" class="status-msg" role="status" aria-live="polite"></div>
+    </div>
+
+    <div class="main-area">
+        <!-- WORKSPACE 1: OPERATIONS -->
+        <section id="ws-operations" class="workspace active">
+            <div class="notice-box">
+                <div>
+                    <strong data-i18n="ops_cap_title">Firmware Capability Gate · C4 Physical Teaching</strong>
+                    <p id="opsCapDesc" class="note" data-i18n="ops_cap_desc">Real-hardware conveyor (BELT), integrated HX711, and Brain JOB execution are unavailable on current C4 Physical Teaching firmware. Automatic sorting runs in explicit SIMULATED mode.</p>
+                </div>
+                <div class="row">
+                    <span id="opsProvenance" class="badge badge-disconnected">DISCONNECTED</span>
+                    <span id="conveyorStatus" class="badge badge-warn">Conveyor: Unavailable on C4</span>
+                    <button id="opsRealStartBtn" class="btn btn-sm" disabled>Real Auto-Sort (Unavailable)</button>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title" data-i18n="ops_title">Automatic Sorting Operations</h2>
+                    <div class="row">
+                        <span id="opsBackendBadge" class="badge badge-disconnected">Backend: Offline</span>
+                        <button id="opsBackendCheck" class="btn btn-sm" type="button">Check Backend</button>
+                        <button id="opsClearStop" class="btn btn-sm" data-i18n="btn_clear_stop" type="button">Clear STOP</button>
+                    </div>
+                </div>
+                <div class="row">
+                    <button id="opsStartAuto" class="btn btn-primary" data-i18n="ops_start_sim" type="button">Start Auto (Simulated)</button>
+                    <button id="opsStopAuto" class="btn" data-i18n="ops_stop_sim" type="button">Stop Auto</button>
+                    <button id="opsStep" class="btn" data-i18n="ops_step" type="button">Single Step</button>
+                    <button id="opsManualBtn" class="btn" data-i18n="ops_manual" type="button">Manual Mode</button>
+                    <button id="opsResetStats" class="btn" data-i18n="ops_reset_stats" type="button">Reset Stats</button>
+                </div>
+                <div class="fsm-strip" id="opsFsmStrip">
+                    <span class="fsm-stage" data-stage="IDLE">IDLE</span>
+                    <span class="fsm-stage" data-stage="DETECT">DETECT</span>
+                    <span class="fsm-stage" data-stage="SCAN">SCAN</span>
+                    <span class="fsm-stage" data-stage="WEIGH">WEIGH</span>
+                    <span class="fsm-stage" data-stage="DECIDE">DECIDE</span>
+                    <span class="fsm-stage" data-stage="PICK">PICK</span>
+                    <span class="fsm-stage" data-stage="PLACE">PLACE</span>
+                    <span class="fsm-stage" data-stage="MANUAL">MANUAL</span>
+                    <span class="fsm-stage" data-stage="ERROR">ERROR</span>
+                </div>
+            </div>
+
+            <div class="kpi-grid">
+                <div class="kpi-box"><div class="kpi-label">Total Sorted</div><div id="statTotal" class="kpi-val">0</div></div>
+                <div class="kpi-box"><div class="kpi-label">Zone A (HN)</div><div id="statA" class="kpi-val">0</div></div>
+                <div class="kpi-box"><div class="kpi-label">Zone B (HCM)</div><div id="statB" class="kpi-val">0</div></div>
+                <div class="kpi-box"><div class="kpi-label">Zone C (DN)</div><div id="statC" class="kpi-val">0</div></div>
+                <div class="kpi-box"><div class="kpi-label">REJECT / Errors</div><div id="statReject" class="kpi-val">0</div></div>
+            </div>
+
+            <div class="grid-2">
+                <div class="card">
+                    <div class="card-header">
+                        <h3 class="card-title">Fuzzy Sorting Decision &amp; Simulated Parcel</h3>
+                        <span id="opsFuzzyEngine" class="badge badge-sim">engine: —</span>
+                    </div>
+                    <div class="grid-3">
+                        <div><span class="note">Risk</span><div id="opsRisk" class="mono" style="font-size:18px;font-weight:700;">—</div></div>
+                        <div><span class="note">Grip %</span><div id="opsGrip" class="mono" style="font-size:18px;font-weight:700;">—</div></div>
+                        <div><span class="note">Speed %</span><div id="opsSpeed" class="mono" style="font-size:18px;font-weight:700;">—</div></div>
+                    </div>
+                    <div class="row">
+                        <label class="joint-field">Weight (kg)<input id="simParcelWeight" class="hmi-input" type="number" step="0.1" min="0" max="10" value="0.85"></label>
+                        <label class="joint-field">Conf<input id="simParcelConf" class="hmi-input" type="number" step="0.05" min="0.05" max="1" value="0.92"></label>
+                        <label class="joint-field">Class
+                            <select id="simParcelCls">
+                                <option value="box">box</option>
+                                <option value="bag">bag</option>
+                                <option value="damaged">damaged</option>
+                            </select>
+                        </label>
+                        <label class="joint-field">QR Payload<input id="simParcelQr" class="hmi-input" type="text" value="P001|HN"></label>
+                        <button id="opsApplySimParcel" class="btn btn-sm" type="button">Apply Sim Parcel</button>
+                        <button id="opsCycleSimParcel" class="btn btn-sm" type="button">Auto Cycle</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">Recent Sorting Decisions</h3></div>
+                    <div style="max-height:220px;overflow:auto;">
+                        <table class="data-table">
+                            <thead><tr><th>Time</th><th>Parcel</th><th>Class</th><th>kg</th><th>Risk</th><th>Zone</th></tr></thead>
+                            <tbody id="opsHistoryBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title" data-i18n="hw_profile_title">Hardware Profile &amp; Sync (.kilo-hmi/hardware.json)</h3>
+                    <div class="row">
+                        <button id="applySavedProfileBtn" class="btn btn-sm btn-primary" type="button" disabled data-i18n="hw_apply_profile">Apply Saved Profile</button>
+                        <button id="exportProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_export_profile">Export Profile</button>
+                        <button id="importProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_import_profile">Import Profile</button>
+                        <input id="importProfileFile" type="file" accept=".json,application/json" hidden>
+                        <button id="resetProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_reset_profile">Reset to Defaults</button>
+                    </div>
+                </div>
+                <div id="profileApplySummary" class="note mono">Saved profile loaded. Connect and verify safety prerequisites before applying.</div>
+                <div style="overflow:auto;margin-top:6px;">
+                    <table class="data-table">
+                        <thead>
+                            <tr><th>Parameter</th><th>Saved</th><th>Pending</th><th>Firmware-Confirmed</th><th>State</th></tr>
+                        </thead>
+                        <tbody id="profileStateTable"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- WORKSPACE 2: ROBOT TEACHING (IDE 3-PANEL) -->
+        <section id="ws-teaching" class="workspace">
+            <div class="ide-shell" id="teachingIde">
+                <!-- Left Pane: Scenario Explorer -->
+                <aside class="ide-pane ide-pane-left" id="paneLeft">
+                    <div class="ide-head">
+                        <span class="ide-head-title" data-i18n="teach_scenarios">Scenarios (scenarios/*.json)</span>
+                        <button class="btn btn-sm collapse-btn" data-pane="paneLeft" type="button">◀</button>
+                    </div>
+                    <div class="ide-body">
+                        <div class="row">
+                            <button id="newScenario" class="btn btn-sm" type="button">New</button>
+                            <button id="duplicateScenario" class="btn btn-sm" type="button">Duplicate</button>
+                            <button id="deleteScenario" class="btn btn-sm" type="button">Delete</button>
+                        </div>
+                        <div id="scenarioFilesList" style="display:flex;flex-direction:column;gap:5px;"></div>
+                        <div id="dropImportZone" class="drop-zone">
+                            Drop v2 JSON here or
+                            <input id="importJsonFile" type="file" accept=".json,application/json" style="width:100%;margin-top:4px;">
+                        </div>
+                        <button id="downloadJson" class="btn btn-sm btn-block" type="button">Download JSON</button>
+                        <hr style="border:0;border-top:1px solid var(--border);width:100%;">
+                        <div class="note">Home Pose (unset until saved)</div>
+                        <div id="homePoseReadout" class="mono" style="font-size:11px;">Unset</div>
+                        <div class="row">
+                            <button id="setHomeBtn" class="btn btn-sm" type="button" disabled>Set Home</button>
+                            <button id="returnHomeBtn" class="btn btn-sm btn-primary" type="button" disabled>Return Home</button>
+                        </div>
+                        <div id="homeConfirmBox" hidden class="row">
+                            <button id="confirmHomeBtn" class="btn btn-sm btn-primary" type="button">Confirm Home</button>
+                            <button id="cancelHomeBtn" class="btn btn-sm" type="button">Cancel</button>
+                        </div>
+                        <div class="note">Transition Pose</div>
+                        <div id="transitionPoseReadout" class="mono" style="font-size:11px;">Unset</div>
+                        <div class="row">
+                            <button id="setTransitionBtn" class="btn btn-sm" type="button">Set Transition</button>
+                            <button id="insertTransitionBtn" class="btn btn-sm" type="button" disabled>Insert Step</button>
+                        </div>
+                        <div id="transitionConfirmBox" hidden class="row">
+                            <button id="confirmTransitionBtn" class="btn btn-sm btn-primary" type="button">Confirm</button>
+                            <button id="cancelTransitionBtn" class="btn btn-sm" type="button">Cancel</button>
+                        </div>
+                    </div>
+                </aside>
+
+                <div class="resizer-v" id="resizeLeft" title="Resize left pane"></div>
+
+                <!-- Center Pane: Step Sequencer -->
+                <main class="ide-pane ide-pane-center" id="paneCenter">
+                    <div class="ide-head">
+                        <span class="ide-head-title" data-i18n="teach_sequencer">Step Sequencer</span>
+                        <div class="row">
+                            <span id="saveStatus" class="badge badge-disconnected">Clean</span>
+                            <button id="toggleRawJson" class="btn btn-sm" type="button">Raw JSON</button>
+                        </div>
+                    </div>
+                    <div class="ide-body">
+                        <div class="row">
+                            <input id="scenarioName" class="hmi-input" style="flex:1;" maxlength="80" placeholder="Scenario name (e.g. Pick_A)">
+                            <button id="saveScenario" class="btn btn-primary" type="button">Save (Ctrl+S)</button>
+                        </div>
+                        <div class="row">
+                            <button id="appendStep" class="btn btn-sm" type="button">Add from Sliders</button>
+                            <button id="captureWaypoint" class="btn btn-sm" type="button" disabled>Capture Commanded</button>
+                            <button id="clearSteps" class="btn btn-sm" type="button">Clear Steps</button>
+                            <button id="previewBtn" class="btn btn-sm btn-primary" type="button" disabled>Preview</button>
+                            <button id="cancelPreviewBtn" class="btn btn-sm" type="button" disabled>Stop Preview</button>
+                            <button id="runControllerBtn" class="btn btn-sm btn-primary" type="button" disabled>Run on Controller</button>
+                        </div>
+                        <div id="previewStatus" class="note mono"></div>
+
+                        <div id="rawJsonDrawer" class="raw-drawer" hidden>
+                            <div class="row" style="justify-content:space-between;">
+                                <span class="note">Live v2 JSON Editor</span>
+                                <button id="applyRawJson" class="btn btn-sm btn-primary" type="button">Apply JSON</button>
+                            </div>
+                            <textarea id="rawJsonText" spellcheck="false"></textarea>
+                        </div>
+
+                        <div style="flex:1;overflow:auto;">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>#</th><th>Label</th>
+                                        <th>J0</th><th>J1</th><th>J2</th><th>J3</th><th>J4</th><th>J5</th>
+                                        <th>Dur(ms)</th><th>Delay</th><th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="stepTableBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </main>
+
+                <div class="resizer-v" id="resizeRight" title="Resize right pane"></div>
+
+                <!-- Right Pane: Joint Controls & Safety -->
+                <aside class="ide-pane ide-pane-right" id="paneRight">
+                    <div class="ide-head">
+                        <span class="ide-head-title" data-i18n="teach_joints">Joint Controls &amp; Safety</span>
+                        <button class="btn btn-sm collapse-btn" data-pane="paneRight" type="button">▶</button>
+                    </div>
+                    <div class="ide-body">
+                        <div class="row">
+                            <button id="armVirtualBtn" class="btn btn-sm btn-primary" type="button" disabled>Arm Virtual</button>
+                            <button id="resetFaultBtn" class="btn btn-sm" type="button" disabled>Reset Fault</button>
+                            <button id="syncSlidersBtn" class="btn btn-sm" type="button" disabled>Sync Sliders</button>
+                        </div>
+                        <div id="teachingGateHint" class="note">Connect controller in Hardware Setup or Simulator.</div>
+
+                        <div id="servoControls">
+                            <div class="servo-item">
+                                <div class="servo-header"><span id="joint0">J0 Base</span><span class="mono">T:<span id="value0">90°</span> · C:<output id="commanded0">—</output></span></div>
+                                <input type="range" min="0" max="180" value="90" class="slider" id="servo0">
+                                <div class="nudge-group">
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="0" data-nudge-delta="-5">-5°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="0" data-nudge-delta="-1">-1°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="0" data-nudge-delta="1">+1°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="0" data-nudge-delta="5">+5°</button>
+                                </div>
+                            </div>
+                            <div class="servo-item">
+                                <div class="servo-header"><span id="joint1">J1 Shoulder</span><span class="mono">T:<span id="value1">90°</span> · C:<output id="commanded1">—</output></span></div>
+                                <input type="range" min="0" max="180" value="90" class="slider" id="servo1">
+                                <div class="nudge-group">
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="1" data-nudge-delta="-5">-5°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="1" data-nudge-delta="-1">-1°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="1" data-nudge-delta="1">+1°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="1" data-nudge-delta="5">+5°</button>
+                                </div>
+                            </div>
+                            <div class="servo-item">
+                                <div class="servo-header"><span id="joint2">J2 Elbow</span><span class="mono">T:<span id="value2">90°</span> · C:<output id="commanded2">—</output></span></div>
+                                <input type="range" min="0" max="180" value="90" class="slider" id="servo2">
+                                <div class="nudge-group">
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="2" data-nudge-delta="-5">-5°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="2" data-nudge-delta="-1">-1°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="2" data-nudge-delta="1">+1°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="2" data-nudge-delta="5">+5°</button>
+                                </div>
+                            </div>
+                            <div class="servo-item">
+                                <div class="servo-header"><span id="joint3">J3 Wrist</span><span class="mono">T:<span id="value3">90°</span> · C:<output id="commanded3">—</output></span></div>
+                                <input type="range" min="0" max="180" value="90" class="slider" id="servo3">
+                                <div class="nudge-group">
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="3" data-nudge-delta="-5">-5°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="3" data-nudge-delta="-1">-1°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="3" data-nudge-delta="1">+1°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="3" data-nudge-delta="5">+5°</button>
+                                </div>
+                            </div>
+                            <div class="servo-item">
+                                <div class="servo-header"><span id="joint4">J4 Tool Rotate</span><span class="mono">T:<span id="value4">90°</span> · C:<output id="commanded4">—</output></span></div>
+                                <input type="range" min="0" max="180" value="90" class="slider" id="servo4">
+                                <div class="nudge-group">
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="4" data-nudge-delta="-5">-5°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="4" data-nudge-delta="-1">-1°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="4" data-nudge-delta="1">+1°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="4" data-nudge-delta="5">+5°</button>
+                                </div>
+                            </div>
+                            <div class="servo-item">
+                                <div class="servo-header"><span id="joint5">J5 Gripper (MG996R)</span><span class="mono">T:<span id="value5">90°</span> · C:<output id="commanded5">—</output></span></div>
+                                <input type="range" min="70" max="105" value="90" class="slider" id="servo5">
+                                <div class="nudge-group">
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="5" data-nudge-delta="-2">-2°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="5" data-nudge-delta="-1">-1°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="5" data-nudge-delta="1">+1°</button>
+                                    <button type="button" class="btn btn-sm nudge-btn" data-nudge-joint="5" data-nudge-delta="2">+2°</button>
+                                </div>
+                                <div class="row" style="margin-top:6px;justify-content:space-between;">
+                                    <label for="j5MotionMode" class="note" data-i18n="teach_j5_mode">J5 Motion Mode</label>
+                                    <div class="row" style="gap:6px;">
+                                        <span id="j5MotionModeBadge" class="badge badge-sim">S-Curve</span>
+                                        <span id="j5PulseRange" class="note mono">500–2500 µs</span>
+                                    </div>
+                                </div>
+                                <div class="row" style="margin-top:4px;">
+                                    <select id="j5MotionMode" class="hmi-input" style="flex:1;" aria-label="J5 Motion Mode" disabled>
+                                        <option value="scurve" selected data-i18n="teach_j5_scurve">S-Curve (default)</option>
+                                        <option value="direct" data-i18n="teach_j5_direct">Direct PWM (immediate, no interpolation)</option>
+                                    </select>
+                                </div>
+                                <div id="j5MotionModeHint" class="note" style="margin-top:4px;">J5 only (J0–J4 stay S-Curve). Changing mode does not actuate the servo.</div>
+                            </div>
+                        </div>
+
+                        <div class="row">
+                            <label class="joint-field" style="flex:1;">Move ms<input id="jogDuration" class="hmi-input" type="number" min="100" max="10000" value="1000"></label>
+                            <button id="applyTargetBtn" class="btn btn-primary" style="flex:2;" type="button" disabled>Apply Target</button>
+                        </div>
+                    </div>
+                </aside>
+            </div>
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title" data-i18n="hw_profile_title">Hardware Profile &amp; Sync (.kilo-hmi/hardware.json)</h3>
+                    <div class="row">
+                        <button id="applySavedProfileBtn" class="btn btn-sm btn-primary" type="button" disabled data-i18n="hw_apply_profile">Apply Saved Profile</button>
+                        <button id="exportProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_export_profile">Export Profile</button>
+                        <button id="importProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_import_profile">Import Profile</button>
+                        <input id="importProfileFile" type="file" accept=".json,application/json" hidden>
+                        <button id="resetProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_reset_profile">Reset to Defaults</button>
+                    </div>
+                </div>
+                <div id="profileApplySummary" class="note mono">Saved profile loaded. Connect and verify safety prerequisites before applying.</div>
+                <div style="overflow:auto;margin-top:6px;">
+                    <table class="data-table">
+                        <thead>
+                            <tr><th>Parameter</th><th>Saved</th><th>Pending</th><th>Firmware-Confirmed</th><th>State</th></tr>
+                        </thead>
+                        <tbody id="profileStateTable"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- WORKSPACE 3: VISION & QR -->
+        <section id="ws-vision" class="workspace">
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title" data-i18n="vis_title">Vision &amp; QR Inspection</h2>
+                    <span id="visionProvenance" class="badge badge-disconnected">DISCONNECTED</span>
+                </div>
+                <div class="row">
+                    <select id="visionSourceKind">
+                        <option value="synthetic">Simulated Synthetic Parcel</option>
+                        <option value="folder">Simulated Image Folder (dataset/raw/box)</option>
+                        <option value="cam">Real Webcam</option>
+                    </select>
+                    <select id="visionCamIndex" style="display:none;"><option value="0">Camera 0</option></select>
+                    <button id="visionScanCams" class="btn btn-sm" type="button">Scan Cameras</button>
+                    <button id="visionStart" class="btn btn-primary" type="button">Start</button>
+                    <button id="visionStop" class="btn" type="button">Stop</button>
+                    <button id="visionStep" class="btn" type="button">Single Frame</button>
+                    <label class="row">Conf <input id="visionConf" type="range" min="0.05" max="0.95" step="0.05" value="0.25"><span id="visionConfVal" class="mono">0.25</span></label>
+                    <label class="row"><input id="visionShowQr" type="checkbox" checked> Show QR</label>
+                    <label class="row"><input id="visionMirror" type="checkbox"> Mirror</label>
+                    <label class="row"><input id="visionUseYolo" type="checkbox"> Load YOLO</label>
+                    <label class="row"><span data-i18n="vis_model_label">AI Model</span> <select id="visionModelSelect" class="hmi-input" aria-label="AI Model"><option value="models/best.pt">models/best.pt</option></select></label>
+                </div>
+                <div class="row">
+                    <span>Sim QR: <input id="visionSimQr" class="hmi-input" type="text" value="P001|HN"></span>
+                    <button id="visionApplySimQr" class="btn btn-sm" type="button">Set Sim QR</button>
+                    <span class="note mono">FPS: <strong id="visionFps">0</strong> | Infer: <strong id="visionInferMs">0</strong> ms | Model: <strong id="visionModel">QR-only</strong></span>
+                </div>
+            </div>
+
+            <div class="grid-2">
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">Annotated Frame</h3><span id="visionRes" class="note mono">—</span></div>
+                    <div class="vision-preview"><img id="visionFrame" alt="Vision preview"></div>
+                </div>
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">Detections &amp; QR Decodes</h3></div>
+                    <div id="visionQrList" class="mono" style="font-size:12px;">No QR decoded yet.</div>
+                    <table class="data-table">
+                        <thead><tr><th>Class</th><th>Conf</th><th>Center (cx, cy)</th><th>Size</th></tr></thead>
+                        <tbody id="visionDetBody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title" data-i18n="hw_profile_title">Hardware Profile &amp; Sync (.kilo-hmi/hardware.json)</h3>
+                    <div class="row">
+                        <button id="applySavedProfileBtn" class="btn btn-sm btn-primary" type="button" disabled data-i18n="hw_apply_profile">Apply Saved Profile</button>
+                        <button id="exportProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_export_profile">Export Profile</button>
+                        <button id="importProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_import_profile">Import Profile</button>
+                        <input id="importProfileFile" type="file" accept=".json,application/json" hidden>
+                        <button id="resetProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_reset_profile">Reset to Defaults</button>
+                    </div>
+                </div>
+                <div id="profileApplySummary" class="note mono">Saved profile loaded. Connect and verify safety prerequisites before applying.</div>
+                <div style="overflow:auto;margin-top:6px;">
+                    <table class="data-table">
+                        <thead>
+                            <tr><th>Parameter</th><th>Saved</th><th>Pending</th><th>Firmware-Confirmed</th><th>State</th></tr>
+                        </thead>
+                        <tbody id="profileStateTable"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- WORKSPACE 4: WEIGHING -->
+        <section id="ws-weighing" class="workspace">
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title" data-i18n="weigh_title">HX711 Weighing &amp; Calibration</h2>
+                    <span id="scaleProvenance" class="badge badge-disconnected">DISCONNECTED</span>
+                </div>
+                <div class="row">
+                    <select id="scaleMode">
+                        <option value="simulated">Simulated Scale</option>
+                        <option value="serial">Serial HX711</option>
+                    </select>
+                    <select id="scalePort"><option value="">Select COM port</option></select>
+                    <button id="scaleConnect" class="btn btn-primary" type="button">Connect</button>
+                    <button id="scaleDisconnect" class="btn" type="button">Disconnect</button>
+                    <button id="scaleTare" class="btn" type="button">Tare</button>
+                    <button id="scaleRecordToggle" class="btn" type="button">Start Recording</button>
+                    <a id="scaleExportCsv" class="btn" href="/api/scale/export.csv">Export CSV</a>
+                </div>
+                <div class="grid-3">
+                    <div class="kpi-box"><div class="kpi-label">Weight (g)</div><div id="scaleGrams" class="big-readout">—</div></div>
+                    <div class="kpi-box"><div class="kpi-label">Raw Counts</div><div id="scaleRaw" class="big-readout">—</div></div>
+                    <div class="kpi-box"><div class="kpi-label">Factor &amp; Offset</div><div id="scaleFactor" class="mono" style="font-size:15px;">—</div><div id="scaleFactorState" class="note">unknown</div></div>
+                </div>
+            </div>
+
+            <div class="grid-2">
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">Calibration Readiness Guard (scale_core)</h3></div>
+                    <div class="row">
+                        <label class="joint-field">Reference Weight (g)<input id="scaleCalGrams" class="hmi-input" type="number" min="1" step="1" value="200"></label>
+                        <button id="scaleCalibrate" class="btn btn-primary" type="button" disabled>Calibrate</button>
+                    </div>
+                    <div id="scaleReadiness" class="notice-box"><span id="scaleReadinessText" class="mono">Scale disconnected</span></div>
+                    <div id="scaleSimControls" class="row">
+                        <label class="joint-field">Simulated Load (g)<input id="scaleSimLoad" class="hmi-input" type="number" min="0" max="50000" step="10" value="200"></label>
+                        <button id="scaleApplySimLoad" class="btn btn-sm" type="button">Apply Sim Load</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">60s Rolling Window Stats</h3></div>
+                    <div id="scaleStats" class="mono" style="font-size:13px;">No samples yet.</div>
+                    <div id="scaleLastMsg" class="note mono"></div>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title" data-i18n="hw_profile_title">Hardware Profile &amp; Sync (.kilo-hmi/hardware.json)</h3>
+                    <div class="row">
+                        <button id="applySavedProfileBtn" class="btn btn-sm btn-primary" type="button" disabled data-i18n="hw_apply_profile">Apply Saved Profile</button>
+                        <button id="exportProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_export_profile">Export Profile</button>
+                        <button id="importProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_import_profile">Import Profile</button>
+                        <input id="importProfileFile" type="file" accept=".json,application/json" hidden>
+                        <button id="resetProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_reset_profile">Reset to Defaults</button>
+                    </div>
+                </div>
+                <div id="profileApplySummary" class="note mono">Saved profile loaded. Connect and verify safety prerequisites before applying.</div>
+                <div style="overflow:auto;margin-top:6px;">
+                    <table class="data-table">
+                        <thead>
+                            <tr><th>Parameter</th><th>Saved</th><th>Pending</th><th>Firmware-Confirmed</th><th>State</th></tr>
+                        </thead>
+                        <tbody id="profileStateTable"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- WORKSPACE 5: HARDWARE SETUP & DIAGNOSTICS -->
+        <section id="ws-hardware" class="workspace">
+            <div class="grid-2">
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="card-title" data-i18n="hw_title">Arm Connection &amp; Diagnostics</h2>
+                        <span id="hwArbiterOwner" class="badge badge-disconnected">OFFLINE</span>
+                    </div>
+                    <div class="row">
+                        <select id="portSelect" aria-label="Serial port"></select>
+                        <button id="refreshPorts" class="btn btn-sm" type="button">Refresh Ports</button>
+                        <select id="baudrate" aria-label="Baud rate">
+                            <option value="115200" selected>115200</option>
+                            <option value="57600">57600</option>
+                            <option value="230400">230400</option>
+                            <option value="460800">460800</option>
+                        </select>
+                        <button id="connectBtn" class="btn btn-primary" type="button">Connect</button>
+                        <button id="disconnectBtn" class="btn" type="button" disabled>Disconnect</button>
+                    </div>
+                    <div class="row">
+                        <label class="row"><input type="checkbox" id="chkConfirmSerialConnect"> Authorize serial connection to selected COM port (explicit opt-in; never auto-connects)</label>
+                        <span id="discoveredPortsCount" class="badge badge-disconnected">Detected COM: 0</span>
+                    </div>
+                    <div class="row">
+                        <span id="probeStatus" class="badge badge-disconnected">I2C unverified</span>
+                        <span id="savedMapStatus" class="badge badge-disconnected">Map unset</span>
+                        <span id="seedPoseStatus" class="badge badge-disconnected">Pose not seeded</span>
+                        <span id="j5LimitsStatus" class="badge badge-warn">J5 Limits: Accepted (unverified)</span>
+                        <span id="j5PoseStatus" class="badge badge-warn">J5 Position: Unverified</span>
+                    </div>
+                    <div class="row">
+                        <button id="probeI2c" class="btn btn-sm" type="button" disabled>Re-probe I2C</button>
+                        <label class="row">PWM CH <input id="pwmChannel" class="hmi-input" style="width:64px;" type="number" min="0" max="15" value="5"></label>
+                        <button id="readPwmBtn" class="btn btn-sm" type="button" disabled>Read PWM</button>
+                        <span id="lastPwmReadout" class="note mono">—</span>
+                    </div>
+                    <div id="arbiterDiag" class="mono note"></div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header"><h3 class="card-title">PCA9685 Channel Map &amp; J5 Calibration Safety</h3></div>
+                    <div class="joint-grid-6">
+                        <label class="joint-field">J0<input id="mapCh0" class="hmi-input" type="number" min="0" max="15"></label>
+                        <label class="joint-field">J1<input id="mapCh1" class="hmi-input" type="number" min="0" max="15"></label>
+                        <label class="joint-field">J2<input id="mapCh2" class="hmi-input" type="number" min="0" max="15"></label>
+                        <label class="joint-field">J3<input id="mapCh3" class="hmi-input" type="number" min="0" max="15"></label>
+                        <label class="joint-field">J4<input id="mapCh4" class="hmi-input" type="number" min="0" max="15"></label>
+                        <label class="joint-field">J5<input id="mapCh5" class="hmi-input" type="number" min="0" max="15"></label>
+                    </div>
+                    <div class="row">
+                        <button id="loadDefaultMap" class="btn btn-sm" type="button">Default Sequential [0,1,2,3,4,5]</button>
+                        <label class="row"><input type="checkbox" id="chkConfirmWiring"> Verified physical wiring</label>
+                        <button id="applyMap" class="btn btn-sm" type="button" disabled>Apply &amp; Save Map</button>
+                    </div>
+                    <div class="row" style="margin-top:4px;">
+                        <span class="note" data-i18n="hw_dir_inv">Direction Inversion (UI metadata):</span>
+                        <label class="row"><input type="checkbox" id="dirInv0"> J0</label>
+                        <label class="row"><input type="checkbox" id="dirInv1"> J1</label>
+                        <label class="row"><input type="checkbox" id="dirInv2"> J2</label>
+                        <label class="row"><input type="checkbox" id="dirInv3"> J3</label>
+                        <label class="row"><input type="checkbox" id="dirInv4"> J4</label>
+                        <label class="row"><input type="checkbox" id="dirInv5"> J5</label>
+                    </div>
+                    <div class="row">
+                        <label class="joint-field">J5 Min (°)<input id="limitMin5" class="hmi-input" type="number" min="0" max="180" value="70"></label>
+                        <label class="joint-field">J5 Max (°)<input id="limitMax5" class="hmi-input" type="number" min="0" max="180" value="105"></label>
+                        <button id="applyGripperLimits" class="btn btn-sm" type="button" disabled>Apply Gripper Limits (Non-Actuating)</button>
+                    </div>
+                    <div class="row">
+                        <label class="joint-field">J5 Min µs<input id="pulseMin5" class="hmi-input" type="number" min="400" max="2600" value="500"></label>
+                        <label class="joint-field">J5 Max µs<input id="pulseMax5" class="hmi-input" type="number" min="400" max="2600" value="2500"></label>
+                        <button id="applyJ5Pulse" class="btn btn-sm" type="button" disabled>Apply J5 Pulse (Non-Actuating)</button>
+                    </div>
+                    <div class="row">
+                        <label class="row"><input type="checkbox" id="chkJ5LimitsVerified"> Physically verified J5 mechanical open/close limits</label>
+                        <button id="verifyJ5Limits" class="btn btn-sm" type="button" disabled>Mark J5 Limits Physically Verified</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><h3 class="card-title">Initial Resting Pose &amp; Physical Output Authorization (Never Assume 90°)</h3></div>
+                <div class="joint-grid-6">
+                    <label class="joint-field">J0 Base<input id="initPose0" class="hmi-input" type="number" min="0" max="180" placeholder="deg"></label>
+                    <label class="joint-field">J1 Shoulder<input id="initPose1" class="hmi-input" type="number" min="0" max="180" placeholder="deg"></label>
+                    <label class="joint-field">J2 Elbow<input id="initPose2" class="hmi-input" type="number" min="0" max="180" placeholder="deg"></label>
+                    <label class="joint-field">J3 Wrist<input id="initPose3" class="hmi-input" type="number" min="0" max="180" placeholder="deg"></label>
+                    <label class="joint-field">J4 Tool<input id="initPose4" class="hmi-input" type="number" min="0" max="180" placeholder="deg"></label>
+                    <label class="joint-field">J5 Gripper<input id="initPose5" class="hmi-input" type="number" min="70" max="105" placeholder="deg"></label>
+                </div>
+                <div class="row">
+                    <button id="seedPose" class="btn btn-sm" type="button" disabled>Set Resting Pose</button>
+                    <label class="row"><input type="checkbox" id="chkJ5PoseVerified"> Physically verified J5 matches seeded angle</label>
+                    <button id="verifyJ5Pose" class="btn btn-sm" type="button" disabled>Confirm Physical J5 Position</button>
+                </div>
+                <div id="restingPoseHint" class="note">Saved resting pose inputs are restored as UNVERIFIED drafts — verify physical position before confirming.</div>
+                <div class="row">
+                    <label class="row"><input type="checkbox" id="chkPhysicalReady"> Power isolation &amp; power-loss support verified (no E-STOP; conveyor isolated; unloaded)</label>
+                </div>
+                <div class="row">
+                    <select id="singleJointSelect" aria-label="Single joint">
+                        <option value="0">J0 · Base</option><option value="1">J1 · Shoulder</option>
+                        <option value="2">J2 · Elbow</option><option value="3">J3 · Wrist</option>
+                        <option value="4">J4 · Tool Rotate</option><option value="5">J5 · Gripper</option>
+                    </select>
+                    <button id="authSingle" class="btn btn-primary" type="button" disabled>Arm Single-Joint (≤15°)</button>
+                    <button id="authFull" class="btn btn-primary" type="button" disabled>Arm Full-Arm</button>
+                    <button id="inhibitOutputs" class="btn" type="button" disabled>Inhibit</button>
+                    <label class="row"><input type="checkbox" id="chkCalibrateJ5Ready"> J5 unloaded for 1–2° calibration</label>
+                    <button id="authCalibrateJ5" class="btn" type="button" disabled>Arm J5 Calibration (1–2°)</button>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title" data-i18n="hw_profile_title">Hardware Profile &amp; Sync (.kilo-hmi/hardware.json)</h3>
+                    <div class="row">
+                        <button id="applySavedProfileBtn" class="btn btn-sm btn-primary" type="button" disabled data-i18n="hw_apply_profile">Apply Saved Profile</button>
+                        <button id="exportProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_export_profile">Export Profile</button>
+                        <button id="importProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_import_profile">Import Profile</button>
+                        <input id="importProfileFile" type="file" accept=".json,application/json" hidden>
+                        <button id="resetProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_reset_profile">Reset to Defaults</button>
+                    </div>
+                </div>
+                <div id="profileApplySummary" class="note mono">Saved profile loaded. Connect and verify safety prerequisites before applying.</div>
+                <div style="overflow:auto;margin-top:6px;">
+                    <table class="data-table">
+                        <thead>
+                            <tr><th>Parameter</th><th>Saved</th><th>Pending</th><th>Firmware-Confirmed</th><th>State</th></tr>
+                        </thead>
+                        <tbody id="profileStateTable"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- BOTTOM RESIZABLE SERIAL / EVENT MONITOR DOCK -->
+    <section id="monitorDock" class="monitor-dock">
+        <div class="resizer-h" id="monitorResizeHandle" title="Resize monitor dock"></div>
+        <div class="monitor-head">
+            <div class="row">
+                <strong data-i18n="dock_title">Serial &amp; Event Monitor</strong>
+                <span id="monitorSummary" class="note mono">TX 0 · RX 0 · ERR 0</span>
+            </div>
+            <div class="row">
+                <select id="logFilter" aria-label="Log filter">
+                    <option value="ALL">All</option><option value="TX">TX</option><option value="RX">RX</option>
+                    <option value="INFO">INFO</option><option value="WARN">WARN</option><option value="ERROR">ERROR</option>
+                </select>
+                <input id="logSearch" class="hmi-input" style="width:140px;" placeholder="Filter...">
+                <label class="row"><input type="checkbox" id="logHideNoisy" checked> Hide HB</label>
+                <label class="row"><input type="checkbox" id="logAutoscroll" checked> Autoscroll</label>
+                <button id="logPause" class="btn btn-sm" type="button">Pause</button>
+                <button id="logClear" class="btn btn-sm" type="button">Clear</button>
+                <button id="logExport" class="btn btn-sm" type="button">Export</button>
+                <button id="dockCollapseBtn" class="btn btn-sm" type="button">▼</button>
+            </div>
+        </div>
+        <div class="monitor-body">
+            <div id="serialLogViewport" class="log-viewport" role="log" aria-live="off"></div>
+        </div>
+    </section>
+</div>
+</body>
+</html>

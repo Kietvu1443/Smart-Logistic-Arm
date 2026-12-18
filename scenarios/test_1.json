@@ -1,0 +1,32 @@
+{
+  "version": "2.0",
+  "name": "test 1",
+  "steps": [
+    [
+      107,
+      71,
+      60,
+      143,
+      10,
+      70
+    ],
+    [
+      42,
+      35,
+      61,
+      76,
+      10,
+      70
+    ],
+    [
+      42,
+      80,
+      33,
+      146,
+      10,
+      105
+    ]
+  ],
+  "target_color": null,
+  "commissioning_status": "virtual_only_unverified"
+}

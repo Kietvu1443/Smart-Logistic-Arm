@@ -2,9 +2,14 @@
 import cv2
 
 
+def decode_qr_with_bounds(frame):
+    text, corners, _ = cv2.QRCodeDetector().detectAndDecode(frame)
+    return text, corners
+
+
 def decode_qr(frame):
     """Trả về chuỗi trong QR, hoặc '' nếu không đọc được."""
-    text, _, _ = cv2.QRCodeDetector().detectAndDecode(frame)
+    text, _ = decode_qr_with_bounds(frame)
     return text
 
 

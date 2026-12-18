@@ -1,0 +1,9 @@
+SQLAlchemy==2.0.46
+alembic==1.18.4
+psycopg[binary]==3.3.3
+fastapi==0.135.1
+pydantic==2.12.5
+argon2-cffi==25.1.0
+uvicorn==0.41.0
+qrcode==8.2
+Pillow==12.2.0

@@ -253,7 +253,7 @@ def native_build(tmp_path_factory):
         assert find_spec("ziglang") is not None, "Native verification requires g++, clang++, or ziglang"
         compiler = [sys.executable, "-m", "ziglang", "c++"]
     root = Path(__file__).resolve().parents[1]
-    protocol = root / "firmware" / "mentor_control"
+    protocol = root / "firmware" / "old" / "mentor_control"
     directory = tmp_path_factory.mktemp("mentor-v3")
 
     def build(program):

@@ -1,0 +1,1 @@
+& .\backend\.venv\Scripts\python.exe -B -m uvicorn tools.qr_pilot_web:create_qr_app --factory --host 127.0.0.1 --port 8766 --no-proxy-headers --no-access-log

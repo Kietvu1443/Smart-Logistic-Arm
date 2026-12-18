@@ -1,0 +1,3 @@
+-r requirements.txt
+opencv-python-headless==5.1.0.95
+PyMuPDF==1.26.7

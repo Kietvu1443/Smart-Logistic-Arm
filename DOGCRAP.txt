@@ -1,0 +1,2 @@
+ python -m tools.mentor_commissioning_web --port COM12 --allow-physical   
+.venv\Scripts\python.exe -m tools.unified_hmi

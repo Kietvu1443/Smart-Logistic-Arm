@@ -1,0 +1,51 @@
+{
+  "version": "2.0",
+  "name": "PICK_P1",
+  "target_color": null,
+  "created_at": "2026-11-05T14:58:18",
+  "updated_at": "2026-11-05T14:58:18",
+  "steps": [
+    [
+      95,
+      90,
+      180,
+      54,
+      82,
+      50
+    ],
+    [
+      100,
+      61,
+      16,
+      124,
+      82,
+      50
+    ],
+    [
+      100,
+      61,
+      16,
+      124,
+      82,
+      120
+    ],
+    [
+      100,
+      61,
+      16,
+      64,
+      82,
+      120
+    ],
+    [
+      95,
+      90,
+      180,
+      54,
+      82,
+      120
+    ]
+  ],
+  "commissioning_status": "virtual_only_unverified",
+  "source_scenario": "zone5_pick_v2026-11-05.json"
+}
