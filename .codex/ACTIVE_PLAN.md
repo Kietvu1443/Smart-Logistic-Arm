@@ -1,9 +1,9 @@
 # Active plan
 
 - Plan: [Dual-Camera Vision Upgrade (Cam 1 Inspection + Cam 2 QR)](plans/2026-12-19-vision-dual-cam-upgrade.md)
-- Execution: **Phase 3A Complete** (substep of **Phase 3** in frozen Phase 0–4 roadmap; Phase 2.1 committed as `03ca2bb`). Deterministic fixtures (`qr_dev` n=57, frozen `qr_eval` n=57, `qr_real/` placeholder), temp-venv benchmark (`zxing-cpp 3.2.2` `cp312-abi3-win_amd64` wheel beats OpenCV by `+22.22 pp` on frozen eval degraded `100.00%` vs `77.78%`, `~9.8×` faster), pinned `zxing-cpp==3.2.2` in `requirements.txt` & `backend/requirements-qr.txt`, shared `qr/staged_decoder.py`, and Cam 2 HMI integration (10 Hz cap, time budget, UI diagnostics). Verified SYNTHETIC (`218 passed, 30 deselected`, backend offline QR `5 passed`, `node --check` exit 0, 332-frame Cam 2 benchmark `preview_ratio=0.9830`, `process_fps=8.0 Hz`, `max_backlog=1`, `0` false accepts). Real photos (`qr_real/`) empty; physical dual-webcam verification pending.
-- Approval: Approved on 2026-12-19 for frozen Phase 0–4 roadmap, **Phase 2** (`1d5b5bc`), **Phase 2.1** (`03ca2bb`), and **Phase 3A ONLY**. Phase 3B (Web QR Pilot) and Phase 4 require separate explicit approval. No flashing/serial/actuation.
-- Next action: STOP and await explicit user approval before starting Phase 3B (Web QR Pilot integration).
+- Execution: **Step 3A.1 & Phase 3B In Progress** (Phase 3A committed as `b36bf84`; Phase 2.1 committed as `03ca2bb`). Step 3A.1 is benchmark validation (NOT a new roadmap phase). `test_hx711_weight_window.py` tracked as an unresolved pre-existing regression (header moved to `firmware/old/hx711_test/src/weight_window.h` in `f1f62aa`; not modified on this branch).
+- Approval: Approved on 2026-12-19 for frozen Phase 0–4 roadmap, **Phase 2** (`1d5b5bc`), **Phase 2.1** (`03ca2bb`), **Phase 3A** (`b36bf84`), **Step 3A.1** (benchmark validation), and **Phase 3B** (Web QR Pilot ONLY). Phase 4 requires separate explicit approval. No flashing/serial/actuation.
+- Next action: Complete Step 3A.1 (commit 1) and Phase 3B (commit 2), then STOP and await explicit user approval before Phase 4.
 
 ## Prior Unified HMI Camera Scan Timeout, OpenCV Warning Spam & Client Disconnect Fix
 

@@ -51,6 +51,32 @@ def test_fixtures_dev_eval_separated_and_complete():
         assert branded_flags == {False, True}
 
 
+def test_fixtures_hard_frozen_disjoint_and_zero_false_accepts():
+    dev_m = json.loads((FIXTURES / "qr_dev" / "manifest.json").read_text(encoding="utf-8"))
+    eval_m = json.loads((FIXTURES / "qr_eval" / "manifest.json").read_text(encoding="utf-8"))
+    hard_m = json.loads((FIXTURES / "qr_hard" / "manifest.json").read_text(encoding="utf-8"))
+    assert hard_m["frozen"] is True
+    assert hard_m["seed"] not in (dev_m["seed"], eval_m["seed"])
+    other_payloads = {
+        i["expected_payload"]
+        for m in (dev_m, eval_m)
+        for i in m["images"]
+        if i["expected_status"] == "VALID_QR"
+    }
+    hard_payloads = {i["expected_payload"] for i in hard_m["images"] if i["expected_status"] == "VALID_QR"}
+    assert hard_payloads.isdisjoint(other_payloads)
+    branded_flags = {i["branded"] for i in hard_m["images"] if i["expected_status"] == "VALID_QR"}
+    assert branded_flags == {False, True}
+
+    dec = StagedQRDecoder(time_budget_ms=80.0, duplicate_cooldown_s=0.0)
+    def staged_runner(frame):
+        r = dec.decode(frame, camera_session_id=1, frame_seq=1, parcel_boundary_id="hard", enable_multiframe=False)
+        return r.raw_text, r.status != STATUS_NOT_FOUND, r.latency_ms, r.budget_exceeded
+
+    res = benchmark_manifest(FIXTURES / "qr_hard", {"staged_hybrid": staged_runner})
+    assert res["decoders"]["staged_hybrid"]["incorrectly_accepted_total"] == 0
+
+
 def test_fixture_render_is_deterministic():
     a, ma = render_qr_label("https://kiloarm.qd.je/p/PKG-0000DEV00001", ppm=4, branded=True)
     b, mb = render_qr_label("https://kiloarm.qd.je/p/PKG-0000DEV00001", ppm=4, branded=True)

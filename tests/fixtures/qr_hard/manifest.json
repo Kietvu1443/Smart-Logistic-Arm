@@ -1,0 +1,1280 @@
+{
+  "split": "hard",
+  "seed": 17023,
+  "frozen": true,
+  "hostname": "kiloarm.qd.je",
+  "origin_to_zone": {
+    "HN": "A",
+    "HCM": "B",
+    "DN": "C"
+  },
+  "total_images": 40,
+  "images": [
+    {
+      "id": "hard_001_combo_blur_low_contrast_rot_small_plain",
+      "filename": "hard_001_combo_blur_low_contrast_rot_small_plain.png",
+      "split": "hard",
+      "category": "combo_blur_low_contrast_rot_small",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00100",
+      "expected_public_id": "PKG-0000HRD00100",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "blur_kind": "gaussian",
+        "blur_params": [
+          5,
+          1.1
+        ],
+        "rot_deg": 22.0,
+        "ppm": 3,
+        "alpha": 0.3,
+        "beta": 120.0
+      }
+    },
+    {
+      "id": "hard_002_combo_blur_low_contrast_rot_small_branded",
+      "filename": "hard_002_combo_blur_low_contrast_rot_small_branded.png",
+      "split": "hard",
+      "category": "combo_blur_low_contrast_rot_small",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00101",
+      "expected_public_id": "PKG-0000HRD00101",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "blur_kind": "gaussian",
+        "blur_params": [
+          5,
+          1.1
+        ],
+        "rot_deg": 22.0,
+        "ppm": 3,
+        "alpha": 0.3,
+        "beta": 120.0
+      }
+    },
+    {
+      "id": "hard_003_combo_blur_low_contrast_rot_small_plain",
+      "filename": "hard_003_combo_blur_low_contrast_rot_small_plain.png",
+      "split": "hard",
+      "category": "combo_blur_low_contrast_rot_small",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00102",
+      "expected_public_id": "PKG-0000HRD00102",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 2,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 74,
+      "total_symbol_px_with_qz": 90,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "blur_kind": "gaussian",
+        "blur_params": [
+          5,
+          1.3
+        ],
+        "rot_deg": -32.0,
+        "ppm": 2,
+        "alpha": 0.22,
+        "beta": 135.0
+      }
+    },
+    {
+      "id": "hard_004_combo_blur_low_contrast_rot_small_branded",
+      "filename": "hard_004_combo_blur_low_contrast_rot_small_branded.png",
+      "split": "hard",
+      "category": "combo_blur_low_contrast_rot_small",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00103",
+      "expected_public_id": "PKG-0000HRD00103",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 2,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 74,
+      "total_symbol_px_with_qz": 90,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "blur_kind": "gaussian",
+        "blur_params": [
+          5,
+          1.3
+        ],
+        "rot_deg": -32.0,
+        "ppm": 2,
+        "alpha": 0.22,
+        "beta": 135.0
+      }
+    },
+    {
+      "id": "hard_005_combo_blur_low_contrast_rot_small_plain",
+      "filename": "hard_005_combo_blur_low_contrast_rot_small_plain.png",
+      "split": "hard",
+      "category": "combo_blur_low_contrast_rot_small",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00104",
+      "expected_public_id": "PKG-0000HRD00104",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "blur_kind": "motion",
+        "blur_params": [
+          7,
+          15.0
+        ],
+        "rot_deg": 18.0,
+        "ppm": 3,
+        "alpha": 0.28,
+        "beta": 125.0
+      }
+    },
+    {
+      "id": "hard_006_combo_blur_low_contrast_rot_small_branded",
+      "filename": "hard_006_combo_blur_low_contrast_rot_small_branded.png",
+      "split": "hard",
+      "category": "combo_blur_low_contrast_rot_small",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00105",
+      "expected_public_id": "PKG-0000HRD00105",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "blur_kind": "motion",
+        "blur_params": [
+          7,
+          15.0
+        ],
+        "rot_deg": 18.0,
+        "ppm": 3,
+        "alpha": 0.28,
+        "beta": 125.0
+      }
+    },
+    {
+      "id": "hard_007_combo_blur_low_contrast_rot_small_plain",
+      "filename": "hard_007_combo_blur_low_contrast_rot_small_plain.png",
+      "split": "hard",
+      "category": "combo_blur_low_contrast_rot_small",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00106",
+      "expected_public_id": "PKG-0000HRD00106",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 2,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 74,
+      "total_symbol_px_with_qz": 90,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "blur_kind": "motion",
+        "blur_params": [
+          9,
+          -25.0
+        ],
+        "rot_deg": -28.0,
+        "ppm": 2,
+        "alpha": 0.2,
+        "beta": 140.0
+      }
+    },
+    {
+      "id": "hard_008_combo_blur_low_contrast_rot_small_branded",
+      "filename": "hard_008_combo_blur_low_contrast_rot_small_branded.png",
+      "split": "hard",
+      "category": "combo_blur_low_contrast_rot_small",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00107",
+      "expected_public_id": "PKG-0000HRD00107",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 2,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 74,
+      "total_symbol_px_with_qz": 90,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "blur_kind": "motion",
+        "blur_params": [
+          9,
+          -25.0
+        ],
+        "rot_deg": -28.0,
+        "ppm": 2,
+        "alpha": 0.2,
+        "beta": 140.0
+      }
+    },
+    {
+      "id": "hard_009_combo_glare_uneven_perspective_plain",
+      "filename": "hard_009_combo_glare_uneven_perspective_plain.png",
+      "split": "hard",
+      "category": "combo_glare_uneven_perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00200",
+      "expected_public_id": "PKG-0000HRD00200",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 4,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 148,
+      "total_symbol_px_with_qz": 180,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ppm": 4,
+        "tilt_frac": 0.16,
+        "direction": "top",
+        "illum": [
+          35.0,
+          0.2,
+          115.0
+        ],
+        "gauss": null,
+        "low_contrast": null
+      }
+    },
+    {
+      "id": "hard_010_combo_glare_uneven_perspective_branded",
+      "filename": "hard_010_combo_glare_uneven_perspective_branded.png",
+      "split": "hard",
+      "category": "combo_glare_uneven_perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00201",
+      "expected_public_id": "PKG-0000HRD00201",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 4,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 148,
+      "total_symbol_px_with_qz": 180,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ppm": 4,
+        "tilt_frac": 0.16,
+        "direction": "top",
+        "illum": [
+          35.0,
+          0.2,
+          115.0
+        ],
+        "gauss": null,
+        "low_contrast": null
+      }
+    },
+    {
+      "id": "hard_011_combo_glare_uneven_perspective_plain",
+      "filename": "hard_011_combo_glare_uneven_perspective_plain.png",
+      "split": "hard",
+      "category": "combo_glare_uneven_perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00202",
+      "expected_public_id": "PKG-0000HRD00202",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 3,
+        "tilt_frac": 0.22,
+        "direction": "bottom",
+        "illum": [
+          -45.0,
+          0.15,
+          140.0
+        ],
+        "gauss": [
+          3,
+          0.8
+        ],
+        "low_contrast": null
+      }
+    },
+    {
+      "id": "hard_012_combo_glare_uneven_perspective_branded",
+      "filename": "hard_012_combo_glare_uneven_perspective_branded.png",
+      "split": "hard",
+      "category": "combo_glare_uneven_perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00203",
+      "expected_public_id": "PKG-0000HRD00203",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 3,
+        "tilt_frac": 0.22,
+        "direction": "bottom",
+        "illum": [
+          -45.0,
+          0.15,
+          140.0
+        ],
+        "gauss": [
+          3,
+          0.8
+        ],
+        "low_contrast": null
+      }
+    },
+    {
+      "id": "hard_013_combo_glare_uneven_perspective_plain",
+      "filename": "hard_013_combo_glare_uneven_perspective_plain.png",
+      "split": "hard",
+      "category": "combo_glare_uneven_perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00204",
+      "expected_public_id": "PKG-0000HRD00204",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 4,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 148,
+      "total_symbol_px_with_qz": 180,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ppm": 4,
+        "tilt_frac": 0.18,
+        "direction": "top",
+        "illum": [
+          25.0,
+          0.22,
+          105.0
+        ],
+        "gauss": null,
+        "low_contrast": [
+          0.25,
+          125.0
+        ]
+      }
+    },
+    {
+      "id": "hard_014_combo_glare_uneven_perspective_branded",
+      "filename": "hard_014_combo_glare_uneven_perspective_branded.png",
+      "split": "hard",
+      "category": "combo_glare_uneven_perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00205",
+      "expected_public_id": "PKG-0000HRD00205",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 4,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 148,
+      "total_symbol_px_with_qz": 180,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ppm": 4,
+        "tilt_frac": 0.18,
+        "direction": "top",
+        "illum": [
+          25.0,
+          0.22,
+          105.0
+        ],
+        "gauss": null,
+        "low_contrast": [
+          0.25,
+          125.0
+        ]
+      }
+    },
+    {
+      "id": "hard_015_combo_glare_uneven_perspective_plain",
+      "filename": "hard_015_combo_glare_uneven_perspective_plain.png",
+      "split": "hard",
+      "category": "combo_glare_uneven_perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00206",
+      "expected_public_id": "PKG-0000HRD00206",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 3,
+        "tilt_frac": 0.24,
+        "direction": "bottom",
+        "illum": [
+          -50.0,
+          0.18,
+          130.0
+        ],
+        "gauss": null,
+        "low_contrast": [
+          0.18,
+          140.0
+        ]
+      }
+    },
+    {
+      "id": "hard_016_combo_glare_uneven_perspective_branded",
+      "filename": "hard_016_combo_glare_uneven_perspective_branded.png",
+      "split": "hard",
+      "category": "combo_glare_uneven_perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00207",
+      "expected_public_id": "PKG-0000HRD00207",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 3,
+        "tilt_frac": 0.24,
+        "direction": "bottom",
+        "illum": [
+          -50.0,
+          0.18,
+          130.0
+        ],
+        "gauss": null,
+        "low_contrast": [
+          0.18,
+          140.0
+        ]
+      }
+    },
+    {
+      "id": "hard_017_combo_logo_blur_lowres_plain",
+      "filename": "hard_017_combo_logo_blur_lowres_plain.png",
+      "split": "hard",
+      "category": "combo_logo_blur_lowres",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00300",
+      "expected_public_id": "PKG-0000HRD00300",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 3,
+        "blur_kind": "gaussian",
+        "params": [
+          5,
+          1.25
+        ]
+      }
+    },
+    {
+      "id": "hard_018_combo_logo_blur_lowres_branded",
+      "filename": "hard_018_combo_logo_blur_lowres_branded.png",
+      "split": "hard",
+      "category": "combo_logo_blur_lowres",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00301",
+      "expected_public_id": "PKG-0000HRD00301",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 3,
+        "blur_kind": "gaussian",
+        "params": [
+          5,
+          1.25
+        ]
+      }
+    },
+    {
+      "id": "hard_019_combo_logo_blur_lowres_plain",
+      "filename": "hard_019_combo_logo_blur_lowres_plain.png",
+      "split": "hard",
+      "category": "combo_logo_blur_lowres",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00302",
+      "expected_public_id": "PKG-0000HRD00302",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 2,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 74,
+      "total_symbol_px_with_qz": 90,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 2,
+        "blur_kind": "gaussian",
+        "params": [
+          5,
+          1.05
+        ]
+      }
+    },
+    {
+      "id": "hard_020_combo_logo_blur_lowres_branded",
+      "filename": "hard_020_combo_logo_blur_lowres_branded.png",
+      "split": "hard",
+      "category": "combo_logo_blur_lowres",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00303",
+      "expected_public_id": "PKG-0000HRD00303",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 2,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 74,
+      "total_symbol_px_with_qz": 90,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 2,
+        "blur_kind": "gaussian",
+        "params": [
+          5,
+          1.05
+        ]
+      }
+    },
+    {
+      "id": "hard_021_combo_logo_blur_lowres_plain",
+      "filename": "hard_021_combo_logo_blur_lowres_plain.png",
+      "split": "hard",
+      "category": "combo_logo_blur_lowres",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00304",
+      "expected_public_id": "PKG-0000HRD00304",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 2,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 74,
+      "total_symbol_px_with_qz": 90,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 2,
+        "blur_kind": "motion_gaussian",
+        "params": [
+          7,
+          10.0,
+          3,
+          0.8
+        ]
+      }
+    },
+    {
+      "id": "hard_022_combo_logo_blur_lowres_branded",
+      "filename": "hard_022_combo_logo_blur_lowres_branded.png",
+      "split": "hard",
+      "category": "combo_logo_blur_lowres",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00305",
+      "expected_public_id": "PKG-0000HRD00305",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 2,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 74,
+      "total_symbol_px_with_qz": 90,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 2,
+        "blur_kind": "motion_gaussian",
+        "params": [
+          7,
+          10.0,
+          3,
+          0.8
+        ]
+      }
+    },
+    {
+      "id": "hard_023_combo_glare_blur_noise_small_plain",
+      "filename": "hard_023_combo_glare_blur_noise_small_plain.png",
+      "split": "hard",
+      "category": "combo_glare_blur_noise_small",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00400",
+      "expected_public_id": "PKG-0000HRD00400",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 3,
+        "rot_deg": 12.0,
+        "gauss": [
+          5,
+          1.0
+        ],
+        "low_contrast": [
+          0.26,
+          110.0
+        ],
+        "noise_sigma": 8.0
+      }
+    },
+    {
+      "id": "hard_024_combo_glare_blur_noise_small_branded",
+      "filename": "hard_024_combo_glare_blur_noise_small_branded.png",
+      "split": "hard",
+      "category": "combo_glare_blur_noise_small",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00401",
+      "expected_public_id": "PKG-0000HRD00401",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 3,
+        "rot_deg": 12.0,
+        "gauss": [
+          5,
+          1.0
+        ],
+        "low_contrast": [
+          0.26,
+          110.0
+        ],
+        "noise_sigma": 8.0
+      }
+    },
+    {
+      "id": "hard_025_combo_glare_blur_noise_small_plain",
+      "filename": "hard_025_combo_glare_blur_noise_small_plain.png",
+      "split": "hard",
+      "category": "combo_glare_blur_noise_small",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00402",
+      "expected_public_id": "PKG-0000HRD00402",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 2,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 74,
+      "total_symbol_px_with_qz": 90,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 2,
+        "rot_deg": -20.0,
+        "gauss": [
+          3,
+          0.9
+        ],
+        "low_contrast": [
+          0.22,
+          120.0
+        ],
+        "noise_sigma": 12.0
+      }
+    },
+    {
+      "id": "hard_026_combo_glare_blur_noise_small_branded",
+      "filename": "hard_026_combo_glare_blur_noise_small_branded.png",
+      "split": "hard",
+      "category": "combo_glare_blur_noise_small",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00403",
+      "expected_public_id": "PKG-0000HRD00403",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 2,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 74,
+      "total_symbol_px_with_qz": 90,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 2,
+        "rot_deg": -20.0,
+        "gauss": [
+          3,
+          0.9
+        ],
+        "low_contrast": [
+          0.22,
+          120.0
+        ],
+        "noise_sigma": 12.0
+      }
+    },
+    {
+      "id": "hard_027_combo_jpeg_blur_perspective_plain",
+      "filename": "hard_027_combo_jpeg_blur_perspective_plain.png",
+      "split": "hard",
+      "category": "combo_jpeg_blur_perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00500",
+      "expected_public_id": "PKG-0000HRD00500",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ppm": 3,
+        "tilt_frac": 0.18,
+        "direction": "top",
+        "illum": [
+          30.0,
+          0.22,
+          110.0
+        ],
+        "gauss": null,
+        "low_contrast": null,
+        "jpeg_quality": 40
+      }
+    },
+    {
+      "id": "hard_028_combo_jpeg_blur_perspective_branded",
+      "filename": "hard_028_combo_jpeg_blur_perspective_branded.png",
+      "split": "hard",
+      "category": "combo_jpeg_blur_perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00501",
+      "expected_public_id": "PKG-0000HRD00501",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ppm": 3,
+        "tilt_frac": 0.18,
+        "direction": "top",
+        "illum": [
+          30.0,
+          0.22,
+          110.0
+        ],
+        "gauss": null,
+        "low_contrast": null,
+        "jpeg_quality": 40
+      }
+    },
+    {
+      "id": "hard_029_combo_jpeg_blur_perspective_plain",
+      "filename": "hard_029_combo_jpeg_blur_perspective_plain.png",
+      "split": "hard",
+      "category": "combo_jpeg_blur_perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00502",
+      "expected_public_id": "PKG-0000HRD00502",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 2,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 74,
+      "total_symbol_px_with_qz": 90,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 2,
+        "tilt_frac": 0.2,
+        "direction": "bottom",
+        "illum": null,
+        "gauss": [
+          3,
+          0.85
+        ],
+        "low_contrast": [
+          0.26,
+          125.0
+        ],
+        "jpeg_quality": 30
+      }
+    },
+    {
+      "id": "hard_030_combo_jpeg_blur_perspective_branded",
+      "filename": "hard_030_combo_jpeg_blur_perspective_branded.png",
+      "split": "hard",
+      "category": "combo_jpeg_blur_perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000HRD00503",
+      "expected_public_id": "PKG-0000HRD00503",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 2,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 74,
+      "total_symbol_px_with_qz": 90,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 2,
+        "tilt_frac": 0.2,
+        "direction": "bottom",
+        "illum": null,
+        "gauss": [
+          3,
+          0.85
+        ],
+        "low_contrast": [
+          0.26,
+          125.0
+        ],
+        "jpeg_quality": 30
+      }
+    },
+    {
+      "id": "hard_031_negative_plain",
+      "filename": "hard_031_negative_plain.png",
+      "split": "hard",
+      "category": "negative",
+      "expected_status": "QR_NOT_FOUND",
+      "expected_payload": null,
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 0,
+      "qr_version": 0,
+      "modules_count": 0,
+      "symbol_px": 0,
+      "total_symbol_px_with_qz": 0,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "kind": "blank_white",
+        "extra": null
+      }
+    },
+    {
+      "id": "hard_032_negative_plain",
+      "filename": "hard_032_negative_plain.png",
+      "split": "hard",
+      "category": "negative",
+      "expected_status": "QR_NOT_FOUND",
+      "expected_payload": null,
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 0,
+      "qr_version": 0,
+      "modules_count": 0,
+      "symbol_px": 0,
+      "total_symbol_px_with_qz": 0,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "kind": "cardboard_noise",
+        "extra": null
+      }
+    },
+    {
+      "id": "hard_033_negative_plain",
+      "filename": "hard_033_negative_plain.png",
+      "split": "hard",
+      "category": "negative",
+      "expected_status": "QR_NOT_FOUND",
+      "expected_payload": null,
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 0,
+      "qr_version": 0,
+      "modules_count": 0,
+      "symbol_px": 0,
+      "total_symbol_px_with_qz": 0,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "kind": "finder_distractor",
+        "extra": "blur"
+      }
+    },
+    {
+      "id": "hard_034_negative_plain",
+      "filename": "hard_034_negative_plain.png",
+      "split": "hard",
+      "category": "negative",
+      "expected_status": "QR_NOT_FOUND",
+      "expected_payload": null,
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 0,
+      "qr_version": 0,
+      "modules_count": 0,
+      "symbol_px": 0,
+      "total_symbol_px_with_qz": 0,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "kind": "parcel_no_qr",
+        "extra": "illum"
+      }
+    },
+    {
+      "id": "hard_035_malformed_plain",
+      "filename": "hard_035_malformed_plain.png",
+      "split": "hard",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "https://evil.example/p/PKG-0000HRD00991",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 4,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 148,
+      "total_symbol_px_with_qz": 180,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "reason": "wrong_host",
+        "rot_deg": 10.0,
+        "blur": [
+          3,
+          0.7
+        ]
+      }
+    },
+    {
+      "id": "hard_036_malformed_plain",
+      "filename": "hard_036_malformed_plain.png",
+      "split": "hard",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "http://kiloarm.qd.je/p/PKG-0000HRD00992",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 4,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 148,
+      "total_symbol_px_with_qz": 180,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "reason": "http_scheme",
+        "rot_deg": -12.0,
+        "blur": [
+          3,
+          0.7
+        ]
+      }
+    },
+    {
+      "id": "hard_037_malformed_plain",
+      "filename": "hard_037_malformed_plain.png",
+      "split": "hard",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000ILOU0099",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 4,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 148,
+      "total_symbol_px_with_qz": 180,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "reason": "forbidden_crockford",
+        "rot_deg": 10.0,
+        "blur": [
+          3,
+          0.7
+        ]
+      }
+    },
+    {
+      "id": "hard_038_malformed_plain",
+      "filename": "hard_038_malformed_plain.png",
+      "split": "hard",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-12345",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 4,
+      "qr_version": 4,
+      "modules_count": 33,
+      "symbol_px": 132,
+      "total_symbol_px_with_qz": 164,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "reason": "wrong_length",
+        "rot_deg": -12.0,
+        "blur": [
+          3,
+          0.7
+        ]
+      }
+    },
+    {
+      "id": "hard_039_malformed_plain",
+      "filename": "hard_039_malformed_plain.png",
+      "split": "hard",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "H001",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 4,
+      "qr_version": 1,
+      "modules_count": 21,
+      "symbol_px": 84,
+      "total_symbol_px_with_qz": 116,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "reason": "broken_legacy_no_pipe",
+        "rot_deg": 10.0,
+        "blur": [
+          3,
+          0.7
+        ]
+      }
+    },
+    {
+      "id": "hard_040_malformed_plain",
+      "filename": "hard_040_malformed_plain.png",
+      "split": "hard",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "H001|XX",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 4,
+      "qr_version": 1,
+      "modules_count": 21,
+      "symbol_px": 84,
+      "total_symbol_px_with_qz": 116,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "reason": "unknown_origin",
+        "rot_deg": -12.0,
+        "blur": [
+          3,
+          0.7
+        ]
+      }
+    }
+  ]
+}

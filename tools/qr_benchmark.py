@@ -320,6 +320,162 @@ def benchmark_real_dir(
     return out
 
 
+def analyze_per_stage_recovery(fixture_dir: Path, budget_ms: float = 80.0) -> dict[str, Any]:
+    """Compare raw zxing_cpp misses against staged_hybrid and each isolated enhancement/fallback pass."""
+    from qr.staged_decoder import (
+        StagedQRDecoder,
+        _crop_and_upscale,
+        _normalize_illumination_clahe,
+        _otsu_binarize,
+        _unsharp_mask,
+    )
+
+    manifest = json.loads((fixture_dir / "manifest.json").read_text(encoding="utf-8"))
+    hostname = manifest.get("hostname", DEFAULT_HOSTNAME)
+    origin_to_zone = manifest.get("origin_to_zone", DEFAULT_ORIGIN_TO_ZONE)
+    images = manifest["images"]
+
+    loaded: list[tuple[dict[str, Any], np.ndarray, np.ndarray]] = []
+    for entry in images:
+        img = cv2.imread(str(fixture_dir / entry["filename"]))
+        if img is None:
+            raise FileNotFoundError(fixture_dir / entry["filename"])
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+        loaded.append((entry, img, gray))
+
+    cv2_det = cv2.QRCodeDetector()
+    aruco_det = cv2.QRCodeDetectorAruco() if hasattr(cv2, "QRCodeDetectorAruco") else None
+
+    def _run_zxing(arr: np.ndarray) -> str:
+        if zxingcpp is None:
+            return ""
+        results = zxingcpp.read_barcodes(arr, formats=zxingcpp.BarcodeFormat.QRCode)
+        return (results[0].text or "") if results else ""
+
+    def _run_cv2(arr: np.ndarray) -> str:
+        text, _, _ = cv2_det.detectAndDecode(arr)
+        return text or ""
+
+    def _run_aruco(arr: np.ndarray) -> str:
+        if aruco_det is None:
+            return ""
+        text, _, _ = aruco_det.detectAndDecode(arr)
+        return text or ""
+
+    def _eval_text(entry: dict[str, Any], raw_text: str) -> tuple[bool, bool]:
+        status, _, _ = _strict_classify(raw_text, hostname=hostname, origin_to_zone=origin_to_zone)
+        exp_status = entry["expected_status"]
+        exp_payload = entry.get("expected_payload")
+        if exp_status == "VALID_QR":
+            return (status == "VALID_QR" and raw_text == exp_payload), (status == "VALID_QR" and raw_text != exp_payload)
+        return False, (status == "VALID_QR")
+
+    # 1. Baseline: raw zxing_cpp on native frame
+    zxing_ok_ids: set[str] = set()
+    zxing_missed_ids: list[str] = []
+    for entry, img, _ in loaded:
+        ok, _ = _eval_text(entry, _run_zxing(img))
+        if entry["expected_status"] == "VALID_QR":
+            if ok:
+                zxing_ok_ids.add(entry["id"])
+            else:
+                zxing_missed_ids.append(entry["id"])
+
+    # 2. Full staged_hybrid per-fixture recovery
+    staged_recovered: list[dict[str, Any]] = []
+    staged_still_missed: list[str] = []
+    for entry, img, _ in loaded:
+        if entry["expected_status"] != "VALID_QR":
+            continue
+        dec = StagedQRDecoder(time_budget_ms=budget_ms, use_zxing=(zxingcpp is not None), duplicate_cooldown_s=0.0)
+        res = dec.decode(img, camera_session_id=1, frame_seq=1, parcel_boundary_id="rec", enable_multiframe=False)
+        ok, _ = _eval_text(entry, res.raw_text or "")
+        if entry["id"] not in zxing_ok_ids:
+            if ok:
+                staged_recovered.append({
+                    "id": entry["id"],
+                    "stage": res.stage,
+                    "method": res.method,
+                    "latency_ms": res.latency_ms,
+                })
+            else:
+                staged_still_missed.append(entry["id"])
+
+    # 3. Isolated single-pass evaluation across all images (valid recovery + latency + false accepts)
+    def _pass_fn(name: str):
+        if name == "zxing_cpp+unsharp":
+            return lambda img, gray: _run_zxing(_unsharp_mask(gray))
+        if name == "zxing_cpp+norm_clahe":
+            return lambda img, gray: _run_zxing(_normalize_illumination_clahe(gray))
+        if name == "zxing_cpp+roi_2x":
+            def _roi(img, gray):
+                crop = _crop_and_upscale(gray, None, scale=2)
+                return _run_zxing(crop) if crop is not None else ""
+            return _roi
+        if name == "zxing_cpp+otsu":
+            return lambda img, gray: _run_zxing(_otsu_binarize(gray))
+        if name == "cv2_aruco+native":
+            return lambda img, gray: _run_aruco(gray)
+        if name == "cv2_aruco+unsharp":
+            return lambda img, gray: _run_aruco(_unsharp_mask(gray))
+        if name == "cv2_baseline+native":
+            return lambda img, gray: _run_cv2(gray)
+        if name == "cv2_baseline+unsharp":
+            return lambda img, gray: _run_cv2(_unsharp_mask(gray))
+        raise ValueError(name)
+
+    pass_names = (
+        "zxing_cpp+unsharp",
+        "zxing_cpp+norm_clahe",
+        "zxing_cpp+roi_2x",
+        "zxing_cpp+otsu",
+        "cv2_aruco+native",
+        "cv2_aruco+unsharp",
+        "cv2_baseline+native",
+        "cv2_baseline+unsharp",
+    )
+    isolated_passes: dict[str, Any] = {}
+    for pname in pass_names:
+        fn = _pass_fn(pname)
+        lats: list[float] = []
+        valid_decoded = 0
+        false_accepts = 0
+        recovered_ids: list[str] = []
+        for entry, img, gray in loaded:
+            t0 = time.perf_counter()
+            raw_text = fn(img, gray)
+            lats.append((time.perf_counter() - t0) * 1000.0)
+            ok, fa = _eval_text(entry, raw_text)
+            if fa:
+                false_accepts += 1
+            if entry["expected_status"] == "VALID_QR" and ok:
+                valid_decoded += 1
+                if entry["id"] not in zxing_ok_ids:
+                    recovered_ids.append(entry["id"])
+        lat_arr = np.asarray(lats, dtype=np.float64)
+        isolated_passes[pname] = {
+            "valid_decoded": valid_decoded,
+            "valid_total": len(zxing_ok_ids) + len(zxing_missed_ids),
+            "recovered_count": len(recovered_ids),
+            "recovered_ids": recovered_ids,
+            "avg_ms": round(float(lat_arr.mean()), 2),
+            "p95_ms": round(float(np.percentile(lat_arr, 95)), 2),
+            "false_accepts": false_accepts,
+        }
+
+    return {
+        "split": manifest["split"],
+        "valid_total": len(zxing_ok_ids) + len(zxing_missed_ids),
+        "zxing_ok_count": len(zxing_ok_ids),
+        "zxing_missed_count": len(zxing_missed_ids),
+        "zxing_missed_ids": zxing_missed_ids,
+        "staged_recovered_count": len(staged_recovered),
+        "staged_recovered": staged_recovered,
+        "staged_still_missed": staged_still_missed,
+        "isolated_passes": isolated_passes,
+    }
+
+
 def print_summary(report: dict[str, Any]) -> None:
     print(f"\n=== QR Benchmark (zxing-cpp={'installed' if zxingcpp is not None else 'not installed'}) ===")
     for split_res in report["splits"]:
@@ -347,12 +503,29 @@ def print_summary(report: dict[str, Any]) -> None:
                 f"{k}:{v['correct']}/{v['total']}" for k, v in d["by_category"].items()
             )
             print(f"    categories   | {cats}")
-            ppms = " | ".join(
-                f"{k}ppm:{v['correct']}/{v['total']}"
-                for k, v in d["by_ppm"].items()
-                if "_" not in k
-            )
-            print(f"    small_qr_ppm | {ppms}")
+            if d["by_ppm"]:
+                ppms = " | ".join(
+                    f"{k}ppm:{v['correct']}/{v['total']}"
+                    for k, v in d["by_ppm"].items()
+                    if "_" not in k
+                )
+                print(f"    small_qr_ppm | {ppms}")
+        rec = split_res.get("per_stage_recovery")
+        if rec:
+            print(f"\n  [SYNTHETIC | PER-STAGE RECOVERY vs zxing_cpp raw | missed={rec['zxing_missed_count']}/{rec['valid_total']}]")
+            print(f"    staged_hybrid recovered: {rec['staged_recovered_count']}/{rec['zxing_missed_count']}")
+            for item in rec["staged_recovered"]:
+                print(f"      + {item['id']} via {item['stage']}/{item['method']} ({item['latency_ms']:.2f} ms)")
+            if rec["staged_still_missed"]:
+                print(f"    still missed ({len(rec['staged_still_missed'])}): {', '.join(rec['staged_still_missed'])}")
+            print("    isolated passes (all images latency, valid recovery vs zxing raw):")
+            for pname, ps in rec["isolated_passes"].items():
+                ids_str = f" [{', '.join(ps['recovered_ids'])}]" if ps["recovered_ids"] else ""
+                print(
+                    f"      {pname:22s} | valid {ps['valid_decoded']:2d}/{ps['valid_total']:2d} "
+                    f"| recovered +{ps['recovered_count']:2d}{ids_str} "
+                    f"| avg {ps['avg_ms']:5.1f}ms p95 {ps['p95_ms']:5.1f}ms | false_acc={ps['false_accepts']}"
+                )
 
     real = report["real_photos"]
     print(f"\n[{real['provenance']} | qr_real | n={real['total_images']}]")
@@ -369,7 +542,7 @@ def print_summary(report: dict[str, Any]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Benchmark QR decoders on Phase 3A fixtures.")
     parser.add_argument("--fixtures-root", type=Path, default=Path("tests/fixtures"))
-    parser.add_argument("--splits", nargs="+", choices=("dev", "eval"), default=("dev", "eval"))
+    parser.add_argument("--splits", nargs="+", choices=("dev", "eval", "hard"), default=("dev", "eval"))
     parser.add_argument("--include-staged", action="store_true")
     parser.add_argument("--budget-ms", type=float, default=80.0)
     parser.add_argument("--out-json", type=Path, default=None)
@@ -379,14 +552,19 @@ def main() -> None:
     if args.include_staged:
         decoders.update(_make_staged_decoders(args.budget_ms))
 
+    split_reports = []
+    for split in args.splits:
+        sdir = args.fixtures_root / f"qr_{split}"
+        res = benchmark_manifest(sdir, decoders)
+        if args.include_staged and zxingcpp is not None:
+            res["per_stage_recovery"] = analyze_per_stage_recovery(sdir, budget_ms=args.budget_ms)
+        split_reports.append(res)
+
     report = {
         "zxing_cpp_version": getattr(zxingcpp, "__version__", None) if zxingcpp is not None else None,
         "numpy_version": np.__version__,
         "opencv_version": cv2.__version__,
-        "splits": [
-            benchmark_manifest(args.fixtures_root / f"qr_{split}", decoders)
-            for split in args.splits
-        ],
+        "splits": split_reports,
         "real_photos": benchmark_real_dir(args.fixtures_root / "qr_real", decoders),
     }
     print_summary(report)

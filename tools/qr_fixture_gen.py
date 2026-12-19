@@ -3,6 +3,7 @@
 Generates strictly separated splits:
 - tests/fixtures/qr_dev/   (seed=3001, development & tuning)
 - tests/fixtures/qr_eval/  (seed=9007, frozen held-out evaluation; do NOT tune against it)
+- tests/fixtures/qr_hard/  (seed=17023, frozen held-out combined degradations; do NOT tune against it)
 
 Copies the production 5x5 / 7x7 center robotic-arm logo placement logic from
 backend/app/services/qr_print.py without modifying qr_print.py.
@@ -553,16 +554,291 @@ def build_split(split: str, out_dir: Path, seed: int) -> dict[str, Any]:
     return manifest
 
 
+def _apply_sensor_noise(img: np.ndarray, sigma: float, rng: random.Random) -> np.ndarray:
+    np_rng = np.random.default_rng(rng.randint(0, 2**31 - 1))
+    noise = np_rng.normal(0.0, sigma, size=img.shape)
+    return np.clip(img.astype(np.float32) + noise, 0, 255).astype(np.uint8)
+
+
+def _apply_jpeg_roundtrip(img: np.ndarray, quality: int) -> np.ndarray:
+    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), int(quality)])
+    if not ok:
+        raise RuntimeError(f"JPEG encode failed at quality={quality}")
+    decoded = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+    if decoded is None:
+        raise RuntimeError(f"JPEG decode failed at quality={quality}")
+    return decoded
+
+
+def build_hard_split(out_dir: Path, seed: int = 17023) -> dict[str, Any]:
+    """Generate the frozen held-out combined-degradation benchmark split (qr_hard).
+
+    All degradation tiers are defined upfront from realistic camera/label conditions
+    before running any decoder. Do NOT modify or tune this split after benchmarking.
+    """
+    split = "hard"
+    rng = random.Random(seed)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for old in out_dir.glob(f"{split}_*.png"):
+        old.unlink()
+
+    id_stem = "HRD"  # Strictly valid Crockford Base32 (no I, L, O, U)
+
+    def next_dyn(idx: int) -> tuple[str, str]:
+        pid = f"PKG-0000{id_stem}{idx:05d}"
+        return _dyn_payload(pid), pid
+
+    entries: list[dict[str, Any]] = []
+    counter = 0
+
+    def save_entry(
+        category: str,
+        img: np.ndarray,
+        *,
+        expected_status: str,
+        expected_payload: str | None,
+        expected_public_id: str | None,
+        expected_legacy: dict[str, str] | None,
+        label_meta: dict[str, Any],
+        resolution: tuple[int, int],
+        degradation_params: dict[str, Any],
+    ) -> None:
+        nonlocal counter
+        counter += 1
+        tag = "branded" if label_meta.get("branded") else "plain"
+        fid = f"{split}_{counter:03d}_{category}_{tag}"
+        fname = f"{fid}.png"
+        ok = cv2.imwrite(str(out_dir / fname), img, [int(cv2.IMWRITE_PNG_COMPRESSION), 6])
+        if not ok:
+            raise RuntimeError(f"Failed to write {out_dir / fname}")
+        entries.append({
+            "id": fid,
+            "filename": fname,
+            "split": split,
+            "category": category,
+            "expected_status": expected_status,
+            "expected_payload": expected_payload,
+            "expected_public_id": expected_public_id,
+            "expected_legacy": expected_legacy,
+            "branded": bool(label_meta.get("branded", False)),
+            "logo_modules": int(label_meta.get("logo_modules", 0)),
+            "ppm": int(label_meta.get("ppm", 0)),
+            "qr_version": int(label_meta.get("qr_version", 0)),
+            "modules_count": int(label_meta.get("modules_count", 0)),
+            "symbol_px": int(label_meta.get("symbol_px", 0)),
+            "total_symbol_px_with_qz": int(label_meta.get("total_symbol_px_with_qz", 0)),
+            "resolution": [resolution[0], resolution[1]],
+            "degradation_params": degradation_params,
+        })
+
+    # 1. combo_blur_low_contrast_rot_small (8 fixtures)
+    combo1_specs = (
+        ("gaussian", (640, 480), 3, 22.0, (5, 1.1), (0.30, 120.0)),
+        ("gaussian", (640, 480), 2, -32.0, (5, 1.3), (0.22, 135.0)),
+        ("motion", (1280, 720), 3, 18.0, (7, 15.0), (0.28, 125.0)),
+        ("motion", (640, 480), 2, -28.0, (9, -25.0), (0.20, 140.0)),
+    )
+    for i, (blur_kind, res, ppm, rot, blur_p, (alpha, beta)) in enumerate(combo1_specs):
+        for branded in (False, True):
+            payload, pid = next_dyn(100 + i * 2 + int(branded))
+            label, meta = render_qr_label(payload, ppm=ppm, branded=branded)
+            img = _apply_rotation(_make_canvas(res, rng), label, rot)
+            if blur_kind == "gaussian":
+                img = _apply_gaussian_blur(img, blur_p[0], blur_p[1])
+            else:
+                img = _apply_motion_blur(img, blur_p[0], blur_p[1])
+            img = _apply_low_contrast(img, alpha, beta)
+            save_entry(
+                "combo_blur_low_contrast_rot_small", img,
+                expected_status="VALID_QR", expected_payload=payload,
+                expected_public_id=pid, expected_legacy=None,
+                label_meta=meta, resolution=res,
+                degradation_params={
+                    "blur_kind": blur_kind, "blur_params": list(blur_p),
+                    "rot_deg": rot, "ppm": ppm, "alpha": alpha, "beta": beta,
+                },
+            )
+
+    # 2. combo_glare_uneven_perspective (8 fixtures)
+    combo2_specs = (
+        ((1280, 720), 4, (0.16, "top"), (35.0, 0.20, 115.0), None, None),
+        ((640, 480), 3, (0.22, "bottom"), (-45.0, 0.15, 140.0), (3, 0.8), None),
+        ((1280, 720), 4, (0.18, "top"), (25.0, 0.22, 105.0), None, (0.25, 125.0)),
+        ((640, 480), 3, (0.24, "bottom"), (-50.0, 0.18, 130.0), None, (0.18, 140.0)),
+    )
+    for i, (res, ppm, (tilt, direction), (ang, sh, gl), gauss_p, lc_p) in enumerate(combo2_specs):
+        for branded in (False, True):
+            payload, pid = next_dyn(200 + i * 2 + int(branded))
+            label, meta = render_qr_label(payload, ppm=ppm, branded=branded)
+            img = _apply_perspective(_make_canvas(res, rng), label, tilt, direction)
+            if lc_p is not None:
+                img = _apply_low_contrast(img, lc_p[0], lc_p[1])
+            img = _apply_uneven_illumination(img, ang, sh, gl)
+            if gauss_p is not None:
+                img = _apply_gaussian_blur(img, gauss_p[0], gauss_p[1])
+            save_entry(
+                "combo_glare_uneven_perspective", img,
+                expected_status="VALID_QR", expected_payload=payload,
+                expected_public_id=pid, expected_legacy=None,
+                label_meta=meta, resolution=res,
+                degradation_params={
+                    "ppm": ppm, "tilt_frac": tilt, "direction": direction,
+                    "illum": [ang, sh, gl],
+                    "gauss": list(gauss_p) if gauss_p else None,
+                    "low_contrast": list(lc_p) if lc_p else None,
+                },
+            )
+
+    # 3. combo_logo_blur_lowres (6 fixtures)
+    combo3_specs = (
+        (3, ("gaussian", (5, 1.25))),
+        (2, ("gaussian", (5, 1.05))),
+        (2, ("motion_gaussian", (7, 10.0, 3, 0.8))),
+    )
+    for i, (ppm, (kind, p)) in enumerate(combo3_specs):
+        for branded in (False, True):
+            res = (640, 480)
+            payload, pid = next_dyn(300 + i * 2 + int(branded))
+            label, meta = render_qr_label(payload, ppm=ppm, branded=branded)
+            img = _place_on_canvas(_make_canvas(res, rng), label, rng=rng, jitter_px=10)
+            if kind == "gaussian":
+                img = _apply_gaussian_blur(img, p[0], p[1])
+            else:
+                img = _apply_motion_blur(img, p[0], p[1])
+                img = _apply_gaussian_blur(img, p[2], p[3])
+            save_entry(
+                "combo_logo_blur_lowres", img,
+                expected_status="VALID_QR", expected_payload=payload,
+                expected_public_id=pid, expected_legacy=None,
+                label_meta=meta, resolution=res,
+                degradation_params={"ppm": ppm, "blur_kind": kind, "params": list(p)},
+            )
+
+    # 4. combo_glare_blur_noise_small (4 fixtures)
+    combo4_specs = (
+        (3, 12.0, (5, 1.0), (0.26, 110.0), 8.0),
+        (2, -20.0, (3, 0.9), (0.22, 120.0), 12.0),
+    )
+    for i, (ppm, rot, (k, sig), (alpha, beta), noise_sigma) in enumerate(combo4_specs):
+        for branded in (False, True):
+            res = (640, 480)
+            payload, pid = next_dyn(400 + i * 2 + int(branded))
+            label, meta = render_qr_label(payload, ppm=ppm, branded=branded)
+            img = _apply_rotation(_make_canvas(res, rng), label, rot)
+            img = _apply_gaussian_blur(img, k, sig)
+            img = _apply_low_contrast(img, alpha, beta)
+            img = _apply_sensor_noise(img, noise_sigma, rng)
+            save_entry(
+                "combo_glare_blur_noise_small", img,
+                expected_status="VALID_QR", expected_payload=payload,
+                expected_public_id=pid, expected_legacy=None,
+                label_meta=meta, resolution=res,
+                degradation_params={
+                    "ppm": ppm, "rot_deg": rot, "gauss": [k, sig],
+                    "low_contrast": [alpha, beta], "noise_sigma": noise_sigma,
+                },
+            )
+
+    # 5. combo_jpeg_blur_perspective (4 fixtures)
+    combo5_specs = (
+        ((1280, 720), 3, (0.18, "top"), (30.0, 0.22, 110.0), None, None, 40),
+        ((640, 480), 2, (0.20, "bottom"), None, (3, 0.85), (0.26, 125.0), 30),
+    )
+    for i, (res, ppm, (tilt, direction), illum_p, gauss_p, lc_p, jpeg_q) in enumerate(combo5_specs):
+        for branded in (False, True):
+            payload, pid = next_dyn(500 + i * 2 + int(branded))
+            label, meta = render_qr_label(payload, ppm=ppm, branded=branded)
+            img = _apply_perspective(_make_canvas(res, rng), label, tilt, direction)
+            if gauss_p is not None:
+                img = _apply_gaussian_blur(img, gauss_p[0], gauss_p[1])
+            if lc_p is not None:
+                img = _apply_low_contrast(img, lc_p[0], lc_p[1])
+            if illum_p is not None:
+                img = _apply_uneven_illumination(img, illum_p[0], illum_p[1], illum_p[2])
+            img = _apply_jpeg_roundtrip(img, jpeg_q)
+            save_entry(
+                "combo_jpeg_blur_perspective", img,
+                expected_status="VALID_QR", expected_payload=payload,
+                expected_public_id=pid, expected_legacy=None,
+                label_meta=meta, resolution=res,
+                degradation_params={
+                    "ppm": ppm, "tilt_frac": tilt, "direction": direction,
+                    "illum": list(illum_p) if illum_p else None,
+                    "gauss": list(gauss_p) if gauss_p else None,
+                    "low_contrast": list(lc_p) if lc_p else None,
+                    "jpeg_quality": jpeg_q,
+                },
+            )
+
+    # 6. negative (4 fixtures)
+    neg_specs = (
+        ("blank_white", (640, 480), None),
+        ("cardboard_noise", (1280, 720), None),
+        ("finder_distractor", (640, 480), "blur"),
+        ("parcel_no_qr", (1280, 720), "illum"),
+    )
+    for kind, res, extra in neg_specs:
+        img = _make_negative(kind, res, rng)
+        if extra == "blur":
+            img = _apply_gaussian_blur(img, 5, 1.2)
+        elif extra == "illum":
+            img = _apply_uneven_illumination(img, 30.0, 0.25, 90.0)
+        save_entry(
+            "negative", img,
+            expected_status="QR_NOT_FOUND", expected_payload=None,
+            expected_public_id=None, expected_legacy=None,
+            label_meta={"branded": False}, resolution=res,
+            degradation_params={"kind": kind, "extra": extra},
+        )
+
+    # 7. malformed (6 fixtures — mild rotation/blur, must NEVER produce false accepts)
+    malformed_payloads = (
+        ("wrong_host", f"https://evil.example/p/PKG-0000{id_stem}00991"),
+        ("http_scheme", f"http://{DEFAULT_HOSTNAME}/p/PKG-0000{id_stem}00992"),
+        ("forbidden_crockford", f"https://{DEFAULT_HOSTNAME}/p/PKG-0000ILOU0099"),
+        ("wrong_length", f"https://{DEFAULT_HOSTNAME}/p/PKG-12345"),
+        ("broken_legacy_no_pipe", "H001"),
+        ("unknown_origin", "H001|XX"),
+    )
+    for i, (reason, bad_payload) in enumerate(malformed_payloads):
+        res = (640, 480) if i % 2 == 0 else (1280, 720)
+        label, meta = render_qr_label(bad_payload, ppm=4, branded=False)
+        img = _apply_rotation(_make_canvas(res, rng), label, 10.0 if i % 2 == 0 else -12.0)
+        img = _apply_gaussian_blur(img, 3, 0.7)
+        save_entry(
+            "malformed", img,
+            expected_status="INVALID_PAYLOAD", expected_payload=bad_payload,
+            expected_public_id=None, expected_legacy=None,
+            label_meta=meta, resolution=res,
+            degradation_params={"reason": reason, "rot_deg": 10.0 if i % 2 == 0 else -12.0, "blur": [3, 0.7]},
+        )
+
+    manifest = {
+        "split": split,
+        "seed": seed,
+        "frozen": True,
+        "hostname": DEFAULT_HOSTNAME,
+        "origin_to_zone": DEFAULT_ORIGIN_TO_ZONE,
+        "total_images": len(entries),
+        "images": entries,
+    }
+    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return manifest
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate deterministic Phase 3A QR fixture sets.")
     parser.add_argument("--out-root", type=Path, default=Path("tests/fixtures"))
-    parser.add_argument("--splits", nargs="+", choices=("dev", "eval"), default=("dev", "eval"))
+    parser.add_argument("--splits", nargs="+", choices=("dev", "eval", "hard"), default=("dev", "eval"))
     args = parser.parse_args()
 
-    seeds = {"dev": 3001, "eval": 9007}
+    seeds = {"dev": 3001, "eval": 9007, "hard": 17023}
     for split in args.splits:
         target = args.out_root / f"qr_{split}"
-        manifest = build_split(split, target, seeds[split])
+        if split == "hard":
+            manifest = build_hard_split(target, seeds[split])
+        else:
+            manifest = build_split(split, target, seeds[split])
         print(f"Generated {manifest['total_images']} fixtures in {target} (seed={seeds[split]}, frozen={manifest['frozen']})")
 
 
