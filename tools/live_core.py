@@ -12,6 +12,7 @@ import numpy as np
 
 RESOLUTIONS = ["640x480", "1280x720", "1920x1080"]
 DEFAULT_CAPABILITY_MODES = ((640, 480, 30), (1280, 720, 30), (1920, 1080, 30))
+_clock_ns = time.perf_counter_ns
 DEFAULT_CAPABILITY_FOURCCS = ("MJPG", "YUY2")
 IMG_EXTS = ("*.jpg", "*.jpeg", "*.png")
 DEFAULT_SETTINGS = {
@@ -354,7 +355,7 @@ class FrameSource:
         return True
 
     def _put(self, f, capture_ms=0.0, captured_ns=None):
-        ts_ns = time.monotonic_ns() if captured_ns is None else int(captured_ns)
+        ts_ns = _clock_ns() if captured_ns is None else int(captured_ns)
         cutoff_ns = ts_ns - 2_000_000_000
         with self._lock:
             self._frame, self._seq = f, self._seq + 1
@@ -389,13 +390,13 @@ class FrameSource:
         i = 0
         req_fps = float(self.requested_config.get("fps") or 0.0)
         folder_period_ns = int(round(1e9 / min(req_fps, 120.0))) if req_fps > 0 else 0
-        next_folder_ns = time.monotonic_ns()
+        next_folder_ns = _clock_ns()
         while not self._stop.is_set():
             if self._kind == "folder":
                 tc = time.perf_counter()
                 f = cv2.imread(self._files[i % len(self._files)])
                 cap_ms = (time.perf_counter() - tc) * 1000.0
-                captured_ns = time.monotonic_ns()
+                captured_ns = _clock_ns()
                 i += 1
                 if f is not None:
                     self._put(f, cap_ms, captured_ns=captured_ns)
@@ -404,7 +405,7 @@ class FrameSource:
                         self.read_failures += 1
                 if folder_period_ns > 0:
                     next_folder_ns += folder_period_ns
-                    now_ns = time.monotonic_ns()
+                    now_ns = _clock_ns()
                     if now_ns - next_folder_ns > 5 * folder_period_ns:
                         next_folder_ns = now_ns
                     rem_s = (next_folder_ns - now_ns) / 1e9
@@ -416,7 +417,7 @@ class FrameSource:
             tc = time.perf_counter()
             ok, f = self._cap.read()
             cap_ms = (time.perf_counter() - tc) * 1000.0
-            captured_ns = time.monotonic_ns()
+            captured_ns = _clock_ns()
             if not ok:
                 with self._lock:
                     self.read_failures += 1

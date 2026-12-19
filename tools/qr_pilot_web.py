@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 from threading import Lock, Timer, current_thread
 from time import monotonic
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import cv2
@@ -63,6 +63,9 @@ _STATUS_TO_PILOT = {
 
 class PrintRequest(Input):
     identifiers: Annotated[list[Identifier], Field(min_length=1, max_length=100)]
+    branded: bool | None = None
+    size_mm: Literal[30, 40, 50] = 30
+    ecc: Literal["M", "Q", "H"] = "H"
 
 
 def _pilot_status(staged_status: str) -> str:
@@ -151,6 +154,8 @@ def _format_scan_response(
         "frame_width": int(frame_width),
         "frame_height": int(frame_height),
         "crop_preview_jpeg": crop_preview_jpeg,
+        "server_verified": bool(res.server_verified),
+        "profile": res.profile,
     }
 
 
@@ -301,11 +306,24 @@ def create_qr_app(*, sessions=None, camera_factory=WebcamCamera):
         return {"principal_id": actor.principal.id, "role": actor.principal.role, "hostname": TEST_HOSTNAME}
 
     @app.get("/api/v1/qr-pilot/labels/{identifier}.svg")
-    def label(identifier: Identifier, actor: Human, db: Database):
+    def label(
+        identifier: Identifier,
+        actor: Human,
+        db: Database,
+        branded: bool | None = None,
+        size_mm: Literal[30, 40, 50] = 30,
+        ecc: Literal["M", "Q", "H"] = "H",
+    ):
         if db.scalar(select(Parcel.id).where(Parcel.public_id == identifier)) is None:
             raise HTTPException(404, "PARCEL_NOT_FOUND")
         try:
-            return Response(qr_svg(identifier), media_type="image/svg+xml", headers=NO_CACHE)
+            # Omit branded => preserve legacy reprint look (branded=True).
+            use_branded = True if branded is None else bool(branded)
+            return Response(
+                qr_svg(identifier, branded=use_branded, size_mm=size_mm, ecc=ecc),
+                media_type="image/svg+xml",
+                headers=NO_CACHE,
+            )
         except LabelDecodeError as error:
             raise HTTPException(422, "LABEL_DECODE_FAILED") from error
 
@@ -320,7 +338,12 @@ def create_qr_app(*, sessions=None, camera_factory=WebcamCamera):
             raise HTTPException(404, "PARCEL_NOT_FOUND")
         try:
             labels = [(identifier, sku_by_id[identifier]) for identifier in identifiers]
-            return Response(print_pdf(labels), media_type="application/pdf", headers=NO_CACHE)
+            use_branded = True if data.branded is None else bool(data.branded)
+            return Response(
+                print_pdf(labels, branded=use_branded, size_mm=data.size_mm, ecc=data.ecc),
+                media_type="application/pdf",
+                headers=NO_CACHE,
+            )
         except LabelDecodeError as error:
             raise HTTPException(422, "LABEL_DECODE_FAILED") from error
 
@@ -348,6 +371,7 @@ def create_qr_app(*, sessions=None, camera_factory=WebcamCamera):
         camera_session_id: int = 0,
         parcel_boundary_id: str = "default",
         cooldown_s: Annotated[float | None, Query(ge=0.0, le=30.0)] = None,
+        profile: Literal["lean", "full"] | None = None,
     ):
         ctype = (request.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
         tab_key = (tab or "default")[:64]
@@ -390,7 +414,7 @@ def create_qr_app(*, sessions=None, camera_factory=WebcamCamera):
                         return decoder.validate_external_hint(
                             payload["browser_raw_text"],
                             bounds=bounds,
-                            method="browser_barcode_detector",
+                            method="browser_hint",
                             camera_session_id=hint_sess,
                             frame_seq=hint_seq,
                             parcel_boundary_id=hint_boundary,
@@ -409,7 +433,9 @@ def create_qr_app(*, sessions=None, camera_factory=WebcamCamera):
                 crop_preview_jpeg=None,
             )
 
-        if ctype == "image/jpeg":
+        is_jpeg = ctype == "image/jpeg"
+        raw_bytes: bytes
+        if is_jpeg:
             buf = bytearray()
             async for chunk in request.stream():
                 if len(buf) + len(chunk) > MAX_JPEG_BYTES:
@@ -417,11 +443,7 @@ def create_qr_app(*, sessions=None, camera_factory=WebcamCamera):
                 buf.extend(chunk)
             if not buf:
                 raise HTTPException(422, "INVALID_CAMERA_FRAME")
-            arr = np.frombuffer(buf, dtype=np.uint8)
-            frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-            if frame is None or frame.size == 0 or max(frame.shape[:2]) > MAX_FRAME_SIDE:
-                raise HTTPException(422, "INVALID_CAMERA_FRAME")
-            fh, fw = frame.shape[:2]
+            raw_bytes = bytes(buf)
         else:
             if width is None or height is None:
                 raise HTTPException(422, "INVALID_CAMERA_FRAME")
@@ -433,16 +455,27 @@ def create_qr_app(*, sessions=None, camera_factory=WebcamCamera):
                 pixels.extend(chunk)
             if len(pixels) != expected:
                 raise HTTPException(422, "INVALID_CAMERA_FRAME")
-            frame = np.frombuffer(pixels, dtype=np.uint8).reshape(height, width)
-            fh, fw = height, width
+            raw_bytes = bytes(pixels)
 
-        def _decode_sync():
+        def _process_frame_sync():
+            if is_jpeg:
+                arr = np.frombuffer(raw_bytes, dtype=np.uint8)
+                frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+                if frame is None or frame.size == 0 or max(frame.shape[:2]) > MAX_FRAME_SIDE:
+                    raise HTTPException(422, "INVALID_CAMERA_FRAME")
+                fh, fw = frame.shape[:2]
+            else:
+                frame = np.frombuffer(raw_bytes, dtype=np.uint8).reshape(height, width)
+                fh, fw = height, width
             with dec_lock:
                 prev_cd = decoder.duplicate_cooldown_s
+                prev_prof = decoder.profile
                 if cooldown_s is not None:
                     decoder.duplicate_cooldown_s = float(cooldown_s)
+                if profile is not None:
+                    decoder.profile = profile
                 try:
-                    return decoder.decode(
+                    res = decoder.decode(
                         frame,
                         camera_session_id=camera_session_id,
                         frame_seq=frame_seq,
@@ -453,12 +486,14 @@ def create_qr_app(*, sessions=None, camera_factory=WebcamCamera):
                     )
                 finally:
                     decoder.duplicate_cooldown_s = prev_cd
+                    decoder.profile = prev_prof
+            crop_b64 = _encode_crop_preview_jpeg(frame, res.bounds) if include_crop else None
+            return res, fw, fh, crop_b64
 
         try:
-            res = await run_in_threadpool(_decode_sync)
+            res, fw, fh, crop_b64 = await run_in_threadpool(_process_frame_sync)
         except cv2.error as error:
             raise HTTPException(422, "INVALID_CAMERA_FRAME") from error
-        crop_b64 = _encode_crop_preview_jpeg(frame, res.bounds) if include_crop else None
         response.headers.update(NO_CACHE)
         return _format_scan_response(
             res,

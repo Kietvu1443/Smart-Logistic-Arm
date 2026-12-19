@@ -125,6 +125,33 @@ def _make_staged_decoders(budget_ms: float) -> dict[str, Callable[[np.ndarray], 
     decoders["staged_opencv"] = make_runner(False)
     if zxingcpp is not None:
         decoders["staged_hybrid"] = make_runner(True)
+
+        def make_profile_runner(profile: str, lean_unsharp: bool = False):
+            # Reuse one warmed decoder instance per runner so cold DLL init does not skew item 1.
+            dec = StagedQRDecoder(
+                time_budget_ms=budget_ms,
+                use_zxing=True,
+                duplicate_cooldown_s=0.0,
+                profile=profile,
+                lean_unsharp=lean_unsharp,
+            )
+            warmup = np.full((64, 64, 3), 255, dtype=np.uint8)
+            dec.decode(warmup, camera_session_id=0, frame_seq=0, parcel_boundary_id="warmup", enable_multiframe=False)
+
+            def _run(frame: np.ndarray) -> tuple[str, bool, float, bool]:
+                res = dec.decode(
+                    frame,
+                    camera_session_id=1,
+                    frame_seq=1,
+                    parcel_boundary_id="bench",
+                    enable_multiframe=False,
+                )
+                return res.raw_text or "", res.status != "QR_NOT_FOUND", res.latency_ms, res.budget_exceeded
+            return _run
+
+        decoders["staged_full"] = make_profile_runner("full")
+        decoders["staged_lean"] = make_profile_runner("lean", lean_unsharp=False)
+        decoders["staged_lean_unsharp"] = make_profile_runner("lean", lean_unsharp=True)
     return decoders
 
 
@@ -279,10 +306,21 @@ def benchmark_real_dir(
 
     labels_path = real_dir / "labels.json"
     labels = json.loads(labels_path.read_text(encoding="utf-8")) if labels_path.is_file() else {}
+    by_test_id = labels.get("by_test_id", {}) if isinstance(labels, dict) else {}
+
+    def _lookup_gt(filename: str) -> dict[str, Any] | None:
+        if filename in labels and isinstance(labels[filename], dict) and filename != "by_test_id":
+            return labels[filename]
+        upper_name = filename.upper()
+        for tid, meta in by_test_id.items():
+            if isinstance(tid, str) and tid.upper() in upper_name and isinstance(meta, dict):
+                return meta
+        return None
+
     out: dict[str, Any] = {
         "provenance": "HARDWARE / REAL",
         "total_images": len(files),
-        "labeled_images": sum(1 for p in files if p.name in labels),
+        "labeled_images": sum(1 for p in files if _lookup_gt(p.name) is not None),
         "present": True,
         "decoders": {},
     }
@@ -293,10 +331,11 @@ def benchmark_real_dir(
             if img is None:
                 continue
             raw_text, detected, latency_ms, budget_exceeded = dec_fn(img)
-            status, _, _ = _strict_classify(raw_text)
+            gt = _lookup_gt(path.name)
+            gt_host = (gt.get("hostname") if gt else None) or DEFAULT_HOSTNAME
+            status, _, _ = _strict_classify(raw_text, hostname=gt_host)
             if status == "QR_NOT_FOUND" and detected:
                 status = "QR_DETECTED_UNREADABLE"
-            gt = labels.get(path.name)
             if gt:
                 exp_status = gt.get("expected_status")
                 exp_payload = gt.get("expected_payload")
@@ -474,6 +513,160 @@ def analyze_per_stage_recovery(fixture_dir: Path, budget_ms: float = 80.0) -> di
         "staged_still_missed": staged_still_missed,
         "isolated_passes": isolated_passes,
     }
+
+
+def render_unread_contact_sheet(
+    fixture_dir: Path,
+    out_path: Path,
+    *,
+    budget_ms: float = 80.0,
+    cols: int = 4,
+    tile_w: int = 420,
+    tile_h: int = 380,
+) -> list[dict[str, Any]]:
+    """Render a zoomed contact sheet of VALID_QR fixtures that NO decoder reads."""
+    manifest = json.loads((fixture_dir / "manifest.json").read_text(encoding="utf-8"))
+    hostname = manifest.get("hostname", DEFAULT_HOSTNAME)
+    origin_to_zone = manifest.get("origin_to_zone", DEFAULT_ORIGIN_TO_ZONE)
+    decs = {**_make_raw_decoders(), **_make_staged_decoders(budget_ms)}
+
+    unread: list[tuple[dict[str, Any], np.ndarray]] = []
+    for entry in manifest["images"]:
+        if entry["expected_status"] != "VALID_QR":
+            continue
+        img = cv2.imread(str(fixture_dir / entry["filename"]))
+        if img is None:
+            continue
+        any_hit = False
+        for fn in decs.values():
+            txt, _, _, _ = fn(img)
+            st, _, _ = _strict_classify(txt, hostname=hostname, origin_to_zone=origin_to_zone)
+            if st == "VALID_QR" and txt == entry["expected_payload"]:
+                any_hit = True
+                break
+        if not any_hit:
+            unread.append((entry, img))
+
+    n = len(unread)
+    rows = max(1, (n + cols - 1) // cols)
+    sheet = np.full((rows * tile_h, cols * tile_w, 3), 245, dtype=np.uint8)
+    summary: list[dict[str, Any]] = []
+    for idx, (entry, img) in enumerate(unread):
+        r, c = divmod(idx, cols)
+        h, w = img.shape[:2]
+        sym = int(entry.get("total_symbol_px_with_qz") or 120)
+        half = max(60, int(sym * 0.9))
+        cx, cy = w // 2, h // 2
+        x0, y0 = max(0, cx - half), max(0, cy - half)
+        x1, y1 = min(w, cx + half), min(h, cy + half)
+        crop = img[y0:y1, x0:x1]
+        img_box_h = tile_h - 86
+        img_box_w = tile_w - 16
+        scale = min(img_box_w / max(crop.shape[1], 1), img_box_h / max(crop.shape[0], 1))
+        nw, nh = max(1, int(round(crop.shape[1] * scale))), max(1, int(round(crop.shape[0] * scale)))
+        zoomed = cv2.resize(crop, (nw, nh), interpolation=cv2.INTER_NEAREST)
+
+        tx, ty = c * tile_w, r * tile_h
+        cv2.rectangle(sheet, (tx + 4, ty + 4), (tx + tile_w - 5, ty + tile_h - 5), (180, 180, 180), 1)
+        ox = tx + (tile_w - nw) // 2
+        oy = ty + 8 + (img_box_h - nh) // 2
+        sheet[oy:oy + nh, ox:ox + nw] = zoomed
+
+        short_id = entry["id"].split("_", 2)[0] + "_" + entry["id"].split("_", 2)[1]
+        logo_lbl = f"logo={entry.get('logo_modules', 0)}m" if entry.get("branded") else "plain"
+        params = entry.get("degradation_params", {})
+        line1 = f"{short_id} | ppm={entry.get('ppm')} | {logo_lbl} | {entry['resolution'][0]}x{entry['resolution'][1]}"
+        line2 = f"cat={entry['category'].replace('combo_', '')}"
+        line3 = ", ".join(f"{k}={v}" for k, v in params.items() if k != "ppm" and v is not None)[:58]
+        base_y = ty + tile_h - 60
+        cv2.putText(sheet, line1, (tx + 10, base_y), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (20, 20, 20), 1, cv2.LINE_AA)
+        cv2.putText(sheet, line2, (tx + 10, base_y + 20), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (50, 50, 50), 1, cv2.LINE_AA)
+        cv2.putText(sheet, line3, (tx + 10, base_y + 40), cv2.FONT_HERSHEY_SIMPLEX, 0.34, (80, 80, 80), 1, cv2.LINE_AA)
+        summary.append({
+            "id": entry["id"],
+            "ppm": entry.get("ppm"),
+            "branded": bool(entry.get("branded")),
+            "logo_modules": int(entry.get("logo_modules", 0)),
+            "category": entry["category"],
+            "resolution": entry["resolution"],
+            "degradation_params": params,
+        })
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(out_path), sheet)
+    return summary
+
+
+def compare_profiles(fixtures_root: Path, splits: tuple[str, ...] = ("dev", "eval", "hard"), budget_ms: float = 80.0) -> dict[str, Any]:
+    """Compare complete end-to-end full vs lean vs lean+unsharp StagedQRDecoder pipelines."""
+    from qr.staged_decoder import StagedQRDecoder, STATUS_VALID
+
+    profiles = [
+        ("full", "full", False),
+        ("lean", "lean", False),
+        ("lean_unsharp", "lean", True),
+    ]
+    out: dict[str, Any] = {"provenance": "SYNTHETIC", "budget_ms": budget_ms, "splits": {}}
+    for split in splits:
+        fdir = fixtures_root / f"qr_{split}"
+        manifest = json.loads((fdir / "manifest.json").read_text(encoding="utf-8"))
+        host = manifest.get("hostname", DEFAULT_HOSTNAME)
+        o2z = manifest.get("origin_to_zone", DEFAULT_ORIGIN_TO_ZONE)
+        images = manifest["images"]
+        valid_ids = [e["id"] for e in images if e["expected_status"] == "VALID_QR"]
+
+        split_res: dict[str, Any] = {"valid_total": len(valid_ids), "profiles": {}}
+        ok_sets: dict[str, set[str]] = {}
+        for label, prof, unsh in profiles:
+            dec = StagedQRDecoder(
+                hostname=host,
+                origin_to_zone=o2z,
+                time_budget_ms=budget_ms,
+                duplicate_cooldown_s=0.0,
+                profile=prof,
+                lean_unsharp=unsh,
+            )
+            warmup = np.full((64, 64, 3), 255, dtype=np.uint8)
+            dec.decode(warmup, camera_session_id=0, frame_seq=0, parcel_boundary_id="warmup", enable_multiframe=False)
+
+            lats: list[float] = []
+            overruns = 0
+            false_accepts = 0
+            ok_ids: set[str] = set()
+            for e in images:
+                img = cv2.imread(str(fdir / e["filename"]))
+                res = dec.decode(img, camera_session_id=1, frame_seq=1, parcel_boundary_id="p", enable_multiframe=False)
+                lats.append(res.latency_ms)
+                overruns += int(res.budget_exceeded)
+                exp_status = e["expected_status"]
+                if exp_status == "VALID_QR":
+                    if res.status == STATUS_VALID and res.raw_text == e["expected_payload"]:
+                        ok_ids.add(e["id"])
+                    elif res.status == STATUS_VALID and res.raw_text != e["expected_payload"]:
+                        false_accepts += 1
+                else:
+                    if res.status == STATUS_VALID:
+                        false_accepts += 1
+
+            ok_sets[label] = ok_ids
+            arr = np.asarray(lats, dtype=np.float64)
+            split_res["profiles"][label] = {
+                "valid_ok": len(ok_ids),
+                "valid_total": len(valid_ids),
+                "success_rate_pct": round(100.0 * len(ok_ids) / max(len(valid_ids), 1), 2),
+                "avg_ms": round(float(arr.mean()), 2),
+                "p95_ms": round(float(np.percentile(arr, 95)), 2),
+                "overruns": overruns,
+                "false_accepts": false_accepts,
+            }
+
+        full_set = ok_sets["full"]
+        for label in ("lean", "lean_unsharp"):
+            s = ok_sets[label]
+            split_res["profiles"][label]["only_in_profile"] = sorted(s - full_set)
+            split_res["profiles"][label]["missed_vs_full"] = sorted(full_set - s)
+        out["splits"][split] = split_res
+    return out
 
 
 def print_summary(report: dict[str, Any]) -> None:

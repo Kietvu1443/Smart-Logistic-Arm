@@ -10,6 +10,8 @@ import pytest
 
 from comms.mentor_session import ProtocolError
 from qr.staged_decoder import (
+    DECODER_PROFILE_FULL,
+    DECODER_PROFILE_LEAN,
     QR_ATTEMPT_LIMIT,
     QUALITY_BLURRY,
     QUALITY_GOOD,
@@ -22,7 +24,7 @@ from qr.staged_decoder import (
     assess_image_quality,
     validate_payload,
 )
-from tools.qr_benchmark import _make_raw_decoders, benchmark_manifest
+from tools.qr_benchmark import _make_raw_decoders, benchmark_manifest, benchmark_real_dir
 from tools.qr_fixture_gen import render_qr_label
 from tools.unified_hmi.arbiter import HardwareArbiter
 from tools.unified_hmi.profile_store import _validate_vision_prefs
@@ -295,4 +297,76 @@ def test_frame_id_dedup_enhanced_flag_and_external_hint():
     )
     assert bad.status == STATUS_INVALID_PAYLOAD
     assert bad.public_id is None
+    assert bad.server_verified is False
+    assert bad.method == "browser_hint"
     assert bad.backend_attempt_count == 2
+    with pytest.raises(ValueError, match="not server-verified"):
+        h.to_backend_scan()
+
+
+def test_lean_and_full_profiles_selectable_and_zero_false_accepts():
+    with pytest.raises(ValueError, match="Unsupported decoder profile"):
+        StagedQRDecoder(profile="invalid")
+
+    for prof in (DECODER_PROFILE_LEAN, DECODER_PROFILE_FULL):
+        dec = StagedQRDecoder(time_budget_ms=80.0, duplicate_cooldown_s=0.0, profile=prof)
+        def runner(frame):
+            r = dec.decode(frame, camera_session_id=1, frame_seq=1, parcel_boundary_id="p", enable_multiframe=False)
+            assert r.profile == prof
+            assert r.server_verified is True
+            return r.raw_text, r.status != STATUS_NOT_FOUND, r.latency_ms, r.budget_exceeded
+
+        res = benchmark_manifest(FIXTURES / "qr_hard", {prof: runner})
+        assert res["decoders"][prof]["incorrectly_accepted_total"] == 0
+
+
+def test_cam2_frame_age_ms_high_resolution_nonzero():
+    arb = HardwareArbiter()
+    vis = VisionService(arb)
+    try:
+        vis.configure_slot("cam2", qr_process_fps_limit=10.0, qr_time_budget_ms=80.0, preview_fps_limit=30.0)
+        vis.start_slot("cam2", "synthetic", fps=30)
+        time.sleep(1.5)
+        m = vis.slot_status("cam2")["measured"]
+        age_stats = m["frame_age_stats_ms"]
+        assert age_stats["mean"] > 0.0
+        assert age_stats["max"] > 0.0
+        assert m["frame_age_ms"] > 0.0
+    finally:
+        vis.close()
+
+
+def test_qr_print_frozen_split_and_real_labels_template(tmp_path):
+    prt_m = json.loads((FIXTURES / "qr_print" / "manifest.json").read_text(encoding="utf-8"))
+    assert prt_m["frozen"] is True
+    assert prt_m["seed"] not in (3001, 9007, 17023)
+    assert prt_m["false_accepts"] == 0
+    assert prt_m["total_images"] == 108
+
+    # Verify qr_real/labels.json template loads and matches filenames containing test IDs.
+    template_path = FIXTURES / "qr_real" / "labels.json"
+    template = json.loads(template_path.read_text(encoding="utf-8"))
+    assert template["non_production"] is True
+    assert template["hostname"] == "qr.example.test"
+    assert len(template["by_test_id"]) == 12
+
+    real_dir = tmp_path / "qr_real_sim"
+    real_dir.mkdir()
+    (real_dir / "labels.json").write_text(json.dumps(template), encoding="utf-8")
+    tid = "PKG-TEST4A000001"
+    label, _ = render_qr_label(f"https://qr.example.test/p/{tid}", ppm=4, branded=False)
+    cv2.imwrite(str(real_dir / f"{tid}_640x480.png"), label)
+    dec = StagedQRDecoder(hostname="qr.example.test", mode="dynamic", duplicate_cooldown_s=0.0)
+    res = benchmark_real_dir(
+        real_dir,
+        {"lean": lambda img: (
+            (r := dec.decode(img, camera_session_id=1, frame_seq=1, parcel_boundary_id="r", enable_multiframe=False)).raw_text,
+            r.status != STATUS_NOT_FOUND,
+            r.latency_ms,
+            r.budget_exceeded,
+        )},
+    )
+    assert res["present"] is True
+    assert res["labeled_images"] == 1
+    assert res["decoders"]["lean"]["correct"] == 1
+    assert res["decoders"]["lean"]["incorrectly_accepted"] == 0

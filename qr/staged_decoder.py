@@ -43,6 +43,15 @@ DEFAULT_BUFFER_FRAMES = 4
 DEFAULT_BUFFER_TTL_S = 2.0
 LEGACY_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$", re.ASCII)
 
+DECODER_PROFILE_FULL = "full"
+DECODER_PROFILE_LEAN = "lean"
+VALID_DECODER_PROFILES = (DECODER_PROFILE_LEAN, DECODER_PROFILE_FULL)
+# PROVISIONAL / reversible pending Phase 4B real-photo validation:
+# End-to-end Phase 4A comparison matched "full" on qr_dev (42/44), qr_eval (44/44),
+# and qr_hard (18/30) with zero per-fixture diffs, 0 false accepts, and 0 overruns.
+# "full" remains implemented and selectable.
+DEFAULT_DECODER_PROFILE = DECODER_PROFILE_LEAN
+
 try:
     import zxingcpp  # type: ignore[import-not-found]
 except ImportError:  # pragma: no cover - optional fallback path
@@ -84,8 +93,16 @@ class StagedDecodeResult:
     backend_attempt_count: int = 0
     attempt_limit: int = QR_ATTEMPT_LIMIT
     recovered_from_prior_frame: bool = False
+    server_verified: bool = True
+    profile: str = DEFAULT_DECODER_PROFILE
 
     def to_backend_scan(self, hostname: str = DEFAULT_QR_HOSTNAME) -> Scan:
+        if (
+            not self.server_verified
+            or self.stage == "browser_fast_path"
+            or self.method in ("browser_hint", "browser_barcode_detector")
+        ):
+            raise ValueError("Browser hint result is not server-verified and cannot be submitted to resolve-qr")
         if self.status == STATUS_VALID:
             pid = self.public_id or extract_public_id(self.raw_text, hostname)
             if pid:
@@ -245,7 +262,11 @@ class StagedQRDecoder:
         max_buffer_frames: int = DEFAULT_BUFFER_FRAMES,
         buffer_ttl_s: float = DEFAULT_BUFFER_TTL_S,
         attempt_limit: int = QR_ATTEMPT_LIMIT,
+        profile: str = DEFAULT_DECODER_PROFILE,
+        lean_unsharp: bool = False,
     ):
+        if profile not in VALID_DECODER_PROFILES:
+            raise ValueError(f"Unsupported decoder profile: {profile!r}. Expected one of {VALID_DECODER_PROFILES}")
         self.hostname = hostname
         self.origin_to_zone = dict(origin_to_zone) if origin_to_zone is not None else None
         self.mode = mode
@@ -255,6 +276,8 @@ class StagedQRDecoder:
         self.max_buffer_frames = max(1, int(max_buffer_frames))
         self.buffer_ttl_s = max(0.1, float(buffer_ttl_s))
         self.attempt_limit = max(1, int(attempt_limit))
+        self.profile = profile
+        self.lean_unsharp = bool(lean_unsharp)
 
         self._cv2_det = cv2.QRCodeDetector()
         self._aruco_det = cv2.QRCodeDetectorAruco() if hasattr(cv2, "QRCodeDetectorAruco") else None
@@ -362,6 +385,7 @@ class StagedQRDecoder:
         frame_id: str,
         now_s: float,
         recovered: bool = False,
+        server_verified: bool = True,
     ) -> StagedDecodeResult:
         suppressed = False
         if status == STATUS_VALID:
@@ -392,6 +416,8 @@ class StagedQRDecoder:
             backend_attempt_count=min(self._attempts_used, self.attempt_limit),
             attempt_limit=self.attempt_limit,
             recovered_from_prior_frame=recovered,
+            server_verified=server_verified,
+            profile=self.profile,
         )
 
     def validate_external_hint(
@@ -399,7 +425,7 @@ class StagedQRDecoder:
         raw_text: str,
         *,
         bounds: np.ndarray | None = None,
-        method: str = "browser_barcode_detector",
+        method: str = "browser_hint",
         camera_session_id: int = 0,
         frame_seq: int = 0,
         parcel_boundary_id: str = "default",
@@ -411,6 +437,7 @@ class StagedQRDecoder:
 
         Counts the frame_id once toward QR_ATTEMPT_LIMIT so a hint followed by a
         server JPEG fallback for the same frame_id never double-counts attempts.
+        Marks server_verified=False so hint-only results cannot be submitted to resolve-qr.
         """
         t0 = time.perf_counter()
         cur_s = time.monotonic() if now_s is None else float(now_s)
@@ -427,6 +454,7 @@ class StagedQRDecoder:
             budget_exceeded=False, qa=qa,
             session_id=camera_session_id, frame_seq=frame_seq,
             parcel_boundary_id=parcel_boundary_id, frame_id=fid, now_s=cur_s,
+            server_verified=False,
         )
 
     def decode(
@@ -510,7 +538,13 @@ class StagedQRDecoder:
             )
 
         enh_candidates: list[tuple[str, np.ndarray]] = []
-        if qa.label == QUALITY_BLURRY:
+        if self.profile == DECODER_PROFILE_LEAN:
+            crop_up = _crop_and_upscale(gray, best_bounds, scale=2)
+            if crop_up is not None:
+                enh_candidates.append(("roi_2x", crop_up))
+            if self.lean_unsharp:
+                enh_candidates.append(("unsharp", _unsharp_mask(gray, amount=1.4, sigma=1.4)))
+        elif qa.label == QUALITY_BLURRY:
             enh_candidates.append(("unsharp", _unsharp_mask(gray)))
             enh_candidates.append(("norm_clahe", _normalize_illumination_clahe(gray)))
         elif qa.label == QUALITY_LOW_CONTRAST:
@@ -520,10 +554,11 @@ class StagedQRDecoder:
             enh_candidates.append(("unsharp", _unsharp_mask(gray, amount=1.4, sigma=1.4)))
             enh_candidates.append(("norm_clahe", _normalize_illumination_clahe(gray)))
 
-        crop_up = _crop_and_upscale(gray, best_bounds, scale=2)
-        if crop_up is not None:
-            enh_candidates.append(("roi_2x", crop_up))
-        enh_candidates.append(("otsu", _otsu_binarize(gray)))
+        if self.profile != DECODER_PROFILE_LEAN:
+            crop_up = _crop_and_upscale(gray, best_bounds, scale=2)
+            if crop_up is not None:
+                enh_candidates.append(("roi_2x", crop_up))
+            enh_candidates.append(("otsu", _otsu_binarize(gray)))
 
         for enh_name, enh_img in enh_candidates:
             if not has_budget():
@@ -544,32 +579,33 @@ class StagedQRDecoder:
                     parcel_boundary_id=parcel_boundary_id, frame_id=fid, now_s=cur_s,
                 )
 
-        # Stage 2: Multi-decoder fallback on native + strongest enhanced candidate.
-        stage2_imgs = [("native", gray)]
-        if enh_candidates:
-            stage2_imgs.append(enh_candidates[0])
-        for fb_name in fallbacks:
-            for img_name, cand in stage2_imgs:
-                if not has_budget():
+        # Stage 2: Multi-decoder fallback on native + strongest enhanced candidate (full profile only).
+        if self.profile != DECODER_PROFILE_LEAN:
+            stage2_imgs = [("native", gray)]
+            if enh_candidates:
+                stage2_imgs.append(enh_candidates[0])
+            for fb_name in fallbacks:
+                for img_name, cand in stage2_imgs:
+                    if not has_budget():
+                        break
+                    passes += 1
+                    text, bounds = self._run_named(fb_name, cand)
+                    if bounds is not None and len(bounds) > 0 and best_bounds is None:
+                        best_bounds = bounds
+                    if text:
+                        st, pid, leg = validate_payload(
+                            text, hostname=self.hostname, origin_to_zone=self.origin_to_zone, mode=self.mode
+                        )
+                        label_method = fb_name if img_name == "native" else f"{fb_name}+{img_name}"
+                        return self._finalize(
+                            status=st, raw_text=text, public_id=pid, legacy=leg, bounds=best_bounds,
+                            method=label_method, stage="multi_decoder", t0=t0, passes=passes,
+                            budget_exceeded=budget_exceeded, qa=qa,
+                            session_id=camera_session_id, frame_seq=frame_seq,
+                            parcel_boundary_id=parcel_boundary_id, frame_id=fid, now_s=cur_s,
+                        )
+                if budget_exceeded:
                     break
-                passes += 1
-                text, bounds = self._run_named(fb_name, cand)
-                if bounds is not None and len(bounds) > 0 and best_bounds is None:
-                    best_bounds = bounds
-                if text:
-                    st, pid, leg = validate_payload(
-                        text, hostname=self.hostname, origin_to_zone=self.origin_to_zone, mode=self.mode
-                    )
-                    label_method = fb_name if img_name == "native" else f"{fb_name}+{img_name}"
-                    return self._finalize(
-                        status=st, raw_text=text, public_id=pid, legacy=leg, bounds=best_bounds,
-                        method=label_method, stage="multi_decoder", t0=t0, passes=passes,
-                        budget_exceeded=budget_exceeded, qa=qa,
-                        session_id=camera_session_id, frame_seq=frame_seq,
-                        parcel_boundary_id=parcel_boundary_id, frame_id=fid, now_s=cur_s,
-                    )
-            if budget_exceeded:
-                break
 
         # Stage 3: Multi-frame recovery using the sharpest un-retried prior frame in the same scope.
         if enable_multiframe and has_budget():
@@ -590,7 +626,7 @@ class StagedQRDecoder:
                 if has_budget():
                     passes += 1
                     text, bounds = self._run_named(primary, enh)
-                    if not text and has_budget() and self._aruco_det is not None:
+                    if not text and self.profile != DECODER_PROFILE_LEAN and has_budget() and self._aruco_det is not None:
                         passes += 1
                         text, bounds = self._run_aruco(enh)
                     if text:

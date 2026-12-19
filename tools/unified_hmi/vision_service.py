@@ -39,6 +39,7 @@ from tools.unified_hmi.stable_tracker import StableBoxTracker
 
 
 SLOT_CAM1 = "cam1"
+_clock_ns = time.perf_counter_ns
 SLOT_CAM2 = "cam2"
 VALID_SLOTS = (SLOT_CAM1, SLOT_CAM2)
 ROLE_INSPECTION = "parcel_inspection"
@@ -77,12 +78,12 @@ class _RollingRate:
         self._ts.clear()
 
     def record(self, ts_ns=None):
-        self._ts.append(time.monotonic_ns() if ts_ns is None else int(ts_ns))
+        self._ts.append(_clock_ns() if ts_ns is None else int(ts_ns))
 
     def fps(self, now_ns=None):
         if len(self._ts) < 2:
             return 0.0
-        now = time.monotonic_ns() if now_ns is None else int(now_ns)
+        now = _clock_ns() if now_ns is None else int(now_ns)
         cutoff = now - self._window_ns
         window = [t for t in self._ts if t >= cutoff]
         if len(window) < 2:
@@ -446,6 +447,8 @@ class CameraSlot:
                 "backend_attempt_count": 0,
                 "attempt_limit": QR_ATTEMPT_LIMIT,
                 "recovered_from_prior_frame": False,
+                "profile": "legacy",
+                "server_verified": True,
             }
         else:
             self._staged_qr = None
@@ -483,6 +486,8 @@ class CameraSlot:
                 "backend_attempt_count": 0,
                 "attempt_limit": QR_ATTEMPT_LIMIT,
                 "recovered_from_prior_frame": False,
+                "profile": "legacy",
+                "server_verified": True,
             }
         self.last_qr = ""
         self.error = ""
@@ -808,7 +813,7 @@ class CameraSlot:
             if session_id is None:
                 session_id = self._session_id
             if captured_ns is None:
-                captured_ns = time.monotonic_ns()
+                captured_ns = _clock_ns()
 
         x1 = float(det.cx - det.w / 2.0)
         y1 = float(det.cy - det.h / 2.0)
@@ -837,7 +842,7 @@ class CameraSlot:
             float(thr_val) if thr_val is not None else float(res.threshold)
         )
         is_anom = bool(float(res.score) >= active_thr)
-        pub_ns = time.monotonic_ns()
+        pub_ns = _clock_ns()
 
         with self._lock:
             if self.patchcore is None or self.patchcore["state"] != "READY":
@@ -921,7 +926,7 @@ class CameraSlot:
             track_id=track_id,
             session_id=session_id,
             frame_seq=frame_seq,
-            captured_ns=time.monotonic_ns(),
+            captured_ns=_clock_ns(),
             check_ttl=False,
         )
         return self.status()
@@ -1141,6 +1146,8 @@ class CameraSlot:
                 "backend_attempt_count": 0,
                 "attempt_limit": QR_ATTEMPT_LIMIT,
                 "recovered_from_prior_frame": False,
+                "profile": "legacy",
+                "server_verified": True,
             }
         if self.patchcore is not None:
             self.patchcore["camera_session_id"] = self._session_id
@@ -1289,7 +1296,7 @@ class CameraSlot:
         if self.role != ROLE_QR:
             raise ProtocolError("Cam 1 is fixed to Parcel Inspection (no QR).")
         with self._lock:
-            self._qr_parcel_boundary_id = str(boundary_id) if boundary_id else f"parcel-{int(time.monotonic_ns())}"
+            self._qr_parcel_boundary_id = str(boundary_id) if boundary_id else f"parcel-{int(_clock_ns())}"
             if self._staged_qr is not None:
                 self._staged_qr.reset(session_id=self._session_id, parcel_boundary_id=self._qr_parcel_boundary_id)
             if self.qr_meta is not None:
@@ -1342,7 +1349,7 @@ class CameraSlot:
             target_fps = max(1.0, min(float(self.requested_config.get("fps") or 30.0), 120.0))
         if kind == "synthetic":
             period_ns = int(round(1e9 / target_fps))
-            next_ns = time.monotonic_ns()
+            next_ns = _clock_ns()
             while not self._stop_event.is_set():
                 with self._lock:
                     if session_id != self._session_id:
@@ -1361,14 +1368,14 @@ class CameraSlot:
                     else:
                         frame = _make_synthetic_parcel_frame(qr_payload, step_idx=step_idx)
                     cap_ms = (time.perf_counter() - t0) * 1000.0
-                    captured_ns = time.monotonic_ns()
+                    captured_ns = _clock_ns()
                     self._publish_captured_frame(frame, cap_ms, captured_ns, session_id)
                 except Exception as exc:  # noqa: BLE001
                     with self._lock:
                         self._capture_failures += 1
                         self.error = str(exc)
                 next_ns += period_ns
-                now_ns = time.monotonic_ns()
+                now_ns = _clock_ns()
                 if now_ns - next_ns > 5 * period_ns:
                     next_ns = now_ns
                 rem_s = (next_ns - now_ns) / 1e9
@@ -1393,7 +1400,7 @@ class CameraSlot:
 
     def _preview_loop(self, session_id):
         tokens = 2.0
-        last_refill_ns = time.monotonic_ns()
+        last_refill_ns = _clock_ns()
         while not self._stop_event.is_set():
             with self._slot_lock:
                 if self._latest_for_preview is None and not self._stop_event.is_set():
@@ -1407,7 +1414,7 @@ class CameraSlot:
                     continue
                 lim = float(self.preview_fps_limit)
             if lim > 0:
-                now_ns = time.monotonic_ns()
+                now_ns = _clock_ns()
                 dt_s = max(0.0, (now_ns - last_refill_ns) / 1e9)
                 last_refill_ns = now_ns
                 tokens = min(2.0, tokens + dt_s * lim)
@@ -1439,7 +1446,7 @@ class CameraSlot:
                 qlim = float(self.qr_process_fps_limit or 0.0) if is_qr else 0.0
                 last_qr_ns = self._last_qr_infer_ns
             if is_qr and qlim > 0.0:
-                now_ns = time.monotonic_ns()
+                now_ns = _clock_ns()
                 min_interval_ns = int(1e9 / qlim)
                 if last_qr_ns > 0 and (now_ns - last_qr_ns) < min_interval_ns:
                     with self._slot_lock:
@@ -1490,7 +1497,7 @@ class CameraSlot:
         return True
 
     def _encode_preview_frame(self, cf):
-        t_enc_start = time.monotonic_ns()
+        t_enc_start = _clock_ns()
         with self._lock:
             if cf.session_id != self._session_id:
                 return
@@ -1538,7 +1545,7 @@ class CameraSlot:
             annotated = draw(cf.frame, [], [], mirror=mirror, show_qr=show_qr, hud=hud)
 
         ok_jpg, buf = cv2.imencode(".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
-        pub_ns = time.monotonic_ns()
+        pub_ns = _clock_ns()
         enc_ms = max(0.0, (pub_ns - t_enc_start) / 1e6)
         age_ms = max(0.0, (pub_ns - cf.captured_ns) / 1e6)
         if not ok_jpg:
@@ -1575,7 +1582,7 @@ class CameraSlot:
             with self._gpu_lock:
                 dets = det_obj.detect_all(cf.frame, conf)
             infer_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-            pub_ns = time.monotonic_ns()
+            pub_ns = _clock_ns()
             pc_to_run = None
 
             with self._lock:
@@ -1688,6 +1695,8 @@ class CameraSlot:
                 "backend_attempt_count": 1,
                 "attempt_limit": QR_ATTEMPT_LIMIT,
                 "recovered_from_prior_frame": False,
+                "profile": "legacy",
+                "server_verified": True,
             }
         else:
             sres = staged_dec.decode(
@@ -1725,8 +1734,10 @@ class CameraSlot:
                 "backend_attempt_count": sres.backend_attempt_count,
                 "attempt_limit": sres.attempt_limit,
                 "recovered_from_prior_frame": sres.recovered_from_prior_frame,
+                "profile": sres.profile,
+                "server_verified": sres.server_verified,
             }
-        pub_ns = time.monotonic_ns()
+        pub_ns = _clock_ns()
         with self._lock:
             if cf.session_id != self._session_id:
                 self._record_stale_drop_locked("session", ("inf_session", cf.session_id, cf.frame_seq))
@@ -1793,7 +1804,7 @@ class CameraSlot:
                 self._capture_failures += 1
                 return self.status()
             cap_ms = (time.perf_counter() - t0) * 1000.0
-            captured_ns = time.monotonic_ns()
+            captured_ns = _clock_ns()
             self._capture_seq += 1
             frame_seq = self._capture_seq
             self._frames_captured += 1
@@ -1824,7 +1835,7 @@ class CameraSlot:
             return self._frame_seq, self._latest_jpeg, self.running
 
     def _measured_metrics(self):
-        now_ns = time.monotonic_ns()
+        now_ns = _clock_ns()
         with self._slot_lock:
             prev_dropped = int(self._preview_dropped_slot)
             prev_rate_limited = int(self._preview_rate_limited_slot)

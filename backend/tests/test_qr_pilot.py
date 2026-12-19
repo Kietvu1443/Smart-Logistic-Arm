@@ -12,7 +12,18 @@ from sqlalchemy.orm import sessionmaker
 
 from app.models import AuditEvent, Inspection, Parcel
 from app.qr_contract import canonical_payload
-from backend.app.services.qr_print import TEST_HOSTNAME, mm_rect, print_pdf, qr_svg
+from backend.app.services.qr_labels import render_label
+from backend.app.services.qr_print import (
+    DEFAULT_NEW_LABEL_BRANDED,
+    LABEL_PRESETS,
+    TEST_HOSTNAME,
+    mm_rect,
+    new_label_svg,
+    new_labels_pdf,
+    print_pdf,
+    qr_metrics,
+    qr_svg,
+)
 from qr.decoder import decode_qr
 from test_api import API, api, bearer, machine, mutate, product, seed, token_for
 from tools.qr_pilot_web import Human, create_qr_app
@@ -353,7 +364,8 @@ def test_browser_camera_scan_duplicate_cooldown_and_one_attempt_per_frame_id():
         d1 = r_hint.json()
         assert d1["status"] == "VALID"
         assert d1["public_id"] == IDS[0]
-        assert d1["method"] == "browser_barcode_detector"
+        assert d1["method"] == "browser_hint"
+        assert d1["server_verified"] is False
         assert d1["cooldown_suppressed"] is False
         assert d1["backend_attempt_count"] == 1
 
@@ -366,6 +378,7 @@ def test_browser_camera_scan_duplicate_cooldown_and_one_attempt_per_frame_id():
         assert r_same.status_code == 200
         d2 = r_same.json()
         assert d2["status"] == "VALID"
+        assert d2["server_verified"] is True
         assert d2["cooldown_suppressed"] is True
         assert d2["backend_attempt_count"] == 1
 
@@ -441,3 +454,133 @@ def test_local_preview_reprints_and_camera_geometry(runtime):
         assert frame["status"] == "VALID" and frame["public_id"] == identifier and frame["jpeg"]
         assert client.post(webcam + "stop", headers=headers).status_code == 204
         assert camera.closed
+
+
+def test_scan_camera_runs_imdecode_decode_and_crop_off_event_loop(monkeypatch):
+    import threading
+    import tools.qr_pilot_web as qpw
+
+    seen_threads: dict[str, int] = {}
+    orig_imdecode = qpw.cv2.imdecode
+    orig_crop = qpw._encode_crop_preview_jpeg
+
+    def spy_imdecode(arr, flags):
+        seen_threads["imdecode"] = threading.get_ident()
+        return orig_imdecode(arr, flags)
+
+    def spy_crop(frame, bounds, max_side=240):
+        seen_threads["crop"] = threading.get_ident()
+        return orig_crop(frame, bounds, max_side=max_side)
+
+    monkeypatch.setattr(qpw.cv2, "imdecode", spy_imdecode)
+    monkeypatch.setattr(qpw, "_encode_crop_preview_jpeg", spy_crop)
+
+    async def _human_dep():
+        seen_threads["event_loop"] = threading.get_ident()
+        return SimpleNamespace(credential=SimpleNamespace(id=1))
+
+    app = create_qr_app(sessions=object())
+    app.dependency_overrides[Human.__metadata__[0].dependency] = _human_dep
+    valid_bgr = cv2.cvtColor(svg_pixels(qr_svg(IDS[0])), cv2.COLOR_GRAY2BGR)
+    with TestClient(app, base_url="http://localhost") as client:
+        resp = client.post(
+            f"{API}/qr-pilot/camera/scan?include_crop=1&cooldown_s=0&frame_id=f-loop",
+            content=_jpeg_bytes(valid_bgr),
+            headers={"Content-Type": "image/jpeg", "X-Camera-Tab": "tab-loop"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "VALID"
+        assert resp.json()["server_verified"] is True
+        assert "event_loop" in seen_threads and "imdecode" in seen_threads and "crop" in seen_threads
+        assert seen_threads["imdecode"] != seen_threads["event_loop"]
+        assert seen_threads["crop"] != seen_threads["event_loop"]
+        assert seen_threads["imdecode"] == seen_threads["crop"]
+
+
+def test_browser_hint_cannot_reach_resolve_qr():
+    from contextlib import nullcontext
+    from qr.staged_decoder import StagedQRDecoder
+
+    dec = StagedQRDecoder(hostname=TEST_HOSTNAME, mode="dynamic", duplicate_cooldown_s=0.0)
+    res = dec.validate_external_hint(canonical_payload(TEST_HOSTNAME, IDS[0]), frame_id="hint-only-1")
+    assert res.method == "browser_hint"
+    assert res.server_verified is False
+    with pytest.raises(ValueError, match="not server-verified"):
+        res.to_backend_scan(TEST_HOSTNAME)
+
+    # Human pilot credentials must be rejected by resolve-qr (requires BRAIN machine role).
+    class _FakeDB:
+        def scalar(self, *_args, **_kwargs):
+            return None
+
+    app = create_qr_app(sessions=lambda: nullcontext(_FakeDB()))
+    app.dependency_overrides[Human.__metadata__[0].dependency] = lambda: SimpleNamespace(
+        principal=SimpleNamespace(id=1, role="OPERATOR"),
+        credential=SimpleNamespace(id=1),
+    )
+    with TestClient(app, base_url="http://localhost") as client:
+        resp = client.post(
+            f"{API}/inspections/00000000-0000-0000-0000-000000000001/resolve-qr",
+            json={
+                "public_id": IDS[0],
+                "source": "CAMERA",
+                "frame_id": "00000000-0000-0000-0000-000000000002",
+            },
+            headers={"Idempotency-Key": "00000000-0000-0000-0000-000000000003"},
+        )
+        assert resp.status_code in (401, 403)
+
+
+def test_phase4a_label_presets_logo_toggle_quiet_zone_and_reprint_preserved():
+    # Legacy default reprint behavior stays branded=True.
+    legacy_svg = qr_svg(IDS[0])
+    assert b"stroke-linecap" in legacy_svg
+    assert b'shape-rendering="crispEdges"' in legacy_svg
+
+    # Newly generated labels default to logo OFF.
+    assert DEFAULT_NEW_LABEL_BRANDED is False
+    new_svg = new_label_svg(IDS[0])
+    assert b"stroke-linecap" not in new_svg
+    assert b'width="30mm" height="30mm"' in new_svg
+
+    # Quiet zone < 4 and unsupported sizes/ECC are rejected.
+    with pytest.raises(ValueError, match="Quiet zone"):
+        qr_svg(IDS[0], border=3)
+    with pytest.raises(ValueError, match="label size"):
+        qr_svg(IDS[0], size_mm=25)
+    with pytest.raises(ValueError, match="ECC"):
+        qr_svg(IDS[0], ecc="Z")
+
+    # Verify geometry + 300 DPI decode across all 30/40/50 mm presets and M/Q/H ECCs.
+    for size_mm, expected_cap in ((30, 42), (40, 20), (50, 12)):
+        preset = LABEL_PRESETS[size_mm]
+        assert preset["columns"] * preset["max_rows"] == expected_cap
+        for ecc in ("M", "Q", "H"):
+            m = qr_metrics(IDS[0], size_mm=size_mm, ecc=ecc)
+            assert m["border"] >= 4
+            assert m["size_mm"] == size_mm
+            svg_off = new_label_svg(IDS[0], size_mm=size_mm, ecc=ecc, branded=False)
+            assert f'width="{size_mm}mm" height="{size_mm}mm"'.encode("ascii") in svg_off
+            assert decode_qr(svg_pixels(svg_off)) == canonical_payload(TEST_HOSTNAME, IDS[0])
+
+    # Verify 40 mm and 50 mm A4 PDF layout pagination, zero raster images, and text inside guides.
+    for size_mm, per_page in ((40, 20), (50, 12)):
+        sample_labels = [(IDS[i], "3X2") for i in range(per_page + 1)]
+        pdf = new_labels_pdf(sample_labels, size_mm=size_mm, ecc="Q")
+        with pymupdf.open(stream=pdf, filetype="pdf") as pages:
+            assert len(pages) == 2
+            for page in pages:
+                assert page.get_images() == []
+                assert page.rect.width * 25.4 / 72 == pytest.approx(210, abs=0.001)
+                assert page.rect.height * 25.4 / 72 == pytest.approx(297, abs=0.001)
+
+    # qr_labels.render_label preserves legacy output and supports lossless integer-module presets.
+    p1 = render_label(TEST_HOSTNAME, IDS[0])
+    p2 = render_label(TEST_HOSTNAME, IDS[0])
+    assert p1 == p2
+    p30 = render_label(TEST_HOSTNAME, IDS[0], size_mm=30, ecc="M")
+    assert p30.startswith(b"\x89PNG")
+    dec30 = cv2.imdecode(np.frombuffer(p30, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+    assert decode_qr(dec30) == canonical_payload(TEST_HOSTNAME, IDS[0])
+    with pytest.raises(ValueError, match="Quiet zone"):
+        render_label(TEST_HOSTNAME, IDS[0], border=3)
