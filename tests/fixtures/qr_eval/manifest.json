@@ -1,0 +1,1424 @@
+{
+  "split": "eval",
+  "seed": 9007,
+  "frozen": true,
+  "hostname": "kiloarm.qd.je",
+  "origin_to_zone": {
+    "HN": "A",
+    "HCM": "B",
+    "DN": "C"
+  },
+  "total_images": 57,
+  "images": [
+    {
+      "id": "eval_001_clean_plain",
+      "filename": "eval_001_clean_plain.png",
+      "split": "eval",
+      "category": "clean",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00010",
+      "expected_public_id": "PKG-0000E0A00010",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 4,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 148,
+      "total_symbol_px_with_qz": 180,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "eval_002_clean_branded",
+      "filename": "eval_002_clean_branded.png",
+      "split": "eval",
+      "category": "clean",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00011",
+      "expected_public_id": "PKG-0000E0A00011",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 4,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 148,
+      "total_symbol_px_with_qz": 180,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "eval_003_clean_plain",
+      "filename": "eval_003_clean_plain.png",
+      "split": "eval",
+      "category": "clean",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00012",
+      "expected_public_id": "PKG-0000E0A00012",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "eval_004_clean_branded",
+      "filename": "eval_004_clean_branded.png",
+      "split": "eval",
+      "category": "clean",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00013",
+      "expected_public_id": "PKG-0000E0A00013",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "eval_005_clean_plain",
+      "filename": "eval_005_clean_plain.png",
+      "split": "eval",
+      "category": "clean",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00014",
+      "expected_public_id": "PKG-0000E0A00014",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 8,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 296,
+      "total_symbol_px_with_qz": 360,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "degradation_params": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "eval_006_clean_branded",
+      "filename": "eval_006_clean_branded.png",
+      "split": "eval",
+      "category": "clean",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00015",
+      "expected_public_id": "PKG-0000E0A00015",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 8,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 296,
+      "total_symbol_px_with_qz": 360,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "degradation_params": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "eval_007_clean_plain",
+      "filename": "eval_007_clean_plain.png",
+      "split": "eval",
+      "category": "clean",
+      "expected_status": "VALID_QR",
+      "expected_payload": "E001|HCM",
+      "expected_public_id": null,
+      "expected_legacy": {
+        "parcel_id": "E001",
+        "origin": "HCM",
+        "zone": "B"
+      },
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 6,
+      "qr_version": 2,
+      "modules_count": 25,
+      "symbol_px": 150,
+      "total_symbol_px_with_qz": 198,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "kind": "none",
+        "legacy": true
+      }
+    },
+    {
+      "id": "eval_008_clean_branded",
+      "filename": "eval_008_clean_branded.png",
+      "split": "eval",
+      "category": "clean",
+      "expected_status": "VALID_QR",
+      "expected_payload": "E002|HCM",
+      "expected_public_id": null,
+      "expected_legacy": {
+        "parcel_id": "E002",
+        "origin": "HCM",
+        "zone": "B"
+      },
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 6,
+      "qr_version": 3,
+      "modules_count": 29,
+      "symbol_px": 174,
+      "total_symbol_px_with_qz": 222,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "kind": "none",
+        "legacy": true
+      }
+    },
+    {
+      "id": "eval_009_gaussian_blur_plain",
+      "filename": "eval_009_gaussian_blur_plain.png",
+      "split": "eval",
+      "category": "gaussian_blur",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00020",
+      "expected_public_id": "PKG-0000E0A00020",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ksize": 5,
+        "sigma": 1.35
+      }
+    },
+    {
+      "id": "eval_010_gaussian_blur_branded",
+      "filename": "eval_010_gaussian_blur_branded.png",
+      "split": "eval",
+      "category": "gaussian_blur",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00021",
+      "expected_public_id": "PKG-0000E0A00021",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ksize": 5,
+        "sigma": 1.35
+      }
+    },
+    {
+      "id": "eval_011_gaussian_blur_plain",
+      "filename": "eval_011_gaussian_blur_plain.png",
+      "split": "eval",
+      "category": "gaussian_blur",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00022",
+      "expected_public_id": "PKG-0000E0A00022",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ksize": 7,
+        "sigma": 1.8
+      }
+    },
+    {
+      "id": "eval_012_gaussian_blur_branded",
+      "filename": "eval_012_gaussian_blur_branded.png",
+      "split": "eval",
+      "category": "gaussian_blur",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00023",
+      "expected_public_id": "PKG-0000E0A00023",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ksize": 7,
+        "sigma": 1.8
+      }
+    },
+    {
+      "id": "eval_013_motion_blur_plain",
+      "filename": "eval_013_motion_blur_plain.png",
+      "split": "eval",
+      "category": "motion_blur",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00030",
+      "expected_public_id": "PKG-0000E0A00030",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "length": 9,
+        "angle_deg": 15.0
+      }
+    },
+    {
+      "id": "eval_014_motion_blur_branded",
+      "filename": "eval_014_motion_blur_branded.png",
+      "split": "eval",
+      "category": "motion_blur",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00031",
+      "expected_public_id": "PKG-0000E0A00031",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "length": 9,
+        "angle_deg": 15.0
+      }
+    },
+    {
+      "id": "eval_015_motion_blur_plain",
+      "filename": "eval_015_motion_blur_plain.png",
+      "split": "eval",
+      "category": "motion_blur",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00032",
+      "expected_public_id": "PKG-0000E0A00032",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "length": 11,
+        "angle_deg": -30.0
+      }
+    },
+    {
+      "id": "eval_016_motion_blur_branded",
+      "filename": "eval_016_motion_blur_branded.png",
+      "split": "eval",
+      "category": "motion_blur",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00033",
+      "expected_public_id": "PKG-0000E0A00033",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "length": 11,
+        "angle_deg": -30.0
+      }
+    },
+    {
+      "id": "eval_017_low_contrast_plain",
+      "filename": "eval_017_low_contrast_plain.png",
+      "split": "eval",
+      "category": "low_contrast",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00040",
+      "expected_public_id": "PKG-0000E0A00040",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "alpha": 0.25,
+        "beta": 130.0
+      }
+    },
+    {
+      "id": "eval_018_low_contrast_branded",
+      "filename": "eval_018_low_contrast_branded.png",
+      "split": "eval",
+      "category": "low_contrast",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00041",
+      "expected_public_id": "PKG-0000E0A00041",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "alpha": 0.25,
+        "beta": 130.0
+      }
+    },
+    {
+      "id": "eval_019_low_contrast_plain",
+      "filename": "eval_019_low_contrast_plain.png",
+      "split": "eval",
+      "category": "low_contrast",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00042",
+      "expected_public_id": "PKG-0000E0A00042",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "alpha": 0.18,
+        "beta": 155.0
+      }
+    },
+    {
+      "id": "eval_020_low_contrast_branded",
+      "filename": "eval_020_low_contrast_branded.png",
+      "split": "eval",
+      "category": "low_contrast",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00043",
+      "expected_public_id": "PKG-0000E0A00043",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "alpha": 0.18,
+        "beta": 155.0
+      }
+    },
+    {
+      "id": "eval_021_uneven_illumination_plain",
+      "filename": "eval_021_uneven_illumination_plain.png",
+      "split": "eval",
+      "category": "uneven_illumination",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00050",
+      "expected_public_id": "PKG-0000E0A00050",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "angle_deg": 40.0,
+        "shadow_min": 0.22,
+        "glare": 95.0
+      }
+    },
+    {
+      "id": "eval_022_uneven_illumination_branded",
+      "filename": "eval_022_uneven_illumination_branded.png",
+      "split": "eval",
+      "category": "uneven_illumination",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00051",
+      "expected_public_id": "PKG-0000E0A00051",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "angle_deg": 40.0,
+        "shadow_min": 0.22,
+        "glare": 95.0
+      }
+    },
+    {
+      "id": "eval_023_uneven_illumination_plain",
+      "filename": "eval_023_uneven_illumination_plain.png",
+      "split": "eval",
+      "category": "uneven_illumination",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00052",
+      "expected_public_id": "PKG-0000E0A00052",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "angle_deg": -55.0,
+        "shadow_min": 0.18,
+        "glare": 120.0
+      }
+    },
+    {
+      "id": "eval_024_uneven_illumination_branded",
+      "filename": "eval_024_uneven_illumination_branded.png",
+      "split": "eval",
+      "category": "uneven_illumination",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00053",
+      "expected_public_id": "PKG-0000E0A00053",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "angle_deg": -55.0,
+        "shadow_min": 0.18,
+        "glare": 120.0
+      }
+    },
+    {
+      "id": "eval_025_rotation_plain",
+      "filename": "eval_025_rotation_plain.png",
+      "split": "eval",
+      "category": "rotation",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00060",
+      "expected_public_id": "PKG-0000E0A00060",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "angle_deg": -15.0
+      }
+    },
+    {
+      "id": "eval_026_rotation_branded",
+      "filename": "eval_026_rotation_branded.png",
+      "split": "eval",
+      "category": "rotation",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00061",
+      "expected_public_id": "PKG-0000E0A00061",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "angle_deg": -15.0
+      }
+    },
+    {
+      "id": "eval_027_rotation_plain",
+      "filename": "eval_027_rotation_plain.png",
+      "split": "eval",
+      "category": "rotation",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00062",
+      "expected_public_id": "PKG-0000E0A00062",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "angle_deg": 30.0
+      }
+    },
+    {
+      "id": "eval_028_rotation_branded",
+      "filename": "eval_028_rotation_branded.png",
+      "split": "eval",
+      "category": "rotation",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00063",
+      "expected_public_id": "PKG-0000E0A00063",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "angle_deg": 30.0
+      }
+    },
+    {
+      "id": "eval_029_rotation_plain",
+      "filename": "eval_029_rotation_plain.png",
+      "split": "eval",
+      "category": "rotation",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00064",
+      "expected_public_id": "PKG-0000E0A00064",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "angle_deg": -45.0
+      }
+    },
+    {
+      "id": "eval_030_rotation_branded",
+      "filename": "eval_030_rotation_branded.png",
+      "split": "eval",
+      "category": "rotation",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00065",
+      "expected_public_id": "PKG-0000E0A00065",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "angle_deg": -45.0
+      }
+    },
+    {
+      "id": "eval_031_perspective_plain",
+      "filename": "eval_031_perspective_plain.png",
+      "split": "eval",
+      "category": "perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00070",
+      "expected_public_id": "PKG-0000E0A00070",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "tilt_frac": 0.14,
+        "direction": "bottom"
+      }
+    },
+    {
+      "id": "eval_032_perspective_branded",
+      "filename": "eval_032_perspective_branded.png",
+      "split": "eval",
+      "category": "perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00071",
+      "expected_public_id": "PKG-0000E0A00071",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "tilt_frac": 0.14,
+        "direction": "bottom"
+      }
+    },
+    {
+      "id": "eval_033_perspective_plain",
+      "filename": "eval_033_perspective_plain.png",
+      "split": "eval",
+      "category": "perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00072",
+      "expected_public_id": "PKG-0000E0A00072",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "tilt_frac": 0.2,
+        "direction": "top"
+      }
+    },
+    {
+      "id": "eval_034_perspective_branded",
+      "filename": "eval_034_perspective_branded.png",
+      "split": "eval",
+      "category": "perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00073",
+      "expected_public_id": "PKG-0000E0A00073",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "tilt_frac": 0.2,
+        "direction": "top"
+      }
+    },
+    {
+      "id": "eval_035_small_qr_ppm_plain",
+      "filename": "eval_035_small_qr_ppm_plain.png",
+      "split": "eval",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "E010|HN",
+      "expected_public_id": null,
+      "expected_legacy": {
+        "parcel_id": "E010",
+        "origin": "HN",
+        "zone": "A"
+      },
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 1,
+      "qr_version": 1,
+      "modules_count": 21,
+      "symbol_px": 21,
+      "total_symbol_px_with_qz": 29,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 1
+      }
+    },
+    {
+      "id": "eval_036_small_qr_ppm_branded",
+      "filename": "eval_036_small_qr_ppm_branded.png",
+      "split": "eval",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "E015|HCM",
+      "expected_public_id": null,
+      "expected_legacy": {
+        "parcel_id": "E015",
+        "origin": "HCM",
+        "zone": "B"
+      },
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 1,
+      "qr_version": 3,
+      "modules_count": 29,
+      "symbol_px": 29,
+      "total_symbol_px_with_qz": 37,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 1
+      }
+    },
+    {
+      "id": "eval_037_small_qr_ppm_plain",
+      "filename": "eval_037_small_qr_ppm_plain.png",
+      "split": "eval",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00082",
+      "expected_public_id": "PKG-0000E0A00082",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 2,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 74,
+      "total_symbol_px_with_qz": 90,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ppm": 2
+      }
+    },
+    {
+      "id": "eval_038_small_qr_ppm_branded",
+      "filename": "eval_038_small_qr_ppm_branded.png",
+      "split": "eval",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00083",
+      "expected_public_id": "PKG-0000E0A00083",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 2,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 74,
+      "total_symbol_px_with_qz": 90,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ppm": 2
+      }
+    },
+    {
+      "id": "eval_039_small_qr_ppm_plain",
+      "filename": "eval_039_small_qr_ppm_plain.png",
+      "split": "eval",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00084",
+      "expected_public_id": "PKG-0000E0A00084",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "degradation_params": {
+        "ppm": 3
+      }
+    },
+    {
+      "id": "eval_040_small_qr_ppm_branded",
+      "filename": "eval_040_small_qr_ppm_branded.png",
+      "split": "eval",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00085",
+      "expected_public_id": "PKG-0000E0A00085",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "degradation_params": {
+        "ppm": 3
+      }
+    },
+    {
+      "id": "eval_041_small_qr_ppm_plain",
+      "filename": "eval_041_small_qr_ppm_plain.png",
+      "split": "eval",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00086",
+      "expected_public_id": "PKG-0000E0A00086",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 4,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 148,
+      "total_symbol_px_with_qz": 180,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 4
+      }
+    },
+    {
+      "id": "eval_042_small_qr_ppm_branded",
+      "filename": "eval_042_small_qr_ppm_branded.png",
+      "split": "eval",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00087",
+      "expected_public_id": "PKG-0000E0A00087",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 4,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 148,
+      "total_symbol_px_with_qz": 180,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 4
+      }
+    },
+    {
+      "id": "eval_043_small_qr_ppm_plain",
+      "filename": "eval_043_small_qr_ppm_plain.png",
+      "split": "eval",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00088",
+      "expected_public_id": "PKG-0000E0A00088",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ppm": 6
+      }
+    },
+    {
+      "id": "eval_044_small_qr_ppm_branded",
+      "filename": "eval_044_small_qr_ppm_branded.png",
+      "split": "eval",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000E0A00089",
+      "expected_public_id": "PKG-0000E0A00089",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ppm": 6
+      }
+    },
+    {
+      "id": "eval_045_negative_plain",
+      "filename": "eval_045_negative_plain.png",
+      "split": "eval",
+      "category": "negative",
+      "expected_status": "QR_NOT_FOUND",
+      "expected_payload": null,
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 0,
+      "qr_version": 0,
+      "modules_count": 0,
+      "symbol_px": 0,
+      "total_symbol_px_with_qz": 0,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "kind": "blank_white"
+      }
+    },
+    {
+      "id": "eval_046_negative_plain",
+      "filename": "eval_046_negative_plain.png",
+      "split": "eval",
+      "category": "negative",
+      "expected_status": "QR_NOT_FOUND",
+      "expected_payload": null,
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 0,
+      "qr_version": 0,
+      "modules_count": 0,
+      "symbol_px": 0,
+      "total_symbol_px_with_qz": 0,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "kind": "cardboard_noise"
+      }
+    },
+    {
+      "id": "eval_047_negative_plain",
+      "filename": "eval_047_negative_plain.png",
+      "split": "eval",
+      "category": "negative",
+      "expected_status": "QR_NOT_FOUND",
+      "expected_payload": null,
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 0,
+      "qr_version": 0,
+      "modules_count": 0,
+      "symbol_px": 0,
+      "total_symbol_px_with_qz": 0,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "degradation_params": {
+        "kind": "finder_distractor"
+      }
+    },
+    {
+      "id": "eval_048_negative_plain",
+      "filename": "eval_048_negative_plain.png",
+      "split": "eval",
+      "category": "negative",
+      "expected_status": "QR_NOT_FOUND",
+      "expected_payload": null,
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 0,
+      "qr_version": 0,
+      "modules_count": 0,
+      "symbol_px": 0,
+      "total_symbol_px_with_qz": 0,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "kind": "parcel_no_qr"
+      }
+    },
+    {
+      "id": "eval_049_malformed_plain",
+      "filename": "eval_049_malformed_plain.png",
+      "split": "eval",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "https://evil.example/p/PKG-0000E0A00991",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "reason": "wrong_host"
+      }
+    },
+    {
+      "id": "eval_050_malformed_plain",
+      "filename": "eval_050_malformed_plain.png",
+      "split": "eval",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "http://kiloarm.qd.je/p/PKG-0000E0A00992",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "reason": "http_scheme"
+      }
+    },
+    {
+      "id": "eval_051_malformed_plain",
+      "filename": "eval_051_malformed_plain.png",
+      "split": "eval",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000ILOU0099",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "reason": "forbidden_crockford"
+      }
+    },
+    {
+      "id": "eval_052_malformed_plain",
+      "filename": "eval_052_malformed_plain.png",
+      "split": "eval",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-12345",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 4,
+      "modules_count": 33,
+      "symbol_px": 165,
+      "total_symbol_px_with_qz": 205,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "reason": "wrong_length"
+      }
+    },
+    {
+      "id": "eval_053_malformed_plain",
+      "filename": "eval_053_malformed_plain.png",
+      "split": "eval",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "P001",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 1,
+      "modules_count": 21,
+      "symbol_px": 105,
+      "total_symbol_px_with_qz": 145,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "reason": "broken_legacy_no_pipe"
+      }
+    },
+    {
+      "id": "eval_054_malformed_plain",
+      "filename": "eval_054_malformed_plain.png",
+      "split": "eval",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "a|b|c",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 1,
+      "modules_count": 21,
+      "symbol_px": 105,
+      "total_symbol_px_with_qz": 145,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "reason": "broken_legacy_multi_pipe"
+      }
+    },
+    {
+      "id": "eval_055_malformed_plain",
+      "filename": "eval_055_malformed_plain.png",
+      "split": "eval",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "|HN",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 1,
+      "modules_count": 21,
+      "symbol_px": 105,
+      "total_symbol_px_with_qz": 145,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "reason": "broken_legacy_empty_id"
+      }
+    },
+    {
+      "id": "eval_056_malformed_plain",
+      "filename": "eval_056_malformed_plain.png",
+      "split": "eval",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "P001|XX",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 1,
+      "modules_count": 21,
+      "symbol_px": 105,
+      "total_symbol_px_with_qz": 145,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "reason": "unknown_origin"
+      }
+    },
+    {
+      "id": "eval_057_malformed_plain",
+      "filename": "eval_057_malformed_plain.png",
+      "split": "eval",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "NOT_A_PARCEL",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 2,
+      "modules_count": 25,
+      "symbol_px": 125,
+      "total_symbol_px_with_qz": 165,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "reason": "plain_text"
+      }
+    }
+  ]
+}

@@ -21,6 +21,17 @@ from comms.mentor_session import ProtocolError
 from config import load_config
 from qr.decoder import decode_qr_with_bounds, parse_payload, zone_for_origin
 from qr.dynamic import classify_payload
+from qr.staged_decoder import (
+    DEFAULT_COOLDOWN_S,
+    DEFAULT_TIME_BUDGET_MS,
+    QR_ATTEMPT_LIMIT,
+    QUALITY_GOOD,
+    STATUS_INVALID_PAYLOAD,
+    STATUS_NOT_FOUND,
+    STATUS_VALID,
+    StagedQRDecoder,
+    assess_image_quality,
+)
 from tools.live_core import FrameSource, clamp_conf, draw, probe_camera_capabilities, probe_cameras
 from tools.patchcore_dataset import extract_square_crop
 from tools.unified_hmi.arbiter import Provenance
@@ -46,6 +57,9 @@ VALID_PC_GATE_MODES = ("stable_once", "every_locked", "manual")
 VALID_PC_THRESHOLD_KEYS = ("max_f1", "fpr_cap_5pct", "youden_j", "custom")
 
 DEFAULT_PREVIEW_FPS_LIMIT = 30.0
+DEFAULT_QR_PROCESS_FPS_LIMIT = 10.0
+DEFAULT_QR_TIME_BUDGET_MS = DEFAULT_TIME_BUDGET_MS
+DEFAULT_QR_COOLDOWN_S = DEFAULT_COOLDOWN_S
 DEFAULT_RESULT_TTL_MS = 500.0
 DEFAULT_MAX_RESULT_SEQ_LAG = 15
 _SYNTHETIC_QR_CACHE = {}
@@ -129,6 +143,7 @@ class InferenceResult:
     box_id: int | None = None
     track_state: dict | None = None
     qr_results: list = field(default_factory=list)
+    qr_meta: dict | None = None
 
 
 def _release_gpu_memory():
@@ -285,6 +300,7 @@ class CameraSlot:
         self._patchcore_factory = patchcore_factory if self.role == ROLE_INSPECTION else None
         self._gpu_lock = (gpu_lock if gpu_lock is not None else Lock()) if self.role == ROLE_INSPECTION else None
         # Hard guarantee: Cam 1 never receives a QR decoder.
+        self._custom_qr_decoder = qr_decoder if self.role == ROLE_QR else None
         self._qr_decoder = (qr_decoder if qr_decoder is not None else decode_qr_with_bounds) if self.role == ROLE_QR else None
         self._on_provenance_change = on_provenance_change
 
@@ -393,6 +409,47 @@ class CameraSlot:
         # Cam 2 QR state (never used on Cam 1)
         self.show_qr = self.role == ROLE_QR
         self._sim_qr_payload = "P001|HN"
+        self.qr_process_fps_limit = DEFAULT_QR_PROCESS_FPS_LIMIT if self.role == ROLE_QR else None
+        self.qr_time_budget_ms = DEFAULT_QR_TIME_BUDGET_MS if self.role == ROLE_QR else None
+        self.qr_cooldown_s = DEFAULT_QR_COOLDOWN_S if self.role == ROLE_QR else None
+        self._qr_parcel_boundary_id = "default"
+        self._qr_budget_overruns = 0
+        self._qr_rate_limited_slot = 0
+        self._qr_cooldown_suppressed = 0
+        self._qr_max_backlog_depth = 0
+        self._last_qr_infer_ns = 0
+        if self.role == ROLE_QR:
+            qr_host = self.cfg.get("inspection", {}).get("qr_hostname", "kiloarm.qd.je")
+            origin_map = self.cfg.get("origin_to_zone", {})
+            self._staged_qr = StagedQRDecoder(
+                hostname=qr_host,
+                origin_to_zone=origin_map,
+                mode="both",
+                time_budget_ms=self.qr_time_budget_ms,
+                duplicate_cooldown_s=self.qr_cooldown_s,
+            )
+            self.qr_meta = {
+                "status": STATUS_NOT_FOUND,
+                "method": "none",
+                "stage": "idle",
+                "latency_ms": 0.0,
+                "quality": QUALITY_GOOD,
+                "sharpness_score": 0.0,
+                "contrast_score": 0.0,
+                "budget_ms": float(self.qr_time_budget_ms),
+                "budget_exceeded": False,
+                "cooldown_suppressed": False,
+                "frame_seq": 0,
+                "camera_session_id": 0,
+                "parcel_boundary_id": self._qr_parcel_boundary_id,
+                "frame_id": "",
+                "backend_attempt_count": 0,
+                "attempt_limit": QR_ATTEMPT_LIMIT,
+                "recovered_from_prior_frame": False,
+            }
+        else:
+            self._staged_qr = None
+            self.qr_meta = None
 
         # Real monotonic metrics (no fake 1000/infer_ms FPS)
         self.fps = 0.0
@@ -400,6 +457,33 @@ class CameraSlot:
         self.resolution = None
         self.detections = []
         self.qr_results = []
+        self._qr_budget_overruns = 0
+        self._qr_rate_limited_slot = 0
+        self._qr_cooldown_suppressed = 0
+        self._qr_max_backlog_depth = 0
+        self._last_qr_infer_ns = 0
+        if self._staged_qr is not None:
+            self._staged_qr.reset(session_id=self._session_id, parcel_boundary_id=self._qr_parcel_boundary_id)
+        if self.qr_meta is not None:
+            self.qr_meta = {
+                "status": STATUS_NOT_FOUND,
+                "method": "none",
+                "stage": "idle",
+                "latency_ms": 0.0,
+                "quality": QUALITY_GOOD,
+                "sharpness_score": 0.0,
+                "contrast_score": 0.0,
+                "budget_ms": float(self.qr_time_budget_ms or DEFAULT_QR_TIME_BUDGET_MS),
+                "budget_exceeded": False,
+                "cooldown_suppressed": False,
+                "frame_seq": 0,
+                "camera_session_id": int(self._session_id),
+                "parcel_boundary_id": self._qr_parcel_boundary_id,
+                "frame_id": "",
+                "backend_attempt_count": 0,
+                "attempt_limit": QR_ATTEMPT_LIMIT,
+                "recovered_from_prior_frame": False,
+            }
         self.last_qr = ""
         self.error = ""
 
@@ -918,11 +1002,33 @@ class CameraSlot:
                     self.show_qr = bool(kwargs["show_qr"])
                 if "sim_qr_payload" in kwargs and kwargs["sim_qr_payload"] is not None:
                     self._sim_qr_payload = str(kwargs["sim_qr_payload"])
+                if "qr_process_fps_limit" in kwargs and kwargs["qr_process_fps_limit"] is not None:
+                    qlim = float(kwargs["qr_process_fps_limit"])
+                    if not 1.0 <= qlim <= 30.0:
+                        raise ProtocolError("qr_process_fps_limit must be in 1.0..30.0.")
+                    self.qr_process_fps_limit = round(qlim, 2)
+                if "qr_time_budget_ms" in kwargs and kwargs["qr_time_budget_ms"] is not None:
+                    qbud = float(kwargs["qr_time_budget_ms"])
+                    if not 10.0 <= qbud <= 250.0:
+                        raise ProtocolError("qr_time_budget_ms must be in 10.0..250.0.")
+                    self.qr_time_budget_ms = round(qbud, 2)
+                    if self._staged_qr is not None:
+                        self._staged_qr.time_budget_ms = self.qr_time_budget_ms
+                    if self.qr_meta is not None:
+                        self.qr_meta["budget_ms"] = self.qr_time_budget_ms
+                if "qr_cooldown_s" in kwargs and kwargs["qr_cooldown_s"] is not None:
+                    qcd = float(kwargs["qr_cooldown_s"])
+                    if not 0.0 <= qcd <= 30.0:
+                        raise ProtocolError("qr_cooldown_s must be in 0.0..30.0.")
+                    self.qr_cooldown_s = round(qcd, 2)
+                    if self._staged_qr is not None:
+                        self._staged_qr.duplicate_cooldown_s = self.qr_cooldown_s
             else:
                 if kwargs.get("show_qr") is True:
                     raise ProtocolError("Cam 1 is fixed to Parcel Inspection (no QR).")
-                if "sim_qr_payload" in kwargs and kwargs["sim_qr_payload"] is not None:
-                    raise ProtocolError("Cam 1 is fixed to Parcel Inspection and rejects 'sim_qr_payload'.")
+                for forbidden in ("sim_qr_payload", "qr_process_fps_limit", "qr_time_budget_ms", "qr_cooldown_s"):
+                    if forbidden in kwargs and kwargs[forbidden] is not None:
+                        raise ProtocolError(f"Cam 1 is fixed to Parcel Inspection and rejects '{forbidden}'.")
                 if "conf" in kwargs and kwargs["conf"] is not None:
                     self.conf = clamp_conf(kwargs["conf"])
                 model_changed = False
@@ -1009,6 +1115,33 @@ class CameraSlot:
         self.infer_ms = 0.0
         self.detections = []
         self.qr_results = []
+        self._qr_budget_overruns = 0
+        self._qr_rate_limited_slot = 0
+        self._qr_cooldown_suppressed = 0
+        self._qr_max_backlog_depth = 0
+        self._last_qr_infer_ns = 0
+        if self._staged_qr is not None:
+            self._staged_qr.reset(session_id=self._session_id, parcel_boundary_id=self._qr_parcel_boundary_id)
+        if self.qr_meta is not None:
+            self.qr_meta = {
+                "status": STATUS_NOT_FOUND,
+                "method": "none",
+                "stage": "idle",
+                "latency_ms": 0.0,
+                "quality": QUALITY_GOOD,
+                "sharpness_score": 0.0,
+                "contrast_score": 0.0,
+                "budget_ms": float(self.qr_time_budget_ms or DEFAULT_QR_TIME_BUDGET_MS),
+                "budget_exceeded": False,
+                "cooldown_suppressed": False,
+                "frame_seq": 0,
+                "camera_session_id": int(self._session_id),
+                "parcel_boundary_id": self._qr_parcel_boundary_id,
+                "frame_id": "",
+                "backend_attempt_count": 0,
+                "attempt_limit": QR_ATTEMPT_LIMIT,
+                "recovered_from_prior_frame": False,
+            }
         if self.patchcore is not None:
             self.patchcore["camera_session_id"] = self._session_id
             self.patchcore["frame_seq"] = None
@@ -1145,9 +1278,25 @@ class CameraSlot:
             self.fps = 0.0
             self._latest_result = None
             self._last_raw_frame = None
+            if self._staged_qr is not None:
+                self._staged_qr.reset(session_id=self._session_id, parcel_boundary_id=self._qr_parcel_boundary_id)
             self._set_provenance(Provenance.DISCONNECTED)
             self._frame_cond.notify_all()
             return self.status()
+
+    def reset_qr_parcel_boundary(self, boundary_id=None):
+        """Reset Cam 2 staged QR recovery buffer, cooldown, and attempt count for a new parcel."""
+        if self.role != ROLE_QR:
+            raise ProtocolError("Cam 1 is fixed to Parcel Inspection (no QR).")
+        with self._lock:
+            self._qr_parcel_boundary_id = str(boundary_id) if boundary_id else f"parcel-{int(time.monotonic_ns())}"
+            if self._staged_qr is not None:
+                self._staged_qr.reset(session_id=self._session_id, parcel_boundary_id=self._qr_parcel_boundary_id)
+            if self.qr_meta is not None:
+                self.qr_meta["parcel_boundary_id"] = self._qr_parcel_boundary_id
+                self.qr_meta["backend_attempt_count"] = 0
+                self.qr_meta["cooldown_suppressed"] = False
+            return self._qr_parcel_boundary_id
 
     def notify_stop(self):
         with self._lock:
@@ -1181,6 +1330,8 @@ class CameraSlot:
             if self._latest_for_infer is not None:
                 self._inference_skipped_slot += 1
             self._latest_for_infer = cf
+            if self.role == ROLE_QR and self._qr_max_backlog_depth < 1:
+                self._qr_max_backlog_depth = 1
             self._preview_cond.notify_all()
             self._infer_cond.notify_all()
         return cf
@@ -1284,6 +1435,18 @@ class CameraSlot:
                 if session_id != self._session_id or cf.session_id != self._session_id:
                     self._record_stale_drop_locked("session", ("inf_session", cf.session_id, cf.frame_seq))
                     continue
+                is_qr = self.role == ROLE_QR
+                qlim = float(self.qr_process_fps_limit or 0.0) if is_qr else 0.0
+                last_qr_ns = self._last_qr_infer_ns
+            if is_qr and qlim > 0.0:
+                now_ns = time.monotonic_ns()
+                min_interval_ns = int(1e9 / qlim)
+                if last_qr_ns > 0 and (now_ns - last_qr_ns) < min_interval_ns:
+                    with self._slot_lock:
+                        self._qr_rate_limited_slot += 1
+                    continue
+                with self._lock:
+                    self._last_qr_infer_ns = now_ns
             try:
                 self._run_inference_on_frame(cf)
             except Exception as exc:  # noqa: BLE001
@@ -1363,7 +1526,11 @@ class CameraSlot:
             )
             annotated = draw(cf.frame, dets, [""] * len(dets), mirror=mirror, show_qr=False, hud=hud)
         else:
-            qr_lbl = "QR OK" if parsed_qrs else ("NO QR" if active_res is not None else "QR STALE/WAIT")
+            qmeta = active_res.qr_meta if (active_res is not None and active_res.qr_meta) else None
+            if qmeta is not None:
+                qr_lbl = f"{qmeta['status']} | {qmeta['method']} | {qmeta['quality']}"
+            else:
+                qr_lbl = "QR OK" if parsed_qrs else ("NO QR" if active_res is not None else "QR STALE/WAIT")
             hud = (
                 f"CAM2 #{cf.frame_seq} | {prov} | cap {cap_fps:.1f} prev {prev_fps:.1f} "
                 f"proc {proc_fps:.1f} | inf {last_infer_ms:.1f}ms age {cur_age_ms:.1f}ms | {qr_lbl}"
@@ -1472,28 +1639,103 @@ class CameraSlot:
         # Cam 2: QR only. Never loads or runs YOLO/PatchCore.
         if not show_qr:
             return
-        t0 = time.perf_counter()
-        txt, _ = self._qr_decoder(cf.frame)
-        infer_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-        pub_ns = time.monotonic_ns()
+        with self._lock:
+            custom_dec = self._custom_qr_decoder
+            staged_dec = self._staged_qr
+            boundary_id = self._qr_parcel_boundary_id
+            budget_ms = float(self.qr_time_budget_ms or DEFAULT_QR_TIME_BUDGET_MS)
+        origin_map = self.cfg.get("origin_to_zone", {})
+        qr_host = self.cfg.get("inspection", {}).get("qr_hostname", "kiloarm.qd.je")
         parsed_qrs = []
-        if txt:
-            origin_map = self.cfg.get("origin_to_zone", {})
-            qr_host = self.cfg.get("inspection", {}).get("qr_hostname", "kiloarm.qd.je")
-            legacy = parse_payload(txt)
-            dyn = classify_payload(txt, qr_host)
-            parsed_qrs.append({
-                "raw": txt,
-                "legacy": (
-                    {"parcel_id": legacy[0], "origin": legacy[1], "zone": zone_for_origin(legacy[1], origin_map)}
-                    if legacy else None
-                ),
-                "dynamic": {"status": dyn.status, "public_id": dyn.public_id},
-            })
+        txt = ""
+        if custom_dec is not None:
+            t0 = time.perf_counter()
+            txt, _ = custom_dec(cf.frame)
+            infer_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            qa = assess_image_quality(cf.frame)
+            budget_exc = infer_ms > budget_ms
+            if txt:
+                legacy = parse_payload(txt)
+                dyn = classify_payload(txt, qr_host)
+                valid_legacy = bool(legacy and zone_for_origin(legacy[1], origin_map) is not None)
+                q_status = STATUS_VALID if (dyn.status == "VALID" or valid_legacy) else STATUS_INVALID_PAYLOAD
+                parsed_qrs.append({
+                    "raw": txt,
+                    "status": q_status,
+                    "legacy": (
+                        {"parcel_id": legacy[0], "origin": legacy[1], "zone": zone_for_origin(legacy[1], origin_map)}
+                        if legacy else None
+                    ),
+                    "dynamic": {"status": dyn.status, "public_id": dyn.public_id},
+                })
+            else:
+                q_status = STATUS_NOT_FOUND
+            qr_meta = {
+                "status": q_status,
+                "method": "custom",
+                "stage": "custom",
+                "latency_ms": infer_ms,
+                "quality": qa.label,
+                "sharpness_score": qa.sharpness_score,
+                "contrast_score": qa.contrast_score,
+                "budget_ms": budget_ms,
+                "budget_exceeded": budget_exc,
+                "cooldown_suppressed": False,
+                "frame_seq": cf.frame_seq,
+                "camera_session_id": cf.session_id,
+                "parcel_boundary_id": boundary_id,
+                "frame_id": "",
+                "backend_attempt_count": 1,
+                "attempt_limit": QR_ATTEMPT_LIMIT,
+                "recovered_from_prior_frame": False,
+            }
+        else:
+            sres = staged_dec.decode(
+                cf.frame,
+                camera_session_id=cf.session_id,
+                frame_seq=cf.frame_seq,
+                parcel_boundary_id=boundary_id,
+                now_s=cf.captured_ns / 1e9,
+            )
+            infer_ms = sres.latency_ms
+            txt = sres.raw_text
+            if txt:
+                dyn = classify_payload(txt, qr_host)
+                parsed_qrs.append({
+                    "raw": txt,
+                    "status": sres.status,
+                    "legacy": dict(sres.legacy) if sres.legacy else None,
+                    "dynamic": {"status": dyn.status, "public_id": sres.public_id},
+                })
+            qr_meta = {
+                "status": sres.status,
+                "method": sres.method,
+                "stage": sres.stage,
+                "latency_ms": sres.latency_ms,
+                "quality": sres.quality,
+                "sharpness_score": sres.sharpness_score,
+                "contrast_score": sres.contrast_score,
+                "budget_ms": sres.budget_ms,
+                "budget_exceeded": sres.budget_exceeded,
+                "cooldown_suppressed": sres.cooldown_suppressed,
+                "frame_seq": sres.frame_seq,
+                "camera_session_id": sres.camera_session_id,
+                "parcel_boundary_id": sres.parcel_boundary_id,
+                "frame_id": sres.frame_id,
+                "backend_attempt_count": sres.backend_attempt_count,
+                "attempt_limit": sres.attempt_limit,
+                "recovered_from_prior_frame": sres.recovered_from_prior_frame,
+            }
+        pub_ns = time.monotonic_ns()
         with self._lock:
             if cf.session_id != self._session_id:
                 self._record_stale_drop_locked("session", ("inf_session", cf.session_id, cf.frame_seq))
                 return
+            if qr_meta["budget_exceeded"]:
+                self._qr_budget_overruns += 1
+            if qr_meta["cooldown_suppressed"]:
+                self._qr_cooldown_suppressed += 1
+            self.qr_meta = dict(qr_meta)
             res = InferenceResult(
                 camera_id=self.slot_id,
                 camera_session_id=cf.session_id,
@@ -1506,6 +1748,7 @@ class CameraSlot:
                 box_id=None,
                 track_state=None,
                 qr_results=parsed_qrs,
+                qr_meta=dict(qr_meta),
             )
             self._latest_result = res
             self._frames_processed += 1
@@ -1513,7 +1756,7 @@ class CameraSlot:
             self._infer_latency.record(infer_ms)
             self.infer_ms = infer_ms
             self.qr_results = parsed_qrs
-            if parsed_qrs:
+            if parsed_qrs and qr_meta["status"] == STATUS_VALID:
                 self.last_qr = parsed_qrs[-1]["raw"]
 
     def _read_raw_frame(self):
@@ -1586,6 +1829,9 @@ class CameraSlot:
             prev_dropped = int(self._preview_dropped_slot)
             prev_rate_limited = int(self._preview_rate_limited_slot)
             inf_skipped = int(self._inference_skipped_slot)
+            qr_rate_limited = int(self._qr_rate_limited_slot)
+            qr_backlog = 1 if (self.role == ROLE_QR and self._latest_for_infer is not None) else 0
+            qr_max_backlog = int(self._qr_max_backlog_depth)
         if self.source_kind in ("folder", "cam"):
             src = self._frame_source.metrics()["measured"]
             capture_failures = int(src["read_failures"]) + int(self._capture_failures)
@@ -1623,6 +1869,14 @@ class CameraSlot:
             "stale_drop_reasons": dict(self._stale_drop_reasons),
             "frame_seq": int(self._capture_seq),
             "camera_session_id": int(self._session_id),
+            "qr_process_fps_limit": float(self.qr_process_fps_limit) if self.qr_process_fps_limit is not None else None,
+            "qr_time_budget_ms": float(self.qr_time_budget_ms) if self.qr_time_budget_ms is not None else None,
+            "qr_cooldown_s": float(self.qr_cooldown_s) if self.qr_cooldown_s is not None else None,
+            "qr_budget_overruns": int(self._qr_budget_overruns),
+            "qr_rate_limited_frames": qr_rate_limited,
+            "qr_cooldown_suppressed": int(self._qr_cooldown_suppressed),
+            "qr_backlog_depth": qr_backlog,
+            "qr_max_backlog_depth": qr_max_backlog,
         }
 
     def status(self):
@@ -1665,6 +1919,10 @@ class CameraSlot:
                 "tracker": dict(self.track_state) if self.track_state is not None else None,
                 "patchcore": pc_out,
                 "qr_results": list(self.qr_results),
+                "qr_meta": dict(self.qr_meta) if self.qr_meta is not None else None,
+                "qr_process_fps_limit": float(self.qr_process_fps_limit) if self.qr_process_fps_limit is not None else None,
+                "qr_time_budget_ms": float(self.qr_time_budget_ms) if self.qr_time_budget_ms is not None else None,
+                "qr_cooldown_s": float(self.qr_cooldown_s) if self.qr_cooldown_s is not None else None,
                 "last_qr": self.last_qr,
                 "has_frame": self._latest_jpeg is not None,
                 "stream_url": f"/api/vision/{self.slot_id}/stream.mjpg",
@@ -1878,6 +2136,9 @@ class VisionService:
                     patch["mirror"] = c2["mirror"]
                 if "sim_qr_payload" in c2 and c2["sim_qr_payload"] is not None:
                     patch["sim_qr_payload"] = c2["sim_qr_payload"]
+                for qk in ("qr_process_fps_limit", "qr_time_budget_ms", "qr_cooldown_s"):
+                    if qk in c2 and c2[qk] is not None:
+                        patch[qk] = c2[qk]
                 req = {k: c2[k] for k in ("width", "height", "fps", "fourcc", "backend") if k in c2 and c2[k] is not None}
                 if req:
                     patch["requested"] = req

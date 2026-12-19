@@ -1303,11 +1303,38 @@ function renderVision() {
         }));
     }
 
+    const qrMeta = c2.qr_meta || {};
+    const qStatus = qrMeta.status || 'QR_NOT_FOUND';
+    const qStatusCls = qStatus === 'VALID_QR' ? 'badge badge-real'
+        : (qStatus === 'INVALID_PAYLOAD' ? 'badge badge-stop'
+            : (qStatus === 'QR_DETECTED_UNREADABLE' ? 'badge badge-sim' : 'badge badge-disconnected'));
+    setBadge('cam2QrStatus', qStatus, qStatusCls);
+    const qQual = qrMeta.quality || 'GOOD';
+    const qQualCls = qQual === 'GOOD' ? 'badge badge-real' : 'badge badge-sim';
+    setBadge('cam2QrQuality', qQual, qQualCls);
+    const qrDiag = byId('cam2QrDiag');
+    if (qrDiag) {
+        const m = c2.measured || {};
+        const lat = qrMeta.latency_ms != null ? `${Number(qrMeta.latency_ms).toFixed(1)}ms` : '—';
+        const bud = qrMeta.budget_ms != null ? `${Number(qrMeta.budget_ms).toFixed(0)}ms` : '—';
+        const exc = qrMeta.budget_exceeded ? ' (BUDGET!)' : '';
+        const cool = qrMeta.cooldown_suppressed ? ' [CD]' : '';
+        qrDiag.textContent = `method=${qrMeta.method || '—'} | lat=${lat}/${bud}${exc}${cool} | overruns=${m.qr_budget_overruns ?? 0} | cd=${m.qr_cooldown_suppressed ?? 0} | backlog=${m.qr_backlog_depth ?? 0} | cap=${c2.qr_process_fps_limit ?? 10}Hz`;
+    }
+    const qrFpsIn = byId('cam2QrFpsLimit');
+    if (qrFpsIn && document.activeElement !== qrFpsIn && c2.qr_process_fps_limit != null) {
+        qrFpsIn.value = String(c2.qr_process_fps_limit);
+    }
+    const qrBudIn = byId('cam2QrBudgetMs');
+    if (qrBudIn && document.activeElement !== qrBudIn && c2.qr_time_budget_ms != null) {
+        qrBudIn.value = String(c2.qr_time_budget_ms);
+    }
+
     const qrEl = byId('cam2QrList');
     if (qrEl) {
         const qrs = c2.qr_results || [];
         qrEl.textContent = qrs.length
-            ? qrs.map(q => `${q.raw} -> ${q.legacy ? `Zone ${q.legacy.zone || '?'} (${q.legacy.parcel_id})` : q.dynamic?.status || 'raw'}`).join(' | ')
+            ? qrs.map(q => `${q.raw} -> ${q.status || ''} ${q.legacy ? `Zone ${q.legacy.zone || '?'} (${q.legacy.parcel_id})` : q.dynamic?.status || 'raw'}`).join(' | ')
             : 'No QR decoded yet.';
     }
 
@@ -1499,6 +1526,16 @@ byId('cam2ApplySimQr').addEventListener('click', () => {
         .then(() => refreshVision())
         .catch(e => note(e.message));
 });
+const cam2ApplyQrCfg = byId('cam2ApplyQrCfg');
+if (cam2ApplyQrCfg) {
+    cam2ApplyQrCfg.addEventListener('click', () => {
+        post('/api/vision/slots/config', {
+            slot: 'cam2',
+            qr_process_fps_limit: Number(byId('cam2QrFpsLimit').value),
+            qr_time_budget_ms: Number(byId('cam2QrBudgetMs').value),
+        }).then(() => refreshVision()).catch(e => note(e.message));
+    });
+}
 
 // ---- Operations Workspace ----
 function renderOperations() {
@@ -1752,6 +1789,12 @@ function hydrateInputsFromProfile(state) {
     if (byId('cam2Mirror') && c2.mirror != null) byId('cam2Mirror').checked = Boolean(c2.mirror);
     if (byId('cam2SimQr') && (c2.sim_qr_payload ?? vis.sim_qr_payload) != null) {
         byId('cam2SimQr').value = c2.sim_qr_payload ?? vis.sim_qr_payload;
+    }
+    if (byId('cam2QrFpsLimit') && c2.qr_process_fps_limit != null) {
+        byId('cam2QrFpsLimit').value = String(c2.qr_process_fps_limit);
+    }
+    if (byId('cam2QrBudgetMs') && c2.qr_time_budget_ms != null) {
+        byId('cam2QrBudgetMs').value = String(c2.qr_time_budget_ms);
     }
 
     // Never restore any physical safety confirmation checkboxes.

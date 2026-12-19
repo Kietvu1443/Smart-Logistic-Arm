@@ -1131,10 +1131,14 @@ class UnifiedHmiServer(ThreadingHTTPServer):
                 "conf", "show_qr", "mirror", "use_yolo", "model_path", "sim_qr_payload",
                 "tracker", "requested", "role", "pipeline", "patchcore",
                 "preview_fps_limit", "result_ttl_ms", "max_result_seq_lag",
+                "qr_process_fps_limit", "qr_time_budget_ms", "qr_cooldown_s",
             )
             cfg_kwargs = {k: body[k] for k in allowed_keys if k in body}
             st = self.vision.configure_slot(slot_id, **cfg_kwargs)
-            pref_keys = ("mirror", "conf", "model_path", "sim_qr_payload", "tracker")
+            pref_keys = (
+                "mirror", "conf", "model_path", "sim_qr_payload", "tracker",
+                "qr_process_fps_limit", "qr_time_budget_ms", "qr_cooldown_s",
+            )
             slot_patch = {k: body[k] for k in pref_keys if k in body and body[k] is not None}
             if slot_id == "cam1" and isinstance(body.get("patchcore"), dict):
                 pc_pref = {

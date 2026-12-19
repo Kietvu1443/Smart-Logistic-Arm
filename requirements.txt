@@ -10,3 +10,4 @@ pytest
 requests-mock
 pillow
 numpy
+zxing-cpp==3.2.2

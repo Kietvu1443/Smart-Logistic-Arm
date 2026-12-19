@@ -79,6 +79,9 @@ DEFAULT_UI_PREFS = {
             "backend": None,
             "mirror": False,
             "sim_qr_payload": "P001|HN",
+            "qr_process_fps_limit": 10.0,
+            "qr_time_budget_ms": 80.0,
+            "qr_cooldown_s": 2.0,
         },
     },
     "ui": {
@@ -279,7 +282,7 @@ def _validate_slot_prefs(slot_id, raw, current):
             if forbidden in raw:
                 raise ProtocolError(f"Cam 2 is fixed to QR-only and rejects '{forbidden}'.")
     if slot_id == "cam1":
-        for forbidden in ("show_qr", "sim_qr_payload"):
+        for forbidden in ("show_qr", "sim_qr_payload", "qr_process_fps_limit", "qr_time_budget_ms", "qr_cooldown_s"):
             if forbidden in raw:
                 raise ProtocolError(f"Cam 1 is fixed to Parcel Inspection and rejects '{forbidden}'.")
     if "source_kind" in raw:
@@ -342,6 +345,21 @@ def _validate_slot_prefs(slot_id, raw, current):
             if not isinstance(raw["sim_qr_payload"], str) or len(raw["sim_qr_payload"]) > 128:
                 raise ProtocolError("cam2.sim_qr_payload must be a string <= 128 chars.")
             base["sim_qr_payload"] = raw["sim_qr_payload"]
+        if "qr_process_fps_limit" in raw:
+            v = raw["qr_process_fps_limit"]
+            if type(v) not in (int, float) or not 1.0 <= float(v) <= 30.0:
+                raise ProtocolError("cam2.qr_process_fps_limit must be in 1.0..30.0.")
+            base["qr_process_fps_limit"] = round(float(v), 2)
+        if "qr_time_budget_ms" in raw:
+            v = raw["qr_time_budget_ms"]
+            if type(v) not in (int, float) or not 10.0 <= float(v) <= 250.0:
+                raise ProtocolError("cam2.qr_time_budget_ms must be in 10.0..250.0.")
+            base["qr_time_budget_ms"] = round(float(v), 2)
+        if "qr_cooldown_s" in raw:
+            v = raw["qr_cooldown_s"]
+            if type(v) not in (int, float) or not 0.0 <= float(v) <= 30.0:
+                raise ProtocolError("cam2.qr_cooldown_s must be in 0.0..30.0.")
+            base["qr_cooldown_s"] = round(float(v), 2)
     return base
 
 
