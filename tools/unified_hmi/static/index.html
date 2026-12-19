@@ -346,12 +346,13 @@
                         <span id="visionProvenance" class="badge badge-disconnected">DISCONNECTED</span>
                     </div>
                 </div>
+                <div id="visionDiscoveryFault" class="fault-banner" role="alert" hidden></div>
                 <div id="visionCapDrawer" class="vision-cap-drawer" hidden>
                     <div class="note" style="margin-bottom:4px;">Fixed roles: Cam 1 = Parcel Inspection (YOLO + Tracker + Advisory PatchCore, No QR) · Cam 2 = QR Only (No YOLO/PatchCore)</div>
                     <div style="overflow:auto;">
                         <table class="data-table">
-                            <thead><tr><th>Index</th><th>Backend</th><th>Default</th><th>Supported Modes (W×H @ FPS / FourCC)</th><th>Active Slot</th></tr></thead>
-                            <tbody id="visionCapBody"><tr><td colspan="5" class="note">Click "Scan Cameras" to enumerate real device modes.</td></tr></tbody>
+                            <thead><tr><th>Device</th><th>Index / Backends</th><th>State</th><th>Default</th><th>Supported Modes (W×H @ FPS / FourCC)</th><th>Active Slot</th></tr></thead>
+                            <tbody id="visionCapBody"><tr><td colspan="6" class="note">Discovering cameras…</td></tr></tbody>
                         </table>
                     </div>
                 </div>
@@ -376,7 +377,7 @@
                             <option value="folder">Image Folder (dataset/raw/box)</option>
                             <option value="cam">Real Webcam</option>
                         </select>
-                        <select id="cam1CamIndex" style="display:none;" aria-label="Cam 1 webcam index"><option value="0">Camera 0</option></select>
+                        <select id="cam1CamIndex" style="display:none;" aria-label="Cam 1 webcam index"><option value="">Discovering cameras…</option></select>
                         <button id="cam1Start" class="btn btn-sm btn-primary" type="button">Start</button>
                         <button id="cam1Stop" class="btn btn-sm" type="button">Stop</button>
                         <span class="vision-inline-stat note mono"><span data-i18n="vis_stream_fps">Stream FPS</span>: <strong id="cam1StreamFps">—</strong> · <span data-i18n="vis_frame_age">Frame Age</span>: <strong id="cam1FrameAge">—</strong></span>
@@ -500,7 +501,7 @@
                             <option value="folder">Image Folder (dataset/raw/box)</option>
                             <option value="cam">Real Webcam</option>
                         </select>
-                        <select id="cam2CamIndex" style="display:none;" aria-label="Cam 2 webcam index"><option value="1">Camera 1</option></select>
+                        <select id="cam2CamIndex" style="display:none;" aria-label="Cam 2 webcam index"><option value="">Discovering cameras…</option></select>
                         <button id="cam2Start" class="btn btn-sm btn-primary" type="button">Start</button>
                         <button id="cam2Stop" class="btn btn-sm" type="button">Stop</button>
                         <span class="vision-inline-stat note mono"><span data-i18n="vis_stream_fps">Stream FPS</span>: <strong id="cam2StreamFps">—</strong> · <span data-i18n="vis_frame_age">Frame Age</span>: <strong id="cam2FrameAge">—</strong></span>

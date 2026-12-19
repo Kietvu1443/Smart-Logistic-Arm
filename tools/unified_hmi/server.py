@@ -150,6 +150,7 @@ class UnifiedHmiServer(ThreadingHTTPServer):
                 self.link.auto_connect = False
             if start_background:
                 self.start_background_poller()
+                self.vision.start_camera_watcher(interval_s=3.0)
         except BaseException:
             self.server_close()
             raise
@@ -1081,8 +1082,15 @@ class UnifiedHmiServer(ThreadingHTTPServer):
             return self.vision.status(mjpeg_stats=self.mjpeg_stats())
         if path == "/api/vision/cameras":
             return {"cameras": self.vision.scan_cameras()}
+        if path == "/api/vision/cameras/registry":
+            return self.vision.get_camera_registry(refresh=bool(body.get("refresh", False)))
+        if path == "/api/vision/cameras/scan":
+            return self.vision.start_camera_scan(probe_capabilities=bool(body.get("probe_capabilities", True)))
         if path == "/api/vision/cameras/capabilities":
-            return {"cameras": self.vision.scan_camera_capabilities()}
+            return {
+                "cameras": self.vision.scan_camera_capabilities(),
+                "registry": self.vision.get_camera_registry(refresh=False),
+            }
         if path == "/api/vision/stream-session":
             sid, max_age = self.mint_stream_session(client)
             return {
@@ -1101,6 +1109,7 @@ class UnifiedHmiServer(ThreadingHTTPServer):
             slot_id = body.get("slot")
             kind = body.get("kind", "synthetic")
             value = body.get("value")
+            device_id = body.get("device_id")
             st = self.vision.start_slot(
                 slot_id,
                 kind=kind,
@@ -1110,10 +1119,18 @@ class UnifiedHmiServer(ThreadingHTTPServer):
                 fps=body.get("fps", 30),
                 fourcc=body.get("fourcc"),
                 backend=body.get("backend"),
+                device_id=device_id,
             )
             slot_patch = {"source_kind": kind}
-            if kind == "cam" and value is not None:
-                slot_patch["cam_index"] = int(value)
+            if kind == "cam":
+                if st.get("source_value") is not None:
+                    slot_patch["cam_index"] = int(st["source_value"])
+                elif value is not None:
+                    slot_patch["cam_index"] = int(value)
+                if st.get("device_id"):
+                    slot_patch["device_id"] = st["device_id"]
+                if st.get("device_name"):
+                    slot_patch["device_name"] = st["device_name"]
             for k in ("width", "height", "fps", "fourcc", "backend"):
                 if k in body and body[k] is not None:
                     slot_patch[k] = body[k]

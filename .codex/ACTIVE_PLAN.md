@@ -1,5 +1,12 @@
 # Active plan
 
+- Plan: [Unified HMI Vision Camera Discovery, Shared Registry & Lifecycle Management](plans/2026-12-19-vision-camera-discovery-lifecycle.md)
+- Execution: **Complete** — Shared camera registry (`tools/unified_hmi/camera_registry.py`), Windows-native DirectShow/MF enumeration, canonical `pnp:` deduplication, async scan skipping active streams, explicit states (`AVAILABLE`/`IN_USE`/`BUSY`/`DISCONNECTED`/`ERROR`), `device_id` persistence, idle 2.5 s hotplug sync, EN/VI translations, and all 9 regression scenarios implemented (uncommitted, not pushed).
+- Approval: User requested investigation, fix, and extension into robust camera discovery & lifecycle management on 2026-12-19 (Phase 4 corrective refinement). No new packages; no commit/push; no AI/QR/FSM/firmware/actuation changes.
+- Next action: Review changes and run supervised multi-camera physical verification on real USB cameras when ready. Do not push.
+
+## Prior Unified HMI Vision Tab Layout Redesign & Read-Only Status Fields
+
 - Plan: [Unified HMI Vision Tab Layout Redesign & Read-Only Status Fields](plans/2026-12-19-vision-tab-layout-redesign.md)
 - Execution: **Complete** — Phase 1 (Commit 1 `4e61a6b`) and Phase 2 (Commit 2) complete (`node --check` exit `0`, offline `pytest` `41 passed`, headless Chrome CDP `ALL_CDP_CHECKS_PASSED` with 4 screenshots inspected; `live_core.py` and `stable_tracker.py` untouched). **SYNTHETIC** verified; **HARDWARE** unverified.
 - Approval: Approved on 2026-12-19 for addendum, Option B Cam 2 read-only fields, removal of all 4 duplicate Hardware Profile cards (canonical card in `ws-hardware`), strict 500 ms continuous TTL, and final adjustments. Separate from Phase 4A/4B; no new packages; no hardware actuation/flashing/serial.

@@ -777,3 +777,79 @@ def test_mjpeg_auth_cookie_encode_once_bounds_and_ui_safety(tmp_path):
             http_thread.join(timeout=1.0)
 
 
+def test_camera_registry_endpoints_and_device_id_persistence(tmp_path, monkeypatch):
+    srv = UnifiedHmiServer(
+        port=0,
+        scenarios_dir=tmp_path / "scenarios",
+        state_dir=tmp_path / "state",
+        start_background=False,
+    )
+    try:
+        client = "cam-reg-client"
+        sightings = [
+            {
+                "backend": "dshow",
+                "index": 0,
+                "name": "Integrated Camera",
+                "device_path": r"\\?\usb#vid_5986&pid_217f#001#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\global",
+            },
+            {
+                "backend": "dshow",
+                "index": 1,
+                "name": "USB Macro Cam",
+                "device_path": r"\\?\usb#vid_046d&pid_082d#002#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\global",
+            },
+        ]
+        srv.vision.camera_registry._enumerator = lambda: sightings
+        srv.vision.camera_registry._prober = lambda idx, backend, timeout_s=2.5: {
+            "ok": True,
+            "busy": False,
+            "backend": backend,
+            "resolution": "1280x720",
+            "default": {"width": 1280, "height": 720, "fps": 30.0, "fourcc": "MJPG"},
+            "supported_modes": [{"width": 1280, "height": 720, "fps": 30.0, "fourcc": "MJPG"}],
+        }
+
+        def fake_start(self, kind="synthetic", value=None, width=1280, height=720, fps=30, fourcc=None, backend=None):
+            self.running = True
+            self.source_kind = kind
+            self.source_value = int(value) if value is not None else None
+            self.resolution = f"{width}x{height}"
+            self.negotiated_config = {"width": width, "height": height, "fps": fps, "fourcc": fourcc or "", "backend": backend or "dshow"}
+            return self.status()
+
+        for slot in srv.vision.slots.values():
+            monkeypatch.setattr(slot, "start", fake_start.__get__(slot, type(slot)))
+
+        reg = srv.dispatch_route("/api/vision/cameras/registry", client, {"refresh": True})
+        assert len(reg["cameras"]) == 2
+        usb_cam = reg["cameras"][1]
+
+        # Reversed assignment: cam1 gets USB Macro Cam (index 1) via device_id
+        st1 = srv.dispatch_route(
+            "/api/vision/slots/start",
+            client,
+            {"slot": "cam1", "kind": "cam", "device_id": usb_cam["device_id"], "width": 1280, "height": 720, "fps": 30},
+        )
+        assert st1["device_id"] == usb_cam["device_id"]
+        assert st1["source_value"] == 1
+        saved = srv.profile_store.read_full_saved()["vision"]["cam1"]
+        assert saved["device_id"] == usb_cam["device_id"]
+        assert saved["device_name"] == "USB Macro Cam"
+        assert saved["cam_index"] == 1
+
+        # Async scan endpoint starts cleanly without probing active cam1
+        scan_res = srv.dispatch_route("/api/vision/cameras/scan", client, {"probe_capabilities": True})
+        assert scan_res["started"] is True
+        for _ in range(50):
+            cur = srv.dispatch_route("/api/vision/cameras/registry", client, {"refresh": False})
+            if not cur["scan"]["in_progress"]:
+                break
+            sleep(0.02)
+        assert cur["scan"]["in_progress"] is False
+        assert cur["cameras"][0]["capabilities_probed"] is True
+        assert cur["cameras"][1]["owner_slot"] == "cam1"
+    finally:
+        srv.server_close()
+
+

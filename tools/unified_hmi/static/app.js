@@ -278,7 +278,13 @@ function switchWorkspace(ws, persist = true) {
         savePreferences({ui: {active_workspace: ws}});
     }
     if (typeof syncVisionStreams === 'function') syncVisionStreams();
-    if (ws === 'vision' && typeof refreshVision === 'function') refreshVision(true);
+    if (ws === 'vision') {
+        if (!cameraRegistry.discovered && typeof refreshCameraRegistry === 'function') {
+            refreshCameraRegistry(true);
+        } else if (typeof refreshVision === 'function') {
+            refreshVision(true);
+        }
+    }
 }
 
 for (const pill of document.querySelectorAll('.ws-pill')) {
@@ -1051,7 +1057,19 @@ let streamRenewTimer = null;
 const attachedMjpeg = {cam1: false, cam2: false};
 const mjpegRetries = {cam1: 0, cam2: 0};
 let lastHeatmapSeq = 0;
-let discoveredCaps = [];
+let cameraRegistry = {
+    cameras: [],
+    scan: {state: 'idle', in_progress: false, completed: 0, total: 0, current_device_name: '', error: ''},
+    discovery_error: '',
+    last_discovery_ts: null,
+    discovered: false,
+};
+const selectedCameraRef = {
+    cam1: {device_id: null, cam_index: null, device_name: null},
+    cam2: {device_id: null, cam_index: null, device_name: null},
+};
+const _lastCamSelectSig = {cam1: '', cam2: ''};
+let _camRegistryScanReq = false;
 
 // Honest Estimated Display FPS (full-frame downscaled RGB pixel-change estimate inside rAF; null => "—")
 const browserPresentationFps = {cam1: null, cam2: null};
@@ -1764,13 +1782,206 @@ function renderVision() {
             : t('vis_qr_last_none');
     }
 
+    // Sync shared camera registry (names, indices, explicit states, scan progress, discovery error)
+    if (v.camera_registry && typeof v.camera_registry === 'object') {
+        cameraRegistry = v.camera_registry;
+    }
+    renderCameraRegistry();
+
     syncVisionStreams();
+}
+
+function camStateMeta(state) {
+    switch (state) {
+        case 'AVAILABLE': return {label: t('vis_cam_state_available'), cls: 'badge badge-real'};
+        case 'IN_USE': return {label: t('vis_cam_state_in_use'), cls: 'badge badge-sim'};
+        case 'BUSY': return {label: t('vis_cam_state_busy'), cls: 'badge badge-warn'};
+        case 'DISCONNECTED': return {label: t('vis_cam_state_disconnected'), cls: 'badge badge-danger'};
+        case 'ERROR': return {label: t('vis_cam_state_error'), cls: 'badge badge-danger'};
+        default: return {label: state || '—', cls: 'badge badge-disconnected'};
+    }
+}
+
+function _selectedRegistryEntry(slotId) {
+    const sel = byId(`${slotId}CamIndex`);
+    const cams = Array.isArray(cameraRegistry.cameras) ? cameraRegistry.cameras : [];
+    const val = sel ? sel.value : '';
+    if (val) {
+        const byIdMatch = cams.find(c => c.device_id === val);
+        if (byIdMatch) return byIdMatch;
+    }
+    const ref = selectedCameraRef[slotId];
+    if (ref?.device_id) {
+        const byRef = cams.find(c => c.device_id === ref.device_id);
+        if (byRef) return byRef;
+    }
+    if (ref?.cam_index != null) {
+        return cams.find(c => c.present && Number(c.index) === Number(ref.cam_index)) || null;
+    }
+    return null;
+}
+
+function renderCameraRegistry() {
+    const cams = Array.isArray(cameraRegistry.cameras) ? cameraRegistry.cameras : [];
+    const scan = cameraRegistry.scan || {};
+    const discErr = String(cameraRegistry.discovery_error || '');
+    const presentCount = cams.filter(c => c.present).length;
+
+    const capCount = byId('visionCapCount');
+    if (capCount) capCount.textContent = `(${presentCount})`;
+
+    const scanBtn = byId('visionScanCams');
+    if (scanBtn) {
+        const inProg = Boolean(scan.in_progress || _camRegistryScanReq);
+        scanBtn.disabled = inProg;
+        if (inProg) {
+            const total = Number(scan.total || 0);
+            const done = Number(scan.completed || 0);
+            scanBtn.textContent = total > 0
+                ? `${t('vis_scanning')} (${done}/${total})`
+                : t('vis_scanning');
+        } else {
+            scanBtn.textContent = t('vis_scan_cams');
+        }
+    }
+
+    const discBanner = byId('visionDiscoveryFault');
+    if (discBanner) {
+        if (discErr) {
+            discBanner.hidden = false;
+            discBanner.textContent = `⚠ ${t('vis_discovery_err')}: ${discErr}`;
+        } else {
+            discBanner.hidden = true;
+            discBanner.textContent = '';
+        }
+    }
+
+    const body = byId('visionCapBody');
+    if (body) {
+        if (!cameraRegistry.discovered && !discErr) {
+            body.innerHTML = `<tr><td colspan="6" class="note">${t('vis_discovering_cams')}</td></tr>`;
+        } else if (!cams.length) {
+            body.innerHTML = `<tr><td colspan="6" class="note">${t('vis_no_cams')}</td></tr>`;
+        } else {
+            body.replaceChildren(...cams.map(c => {
+                const tr = document.createElement('tr');
+                const meta = camStateMeta(c.state);
+                const bMap = c.backend_indices || {};
+                const bPairs = Object.entries(bMap).map(([b, i]) => `${b}:${i}`).join(', ') || '—';
+                const idxTxt = c.present && c.index != null ? `[${c.index}] ${bPairs}` : '—';
+                const defTxt = c.default?.width ? `${c.default.width}×${c.default.height}@${c.default.fps || '?'}` : (c.resolution || '—');
+                const modes = (c.supported_modes || []).map(m => `${m.width}×${m.height}@${m.fps || '?'}${m.fourcc ? '/' + m.fourcc : ''}`).join(', ') || '—';
+                const tdName = document.createElement('td');
+                tdName.textContent = c.name || c.device_id;
+                if (c.last_error) {
+                    const errDiv = document.createElement('div');
+                    errDiv.className = 'note';
+                    errDiv.style.color = '#ff8080';
+                    errDiv.style.fontSize = '11px';
+                    errDiv.textContent = c.last_error;
+                    tdName.appendChild(errDiv);
+                }
+                const tdIdx = document.createElement('td');
+                tdIdx.className = 'mono';
+                tdIdx.textContent = idxTxt;
+                const tdState = document.createElement('td');
+                const badge = document.createElement('span');
+                badge.className = meta.cls;
+                badge.textContent = meta.label;
+                tdState.appendChild(badge);
+                const tdDef = document.createElement('td');
+                tdDef.className = 'mono';
+                tdDef.textContent = defTxt;
+                const tdModes = document.createElement('td');
+                tdModes.className = 'mono';
+                tdModes.textContent = modes;
+                const tdOwner = document.createElement('td');
+                tdOwner.textContent = c.owner_slot || '—';
+                tr.append(tdName, tdIdx, tdState, tdDef, tdModes, tdOwner);
+                return tr;
+            }));
+        }
+    }
+
+    for (const slotId of ['cam1', 'cam2']) {
+        const sel = byId(`${slotId}CamIndex`);
+        if (!sel) continue;
+        const ref = selectedCameraRef[slotId];
+        const liveSlot = (visionStatus.slots || {})[slotId] || {};
+        // Determine desired canonical device_id without silently substituting another device
+        let desiredId = '';
+        if (liveSlot.running && liveSlot.source_kind === 'cam' && liveSlot.device_id) {
+            desiredId = liveSlot.device_id;
+            ref.device_id = liveSlot.device_id;
+            ref.cam_index = liveSlot.source_value;
+            ref.device_name = liveSlot.device_name || ref.device_name;
+        } else if (ref.device_id) {
+            desiredId = ref.device_id;
+        } else if (ref.cam_index != null) {
+            const matchByIdx = cams.find(c => c.present && Number(c.index) === Number(ref.cam_index));
+            if (matchByIdx) {
+                desiredId = matchByIdx.device_id;
+            }
+        } else if (cams.length) {
+            const presentCams = cams.filter(c => c.present);
+            const fallback = slotId === 'cam1'
+                ? presentCams[0]
+                : (presentCams[1] || presentCams[0]);
+            if (fallback) desiredId = fallback.device_id;
+        }
+
+        const options = [];
+        for (const c of cams) {
+            const idxPart = c.present && c.index != null ? `[${c.index}]` : '[—]';
+            const meta = camStateMeta(c.state);
+            const ownerPart = c.owner_slot ? ` (${c.owner_slot})` : '';
+            const label = `${idxPart} ${c.name} · ${meta.label}${ownerPart}`;
+            const disabled = Boolean(c.owner_slot && c.owner_slot !== slotId);
+            options.push({value: c.device_id, label, disabled});
+        }
+        // Keep explicit DISCONNECTED entry if saved device_id is no longer in registry at all
+        if (desiredId && !cams.some(c => c.device_id === desiredId) && cameraRegistry.discovered) {
+            const missingName = ref.device_name || desiredId;
+            options.push({
+                value: desiredId,
+                label: `[—] ${missingName} · ${t('vis_cam_state_disconnected')}`,
+                disabled: false,
+            });
+        }
+        if (!options.length) {
+            options.push({
+                value: '',
+                label: cameraRegistry.discovered ? t('vis_no_cams') : t('vis_discovering_cams'),
+                disabled: true,
+            });
+        }
+
+        const sig = JSON.stringify({options, desiredId});
+        if (_lastCamSelectSig[slotId] !== sig) {
+            _lastCamSelectSig[slotId] = sig;
+            sel.replaceChildren(...options.map(o => {
+                const opt = new Option(o.label, o.value);
+                opt.disabled = Boolean(o.disabled);
+                return opt;
+            }));
+            if (desiredId && options.some(o => o.value === desiredId)) {
+                sel.value = desiredId;
+            } else if (options.length) {
+                sel.value = options[0].value;
+            }
+            populateModeOptions(slotId, sel.value);
+        }
+    }
 }
 
 window.__kiloVisionHelpers = {
     evaluateCam1State,
     evaluateCam2State,
     formatQrContractText,
+    renderCameraRegistry,
+    getCameraRegistry() {
+        return cameraRegistry;
+    },
     applyStatusForTest(status) {
         visionStatus = status;
         renderVision();
@@ -1789,12 +2000,29 @@ window.__kiloVisionHelpers = {
         slotStartedAtMs.cam2 = null;
         slotLastProgress.cam1 = {seq: -1, atMs: null};
         slotLastProgress.cam2 = {seq: -1, atMs: null};
+        _lastCamSelectSig.cam1 = '';
+        _lastCamSelectSig.cam2 = '';
     },
     pushLogForTest(entry) {
         serialLogs.push(entry);
         renderLogs();
     },
 };
+
+async function refreshCameraRegistry(refresh = false) {
+    try {
+        const res = await post('/api/vision/cameras/registry', {refresh: Boolean(refresh)}, 8000);
+        cameraRegistry = res;
+        visionStatus.camera_registry = res;
+        renderCameraRegistry();
+    } catch (err) {
+        cameraRegistry = {
+            ...cameraRegistry,
+            discovery_error: err.message || 'Camera discovery request failed.',
+        };
+        renderCameraRegistry();
+    }
+}
 
 async function refreshVision(force = false) {
     if (!force && visionInFlightCount > 0) return;
@@ -1813,10 +2041,12 @@ async function refreshVision(force = false) {
     }
 }
 
-function populateModeOptions(slotId, camIndex) {
+function populateModeOptions(slotId, deviceIdOrIdx) {
     const sel = byId(`${slotId}ModeSelect`);
     if (!sel) return;
-    const cap = discoveredCaps.find(c => Number(c.index) === Number(camIndex));
+    const cams = Array.isArray(cameraRegistry.cameras) ? cameraRegistry.cameras : [];
+    const cap = cams.find(c => c.device_id === deviceIdOrIdx)
+        || (deviceIdOrIdx !== '' && !Number.isNaN(Number(deviceIdOrIdx)) ? cams.find(c => Number(c.index) === Number(deviceIdOrIdx)) : null);
     const modes = cap?.supported_modes?.length
         ? cap.supported_modes
         : [{width: 1280, height: 720, fps: 30, fourcc: ''}, {width: 640, height: 480, fps: 30, fourcc: ''}, {width: 1920, height: 1080, fps: 30, fourcc: ''}];
@@ -1830,44 +2060,30 @@ function populateModeOptions(slotId, camIndex) {
 }
 
 byId('visionScanCams').addEventListener('click', async () => {
-    const btn = byId('visionScanCams');
-    btn.disabled = true;
-    note('Scanning camera capabilities...');
+    if (_camRegistryScanReq || cameraRegistry.scan?.in_progress) return;
+    _camRegistryScanReq = true;
+    layoutCfg.visionCapOpen = true;
+    applyDisclosure('visionCapToggle', 'visionCapDrawer', 'visionCapCaret', true);
+    saveLayout();
+    renderCameraRegistry();
+    note('Scanning cameras...');
     try {
-        const res = await post('/api/vision/cameras/capabilities', {}, 15000);
-        discoveredCaps = res.cameras || [];
-        const body = byId('visionCapBody');
-        if (body) {
-            if (!discoveredCaps.length) {
-                body.innerHTML = '<tr><td colspan="5" class="note">No physical webcams found.</td></tr>';
-            } else {
-                body.replaceChildren(...discoveredCaps.map(c => {
-                    const tr = document.createElement('tr');
-                    const modes = (c.supported_modes || []).map(m => `${m.width}×${m.height}@${m.fps || '?'}${m.fourcc ? '/' + m.fourcc : ''}`).join(', ') || '—';
-                    tr.innerHTML = `<td class="mono">${c.index}</td><td>${c.backend || '—'}</td><td class="mono">${c.resolution || '—'}</td><td class="mono">${modes}</td><td>${c.active_slot || '—'}</td>`;
-                    return tr;
-                }));
-            }
+        const res = await post('/api/vision/cameras/scan', {probe_capabilities: true}, 10000);
+        if (res.registry) {
+            cameraRegistry = res.registry;
+            visionStatus.camera_registry = res.registry;
         }
-        for (const slotId of ['cam1', 'cam2']) {
-            const sel = byId(`${slotId}CamIndex`);
-            if (!sel) continue;
-            const prev = sel.value;
-            sel.replaceChildren(...discoveredCaps.map(c => new Option(`Cam ${c.index} (${c.resolution}, ${c.backend || '?'})`, String(c.index))));
-            if (!sel.options.length) sel.add(new Option('No webcam found', slotId === 'cam1' ? '0' : '1'));
-            else if (discoveredCaps.some(c => String(c.index) === prev)) sel.value = prev;
-            populateModeOptions(slotId, sel.value);
+        if (res.started === false) {
+            note('Camera scan already in progress.');
+        } else {
+            note('Camera scan started (active streams are skipped).');
         }
-        const capCount = byId('visionCapCount');
-        if (capCount) capCount.textContent = `(${discoveredCaps.length})`;
-        layoutCfg.visionCapOpen = true;
-        applyDisclosure('visionCapToggle', 'visionCapDrawer', 'visionCapCaret', true);
-        saveLayout();
-        note(discoveredCaps.length ? `Enumerated ${discoveredCaps.length} camera(s).` : 'No webcam found.');
     } catch (err) {
         note(err.message);
     } finally {
-        btn.disabled = false;
+        _camRegistryScanReq = false;
+        renderCameraRegistry();
+        refreshVision(true);
     }
 });
 
@@ -1892,19 +2108,52 @@ function wireSlotCommonControls(slotId) {
     }
     if (camSel) {
         camSel.addEventListener('change', () => {
-            populateModeOptions(slotId, camSel.value);
-            if (profileHydrated) savePreferences({vision: {[slotId]: {cam_index: Number(camSel.value) || 0}}});
+            const devId = camSel.value;
+            const entry = (cameraRegistry.cameras || []).find(c => c.device_id === devId);
+            selectedCameraRef[slotId] = {
+                device_id: devId || null,
+                cam_index: entry && entry.index != null ? Number(entry.index) : null,
+                device_name: entry?.name || selectedCameraRef[slotId].device_name || null,
+            };
+            populateModeOptions(slotId, devId);
+            if (profileHydrated) {
+                const patch = {};
+                if (devId) patch.device_id = devId;
+                if (entry?.name) patch.device_name = entry.name;
+                if (entry && entry.index != null) patch.cam_index = Number(entry.index);
+                savePreferences({vision: {[slotId]: patch}});
+            }
         });
     }
     byId(`${slotId}Start`).addEventListener('click', async () => {
         try {
             setSlotUiFault(slotId, null);
             const kind = byId(`${slotId}SourceKind`).value;
-            const value = kind === 'cam' ? Number(byId(`${slotId}CamIndex`).value) : null;
+            let value = null;
+            let device_id = null;
+            let backend = null;
+            if (kind === 'cam') {
+                const selVal = byId(`${slotId}CamIndex`)?.value || '';
+                const entry = (cameraRegistry.cameras || []).find(c => c.device_id === selVal) || _selectedRegistryEntry(slotId);
+                if (!selVal) {
+                    throw new Error(t('vis_no_cams'));
+                }
+                if (entry && !entry.present) {
+                    throw new Error(`Camera '${entry.name || entry.device_id}' is disconnected.`);
+                }
+                if (!entry && cameraRegistry.discovered) {
+                    throw new Error(`Camera '${selectedCameraRef[slotId].device_name || selVal}' is disconnected.`);
+                }
+                if (entry && entry.owner_slot && entry.owner_slot !== slotId) {
+                    throw new Error(`Camera '${entry.name}' (${t('vis_cam_in_use_by')} ${entry.owner_slot}).`);
+                }
+                device_id = entry ? entry.device_id : selVal;
+                value = entry && entry.index != null ? Number(entry.index) : null;
+                backend = entry?.backend || null;
+            }
             const mode = parseModeValue(byId(`${slotId}ModeSelect`).value);
-            const cap = discoveredCaps.find(c => Number(c.index) === value);
             await ensureStreamSession();
-            await post('/api/vision/slots/start', {slot: slotId, kind, value, ...mode, backend: kind === 'cam' ? (cap?.backend || null) : null}, 10000);
+            await post('/api/vision/slots/start', {slot: slotId, kind, value, device_id, ...mode, backend}, 10000);
             await refreshVision(true);
         } catch (err) {
             setSlotUiFault(slotId, err.message);
@@ -2254,7 +2503,12 @@ function hydrateInputsFromProfile(state) {
         byId('cam1SourceKind').value = c1.source_kind;
         if (byId('cam1CamIndex')) byId('cam1CamIndex').style.display = c1.source_kind === 'cam' ? 'inline-block' : 'none';
     }
-    if (byId('cam1CamIndex') && c1.cam_index != null) byId('cam1CamIndex').value = String(c1.cam_index);
+    selectedCameraRef.cam1 = {
+        device_id: c1.device_id || null,
+        cam_index: c1.cam_index != null ? Number(c1.cam_index) : null,
+        device_name: c1.device_name || null,
+    };
+    _lastCamSelectSig.cam1 = '';
     if (byId('cam1ModelSelect') && Array.isArray(state.available_models) && state.available_models.length) {
         byId('cam1ModelSelect').replaceChildren(...state.available_models.map(m => new Option(m, m)));
     }
@@ -2301,7 +2555,12 @@ function hydrateInputsFromProfile(state) {
         byId('cam2SourceKind').value = c2.source_kind;
         if (byId('cam2CamIndex')) byId('cam2CamIndex').style.display = c2.source_kind === 'cam' ? 'inline-block' : 'none';
     }
-    if (byId('cam2CamIndex') && c2.cam_index != null) byId('cam2CamIndex').value = String(c2.cam_index);
+    selectedCameraRef.cam2 = {
+        device_id: c2.device_id || null,
+        cam_index: c2.cam_index != null ? Number(c2.cam_index) : null,
+        device_name: c2.device_name || null,
+    };
+    _lastCamSelectSig.cam2 = '';
     if (byId('cam2Mirror') && c2.mirror != null) byId('cam2Mirror').checked = Boolean(c2.mirror);
     if (byId('cam2SimQr') && (c2.sim_qr_payload ?? vis.sim_qr_payload) != null) {
         byId('cam2SimQr').value = c2.sim_qr_payload ?? vis.sim_qr_payload;
@@ -2483,6 +2742,7 @@ clearAllSafetyCheckboxes();
     await refreshHomeTransition();
     await refreshSystem();
     await refreshScale();
+    await refreshCameraRegistry(true);
     await refreshVision();
     await refreshOperations();
     document.body.dataset.hmiReady = '1';
@@ -2501,5 +2761,12 @@ setInterval(() => {
     const c1 = visionStatus.slots?.cam1 || {};
     const c2 = visionStatus.slots?.cam2 || {};
     const anyLoading = c1.yolo_state === 'LOADING' || c1.patchcore?.state === 'LOADING';
-    if (c1.running || c2.running || anyLoading) refreshVision();
+    const scanActive = Boolean(cameraRegistry.scan?.in_progress);
+    if (c1.running || c2.running || anyLoading || scanActive) refreshVision();
 }, 200);
+
+// Lightweight idle hotplug sync so USB camera insert/remove updates selectors even when stopped
+setInterval(() => {
+    if (document.visibilityState !== 'visible' || activeWorkspace !== 'vision') return;
+    refreshVision();
+}, 2500);

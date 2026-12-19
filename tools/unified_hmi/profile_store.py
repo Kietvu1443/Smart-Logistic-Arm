@@ -44,6 +44,8 @@ DEFAULT_UI_PREFS = {
         "cam1": {
             "source_kind": "synthetic",
             "cam_index": 0,
+            "device_id": None,
+            "device_name": None,
             "width": 1280,
             "height": 720,
             "fps": 30,
@@ -72,6 +74,8 @@ DEFAULT_UI_PREFS = {
         "cam2": {
             "source_kind": "synthetic",
             "cam_index": 1,
+            "device_id": None,
+            "device_name": None,
             "width": 1280,
             "height": 720,
             "fps": 30,
@@ -293,6 +297,22 @@ def _validate_slot_prefs(slot_id, raw, current):
         if type(raw["cam_index"]) is not int or not 0 <= raw["cam_index"] <= 32:
             raise ProtocolError(f"{slot_id}.cam_index must be an integer in 0..32.")
         base["cam_index"] = raw["cam_index"]
+    if "device_id" in raw:
+        v = raw["device_id"]
+        if v is None or v == "":
+            base["device_id"] = None
+        elif isinstance(v, str) and len(v) <= 256 and "\x00" not in v:
+            base["device_id"] = v.strip() or None
+        else:
+            raise ProtocolError(f"{slot_id}.device_id must be null or a string <= 256 chars.")
+    if "device_name" in raw:
+        v = raw["device_name"]
+        if v is None or v == "":
+            base["device_name"] = None
+        elif isinstance(v, str) and len(v) <= 128 and "\x00" not in v:
+            base["device_name"] = v.strip() or None
+        else:
+            raise ProtocolError(f"{slot_id}.device_name must be null or a string <= 128 chars.")
     for dim in ("width", "height"):
         if dim in raw:
             v = raw[dim]

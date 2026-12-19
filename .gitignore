@@ -25,4 +25,7 @@ tools/live_detect_settings.json
 /.env
 /.kilo-hmi/
 dataset/
-.codex/
+.codex
+backup/
+.review-pytest-*/
+*.lock

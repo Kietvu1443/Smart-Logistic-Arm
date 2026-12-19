@@ -35,6 +35,7 @@ from qr.staged_decoder import (
 from tools.live_core import FrameSource, clamp_conf, draw, probe_camera_capabilities, probe_cameras
 from tools.patchcore_dataset import extract_square_crop
 from tools.unified_hmi.arbiter import Provenance
+from tools.unified_hmi.camera_registry import CameraRegistry
 from tools.unified_hmi.stable_tracker import StableBoxTracker
 
 
@@ -351,6 +352,8 @@ class CameraSlot:
         self.provenance = Provenance.DISCONNECTED
         self.source_kind = None   # "synthetic" | "folder" | "cam"
         self.source_value = None
+        self.device_id = None
+        self.device_name = None
         self.mirror = False
         self.requested_config = {"width": 1280, "height": 720, "fps": 30.0, "fourcc": "", "backend": ""}
         self.negotiated_config = {"width": 0, "height": 0, "fps": 0.0, "fourcc": "", "backend": ""}
@@ -2002,6 +2005,8 @@ class CameraSlot:
                 "running": self.running,
                 "source_kind": self.source_kind,
                 "source_value": self.source_value,
+                "device_id": self.device_id,
+                "device_name": self.device_name,
                 "mirror": self.mirror,
                 "use_yolo": self.use_yolo if self.role == ROLE_INSPECTION else False,
                 "yolo_state": self.yolo_state if self.role == ROLE_INSPECTION else "UNLOADED",
@@ -2041,13 +2046,28 @@ class CameraSlot:
 class VisionService:
     """Manages fixed-role Cam 1 (inspection) and Cam 2 (QR only) slots plus legacy aliases."""
 
-    def __init__(self, arbiter, root_dir=None, cfg=None, detector_factory=None, patchcore_factory=None, qr_decoder=None):
+    def __init__(
+        self,
+        arbiter,
+        root_dir=None,
+        cfg=None,
+        detector_factory=None,
+        patchcore_factory=None,
+        qr_decoder=None,
+        camera_registry=None,
+        camera_enumerator=None,
+        capability_prober=None,
+    ):
         self.arbiter = arbiter
         self.root_dir = Path(root_dir) if root_dir else Path(__file__).resolve().parents[2]
         self.cfg = cfg or load_config(self.root_dir / "config.yaml")
         self._detector_factory = detector_factory
         self._patchcore_factory = patchcore_factory
         self._qr_decoder = qr_decoder
+        self.camera_registry = camera_registry or CameraRegistry(
+            enumerator=camera_enumerator,
+            capability_prober=capability_prober,
+        )
         self._gpu_lock = Lock()
         self._lock = RLock()
         self._scan_lock = RLock()
@@ -2254,35 +2274,135 @@ class VisionService:
 
             self._sync_legacy_mirror_attrs()
 
-    def start_slot(self, slot, kind="synthetic", value=None, width=1280, height=720, fps=30, fourcc=None, backend=None):
-        slot_id = _validate_slot_id(slot)
-        if kind == "cam":
-            try:
-                idx = int(value if value is not None else 0)
-            except (TypeError, ValueError) as exc:
-                raise ProtocolError("Camera index must be an integer.") from exc
-            other_active = self._active_cam_entries(exclude_slot=slot_id)
-            if idx in other_active and other_active[idx][0] is not None:
-                raise ProtocolError(f"Camera {idx} is already in use by {other_active[idx][0]}.")
-            value = idx
-        st = self.slots[slot_id].start(
-            kind=kind, value=value, width=width, height=height, fps=fps, fourcc=fourcc, backend=backend
+    def _active_slots_snapshot(self):
+        """Return currently active physical camera ownership info for CameraRegistry."""
+        out = {}
+        with self._lock:
+            for slot_id, slot in self.slots.items():
+                if slot.running and slot.source_kind == "cam":
+                    st = slot.negotiated_config
+                    out[slot_id] = {
+                        "device_id": slot.device_id,
+                        "name": slot.device_name,
+                        "index": slot.source_value if isinstance(slot.source_value, int) else None,
+                        "backend": (st.get("backend") or slot.requested_config.get("backend") or "dshow"),
+                        "resolution": slot.resolution or "",
+                        "negotiated": dict(st) if isinstance(st, dict) else {},
+                    }
+        return out
+
+    def _on_active_camera_unplugged(self, slot_id, device_id, name):
+        slot = self.slots.get(slot_id)
+        if slot is None:
+            return
+        with slot._lock:
+            if slot.running and slot.source_kind == "cam" and (slot.device_id == device_id or slot.device_id is None):
+                slot.error = f"Camera '{name or device_id}' disconnected."
+
+    def get_camera_registry(self, refresh=False):
+        if refresh:
+            return self.camera_registry.discover(
+                active_slots_provider=self._active_slots_snapshot,
+                on_active_unplug=self._on_active_camera_unplugged,
+            )
+        return self.camera_registry.snapshot(active_slots_provider=self._active_slots_snapshot)
+
+    def start_camera_scan(self, probe_capabilities=True):
+        return self.camera_registry.start_async_scan(
+            probe_capabilities=probe_capabilities,
+            active_slots_provider=self._active_slots_snapshot,
+            on_active_unplug=self._on_active_camera_unplugged,
         )
+
+    def start_camera_watcher(self, interval_s=3.0):
+        self.camera_registry.start_watcher(
+            interval_s=interval_s,
+            active_slots_provider=self._active_slots_snapshot,
+            on_active_unplug=self._on_active_camera_unplugged,
+        )
+
+    def stop_camera_watcher(self):
+        self.camera_registry.stop_watcher()
+
+    def start_slot(self, slot, kind="synthetic", value=None, width=1280, height=720, fps=30, fourcc=None, backend=None, device_id=None):
+        slot_id = _validate_slot_id(slot)
+        resolved_id = None
+        resolved_name = None
+        resolved_backend = backend
+        if kind == "cam":
+            idx_arg = value
+            if idx_arg is not None:
+                try:
+                    idx_arg = int(idx_arg)
+                except (TypeError, ValueError) as exc:
+                    raise ProtocolError("Camera index must be an integer.") from exc
+            elif not device_id:
+                idx_arg = 0
+            # Legacy test guard (when tests set VisionService.running/source_value directly)
+            other_active = self._active_cam_entries(exclude_slot=slot_id)
+            if idx_arg is not None and idx_arg in other_active and other_active[idx_arg][0] is not None:
+                raise ProtocolError(f"Camera {idx_arg} is already in use by {other_active[idx_arg][0]}.")
+            resolved_id, resolved_name, resolved_backend, resolved_idx = self.camera_registry.resolve_device_for_start(
+                slot_id,
+                device_id=device_id,
+                index=idx_arg,
+                backend=backend,
+                active_slots_provider=self._active_slots_snapshot,
+            )
+            value = resolved_idx
+        try:
+            st = self.slots[slot_id].start(
+                kind=kind, value=value, width=width, height=height, fps=fps, fourcc=fourcc, backend=resolved_backend
+            )
+        except Exception as exc:
+            if kind == "cam" and resolved_id:
+                msg = str(exc)
+                if "open" in msg.lower() or "busy" in msg.lower() or "use" in msg.lower():
+                    self.camera_registry.mark_device_busy(resolved_id, msg)
+                else:
+                    self.camera_registry.mark_device_error(resolved_id, msg)
+            raise
+        if kind == "cam":
+            self.slots[slot_id].device_id = resolved_id
+            self.slots[slot_id].device_name = resolved_name
+            self.camera_registry.claim_device(
+                slot_id,
+                resolved_id,
+                backend=resolved_backend or st.get("negotiated", {}).get("backend") or "dshow",
+                index=value,
+                name=resolved_name,
+                resolution=st.get("resolution") or "",
+                negotiated=st.get("negotiated"),
+            )
+            st = self.slots[slot_id].status()
+        else:
+            self.slots[slot_id].device_id = None
+            self.slots[slot_id].device_name = None
+            self.camera_registry.release_device(slot_id)
         self._legacy_active_slot = slot_id
         self._sync_legacy_mirror_attrs()
         return st
 
     def stop_slot(self, slot=None):
         if slot is None:
-            out = {sid: self.slots[sid].stop() for sid in VALID_SLOTS}
+            out = {}
+            for sid in VALID_SLOTS:
+                out[sid] = self.slots[sid].stop()
+                self.slots[sid].device_id = None
+                self.slots[sid].device_name = None
+                self.camera_registry.release_device(sid)
             self._sync_legacy_mirror_attrs()
             return {"slots": out}
         slot_id = _validate_slot_id(slot)
         st = self.slots[slot_id].stop()
+        self.slots[slot_id].device_id = None
+        self.slots[slot_id].device_name = None
+        self.camera_registry.release_device(slot_id)
         self._sync_legacy_mirror_attrs()
         return st
 
     def close(self):
+        self.stop_camera_watcher()
         self.stop_slot(None)
         self.slots[SLOT_CAM1].unload_all_models()
         self._sync_legacy_mirror_attrs()
@@ -2318,6 +2438,7 @@ class VisionService:
             "provenance": self.arbiter.provenance["vision"],
             "available_models": self.list_models(),
             "available_patchcore_models": self.list_patchcore_models(),
+            "camera_registry": self.camera_registry.snapshot(active_slots_provider=self._active_slots_snapshot),
             "slots": {sid: self.slots[sid].status() for sid in VALID_SLOTS},
         }
         if mjpeg_stats is not None:
