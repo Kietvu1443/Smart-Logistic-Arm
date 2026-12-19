@@ -1,9 +1,9 @@
 # Active plan
 
 - Plan: [Dual-Camera Vision Upgrade (Cam 1 Inspection + Cam 2 QR)](plans/2026-12-19-vision-dual-cam-upgrade.md)
-- Execution: **Step 3A.1 & Phase 3B In Progress** (Phase 3A committed as `b36bf84`; Phase 2.1 committed as `03ca2bb`). Step 3A.1 is benchmark validation (NOT a new roadmap phase). `test_hx711_weight_window.py` tracked as an unresolved pre-existing regression (header moved to `firmware/old/hx711_test/src/weight_window.h` in `f1f62aa`; not modified on this branch).
-- Approval: Approved on 2026-12-19 for frozen Phase 0–4 roadmap, **Phase 2** (`1d5b5bc`), **Phase 2.1** (`03ca2bb`), **Phase 3A** (`b36bf84`), **Step 3A.1** (benchmark validation), and **Phase 3B** (Web QR Pilot ONLY). Phase 4 requires separate explicit approval. No flashing/serial/actuation.
-- Next action: Complete Step 3A.1 (commit 1) and Phase 3B (commit 2), then STOP and await explicit user approval before Phase 4.
+- Execution: **Step 3A.1 (`e477e49`) & Phase 3B Complete** (Phase 3A committed as `b36bf84`; Phase 2.1 committed as `03ca2bb`). Step 3A.1 (benchmark validation, NOT a new roadmap phase) froze `tests/fixtures/qr_hard/` (`n=40`, `seed=17023`, `staged_hybrid` `18/30 = 60.00%` vs `zxing_cpp` `16/30 = 53.33%`, `cv2_aruco` `7/30`, `cv2_baseline` `1/30`, `0` false accepts; `qr_real/` `n=0`). Phase 3B integrated `StagedQRDecoder` into Web QR Pilot (`tools/qr_pilot_web.py` + `tools/qr_pilot_web/*`): native-resolution JPEG Q=0.85, authoritative `BarcodeDetector` fast-path hint + shared `frame_id` fallback, diagnostics/quality badge/crop preview, camera conflict/disconnect handling; `node --check` exit `0`, backend offline QR `9 passed, 2 deselected`, Cam 2 gate `PASS` (`ratio=0.9740`, `327` frames), desktop `220 passed, 30 deselected`, frozen-path diff empty. `test_hx711_weight_window.py` remains an unresolved pre-existing regression (moved to `firmware/old/hx711_test/src/weight_window.h` in `f1f62aa`; not modified on this branch).
+- Approval: Approved on 2026-12-19 for frozen Phase 0–4 roadmap, **Phase 2** (`1d5b5bc`), **Phase 2.1** (`03ca2bb`), **Phase 3A** (`b36bf84`), **Step 3A.1** (`e477e49`), and **Phase 3B** (Web QR Pilot ONLY). Phase 4 requires separate explicit approval. No flashing/serial/actuation.
+- Next action: STOP and await explicit user approval before starting Phase 4.
 
 ## Prior Unified HMI Camera Scan Timeout, OpenCV Warning Spam & Client Disconnect Fix
 

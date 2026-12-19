@@ -48,12 +48,35 @@
               <option value="">Default camera</option>
             </select>
           </div>
+          <div class="camera-resolution">
+            <label for="camera-resolution">Resolution</label>
+            <select id="camera-resolution">
+              <option value="native" selected>Native / Auto</option>
+              <option value="1920x1080">1920 × 1080</option>
+              <option value="1280x720">1280 × 720</option>
+              <option value="640x480">640 × 480</option>
+            </select>
+          </div>
           <button id="camera-toggle" type="button">Start camera</button>
+        </div>
+        <div class="camera-options">
+          <label class="toggle"><input id="enhanced-scan" type="checkbox" checked> Enhanced scan</label>
+          <label class="toggle"><input id="show-crop" type="checkbox"> Processed crop preview</label>
+          <span id="detector-mode" class="meta-pill">Server staged decoder</span>
         </div>
         <div class="feed" id="camera-preview" hidden>
           <video id="camera-video" aria-label="Live camera preview" autoplay muted playsinline></video>
           <canvas id="camera-overlay" aria-hidden="true"></canvas>
         </div>
+        <div id="camera-diagnostics" class="diagnostics" hidden>
+          <span id="camera-metrics">—</span>
+          <span id="quality-badge" class="badge">GOOD</span>
+          <span id="decoder-meta">—</span>
+        </div>
+        <figure id="crop-preview-wrap" class="crop-preview" hidden>
+          <img id="crop-preview" alt="Processed QR crop preview">
+          <figcaption>Processed crop sent for decode</figcaption>
+        </figure>
         <p id="scan-status" role="status">Camera is off.</p>
         <dl id="result" hidden>
           <dt>Parcel ID</dt><dd id="parcel-id"></dd>

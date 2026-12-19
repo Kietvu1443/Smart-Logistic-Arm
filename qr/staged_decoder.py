@@ -2,9 +2,10 @@
 
 Design principles:
 - Zero guessing or parcel ID reconstruction: every decoded string passes strict validation.
-- Bounded latency: checks monotonic time budget before every pass and marks overruns honestly.
-- Multi-pass calls on one frame share a single frame_id and count as ONE attempt toward
-  the backend contract (QR_ATTEMPT_LIMIT = 3).
+- Bounded latency: checks monotonic time budget (SOFT deadline — native C++ calls inside
+  zxing-cpp / OpenCV are not forcibly interrupted mid-call) before every pass and marks overruns honestly.
+- Multi-pass calls on one frame (and browser BarcodeDetector hint + server fallback sharing
+  the same frame_id) count as ONE attempt toward the backend contract (QR_ATTEMPT_LIMIT = 3).
 - Multi-frame sharpness recovery and duplicate cooldown are strictly scoped to
   (camera_session_id, parcel_boundary_id) and reset on any boundary change.
 - Leaves qr/decoder.py and qr/dynamic.py unchanged for backward compatibility.
@@ -264,6 +265,8 @@ class StagedQRDecoder:
         self._last_valid_payload: str = ""
         self._last_valid_ts: float = 0.0
         self._attempts_used: int = 0
+        self._seen_frame_ids: deque[str] = deque(maxlen=256)
+        self._seen_frame_id_set: set[str] = set()
 
     def reset(self, *, session_id: int | None = None, parcel_boundary_id: str | None = None) -> None:
         self._active_session_id = session_id
@@ -272,6 +275,22 @@ class StagedQRDecoder:
         self._last_valid_payload = ""
         self._last_valid_ts = 0.0
         self._attempts_used = 0
+        self._seen_frame_ids.clear()
+        self._seen_frame_id_set.clear()
+
+    def _record_frame_attempt(self, fid: str) -> None:
+        """Count distinct frame_id values so browser hint + server fallback = 1 attempt."""
+        if not fid:
+            self._attempts_used += 1
+            return
+        if fid in self._seen_frame_id_set:
+            return
+        if len(self._seen_frame_ids) == self._seen_frame_ids.maxlen:
+            oldest = self._seen_frame_ids.popleft()
+            self._seen_frame_id_set.discard(oldest)
+        self._seen_frame_ids.append(fid)
+        self._seen_frame_id_set.add(fid)
+        self._attempts_used += 1
 
     def _ensure_scope(self, session_id: int, parcel_boundary_id: str) -> None:
         if session_id != self._active_session_id or parcel_boundary_id != self._active_boundary_id:
@@ -375,6 +394,41 @@ class StagedQRDecoder:
             recovered_from_prior_frame=recovered,
         )
 
+    def validate_external_hint(
+        self,
+        raw_text: str,
+        *,
+        bounds: np.ndarray | None = None,
+        method: str = "browser_barcode_detector",
+        camera_session_id: int = 0,
+        frame_seq: int = 0,
+        parcel_boundary_id: str = "default",
+        frame_id: str | None = None,
+        now_s: float | None = None,
+        quality: QualityAssessment | None = None,
+    ) -> StagedDecodeResult:
+        """Authoritatively validate a browser BarcodeDetector hint on the server.
+
+        Counts the frame_id once toward QR_ATTEMPT_LIMIT so a hint followed by a
+        server JPEG fallback for the same frame_id never double-counts attempts.
+        """
+        t0 = time.perf_counter()
+        cur_s = time.monotonic() if now_s is None else float(now_s)
+        fid = frame_id or str(uuid4())
+        self._ensure_scope(camera_session_id, parcel_boundary_id)
+        self._record_frame_attempt(fid)
+        qa = quality or QualityAssessment(QUALITY_GOOD, 0.0, 0.0)
+        st, pid, leg = validate_payload(
+            raw_text, hostname=self.hostname, origin_to_zone=self.origin_to_zone, mode=self.mode
+        )
+        return self._finalize(
+            status=st, raw_text=(raw_text or ""), public_id=pid, legacy=leg, bounds=bounds,
+            method=method, stage="browser_fast_path", t0=t0, passes=1,
+            budget_exceeded=False, qa=qa,
+            session_id=camera_session_id, frame_seq=frame_seq,
+            parcel_boundary_id=parcel_boundary_id, frame_id=fid, now_s=cur_s,
+        )
+
     def decode(
         self,
         frame: np.ndarray,
@@ -385,13 +439,14 @@ class StagedQRDecoder:
         frame_id: str | None = None,
         now_s: float | None = None,
         enable_multiframe: bool = True,
+        enhanced: bool = True,
     ) -> StagedDecodeResult:
         t0 = time.perf_counter()
         cur_s = time.monotonic() if now_s is None else float(now_s)
         fid = frame_id or str(uuid4())
         self._ensure_scope(camera_session_id, parcel_boundary_id)
-        # Multiple passes on this frame count as ONE frame_id attempt for the backend contract.
-        self._attempts_used += 1
+        # Multiple passes on this frame (or browser hint + server fallback) count as ONE frame_id attempt.
+        self._record_frame_attempt(fid)
 
         if frame is None or frame.size == 0:
             qa = QualityAssessment(QUALITY_LOW_CONTRAST, 0.0, 0.0)
@@ -443,7 +498,17 @@ class StagedQRDecoder:
                     parcel_boundary_id=parcel_boundary_id, frame_id=fid, now_s=cur_s,
                 )
 
-        # Stage 1: Bounded adaptive enhancement guided by image quality.
+        # Stage 1: Bounded adaptive enhancement guided by image quality (skipped when enhanced=False).
+        if not enhanced:
+            final_status = STATUS_DETECTED_UNREADABLE if best_bounds is not None else STATUS_NOT_FOUND
+            return self._finalize(
+                status=final_status, raw_text="", public_id=None, legacy=None, bounds=best_bounds,
+                method="none", stage="fast_path_only", t0=t0, passes=passes,
+                budget_exceeded=budget_exceeded, qa=qa,
+                session_id=camera_session_id, frame_seq=frame_seq,
+                parcel_boundary_id=parcel_boundary_id, frame_id=fid, now_s=cur_s,
+            )
+
         enh_candidates: list[tuple[str, np.ndarray]] = []
         if qa.label == QUALITY_BLURRY:
             enh_candidates.append(("unsharp", _unsharp_mask(gray)))

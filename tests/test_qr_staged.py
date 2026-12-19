@@ -264,3 +264,35 @@ def test_cam2_rate_cap_preview_independence_and_profile_guards():
         assert st["qr_meta"]["quality"] in (QUALITY_GOOD, QUALITY_BLURRY, QUALITY_LOW_CONTRAST)
     finally:
         vis.close()
+
+
+def test_frame_id_dedup_enhanced_flag_and_external_hint():
+    label, _ = render_qr_label("https://kiloarm.qd.je/p/PKG-0123456789AB", ppm=5, branded=False)
+    frame = np.full((320, 320, 3), 255, dtype=np.uint8)
+    frame[40:40 + label.shape[0], 40:40 + label.shape[1]] = label
+
+    dec = StagedQRDecoder(time_budget_ms=80.0, duplicate_cooldown_s=2.0)
+    # Hint followed by server decode with SAME frame_id counts as ONE attempt
+    h = dec.validate_external_hint(
+        "https://kiloarm.qd.je/p/PKG-0123456789AB",
+        camera_session_id=1, frame_seq=1, parcel_boundary_id="b1", frame_id="shared-1", now_s=10.0,
+    )
+    assert h.status == STATUS_VALID
+    assert h.backend_attempt_count == 1
+    assert h.stage == "browser_fast_path"
+
+    s = dec.decode(
+        frame, camera_session_id=1, frame_seq=1, parcel_boundary_id="b1", frame_id="shared-1", now_s=10.1, enhanced=False,
+    )
+    assert s.status == STATUS_VALID
+    assert s.cooldown_suppressed is True
+    assert s.backend_attempt_count == 1
+
+    # Invalid external hint is strictly rejected
+    bad = dec.validate_external_hint(
+        "https://evil.example/p/PKG-0123456789AB",
+        camera_session_id=1, frame_seq=2, parcel_boundary_id="b1", frame_id="shared-2", now_s=10.2,
+    )
+    assert bad.status == STATUS_INVALID_PAYLOAD
+    assert bad.public_id is None
+    assert bad.backend_attempt_count == 2

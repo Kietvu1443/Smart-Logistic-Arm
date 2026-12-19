@@ -7,16 +7,48 @@ const pilotApi = "/qr-pilot";
 let token, user, previewUrl, activeId, scanLoop, absentSince;
 let catalog = new Map();
 const sample = document.createElement("canvas");
-const sampleContext = sample.getContext("2d", { willReadFrequently: true });
+const sampleContext = sample.getContext("2d");
+const tabId = crypto.randomUUID();
+const JPEG_QUALITY = 0.85;
+const SCAN_COOLDOWN_MS = 2000;
+let cameraSessionId = 0;
+let frameSeq = 0;
+let inFlight = false;
+let barcodeDetector = null;
+let lastAcceptedId = "";
+let lastAcceptedAt = 0;
+let camFpsCount = 0;
+let camFpsStart = 0;
+let camFpsValue = 0;
+let camFpsHandle = null;
+let camLastTime = -1;
 
 const messages = {
   INVALID_CREDENTIALS: "Sign in again to continue.",
   PARCEL_NOT_FOUND: "Unknown parcel ID.",
-  INVALID_CAMERA_FRAME: "Could not scan the current camera frame.",
+  INVALID_CAMERA_FRAME: "Could not scan the current camera frame (invalid format, resolution, or payload size).",
+  CAMERA_BUSY: "Camera is already held by another session or app (such as Unified HMI Cam 1/Cam 2). Stop it there or choose another camera.",
+  CAMERA_UNAVAILABLE: "Camera is unavailable or disconnected. Choose a camera and start again.",
   DATABASE_NOT_READY: "The pilot needs a database at the current migration. See the local runbook.",
   LABEL_DECODE_FAILED: "A label failed the OpenCV check. Parcel IDs are still registered.",
   DATABASE_UNAVAILABLE: "The database is unavailable. Try again.",
 };
+
+function initBarcodeDetector() {
+  const pill = $("detector-mode");
+  if (typeof BarcodeDetector === "function") {
+    try {
+      barcodeDetector = new BarcodeDetector({ formats: ["qr_code"] });
+      if (pill) pill.textContent = "Browser fast-path + Server";
+      return;
+    } catch (_) {
+      barcodeDetector = null;
+    }
+  }
+  barcodeDetector = null;
+  if (pill) pill.textContent = "Server staged decoder";
+}
+initBarcodeDetector();
 
 async function api(path, options = {}) {
   const { body, rawBody, key, headers, ...request } = options;
@@ -33,7 +65,9 @@ async function api(path, options = {}) {
   });
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}));
-    throw Error(detail.code || "Request failed (" + response.status + ").");
+    const err = Error(detail.code || "Request failed (" + response.status + ").");
+    err.status = response.status;
+    throw err;
   }
   if (response.status === 204) return;
   return response.headers.get("Content-Type")?.includes("application/json") ? response.json() : response.blob();
@@ -336,44 +370,234 @@ async function lookup(id, loop) {
   }
 }
 
+function canvasToJpegBlob(canvas, quality) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(Error("Failed to encode camera frame as JPEG."));
+    }, "image/jpeg", quality);
+  });
+}
+
+function updateQualityBadge(quality) {
+  const badge = $("quality-badge");
+  if (!badge) return;
+  const label = quality || "GOOD";
+  badge.textContent = label;
+  badge.className = "badge " + (
+    label === "BLURRY" ? "badge-blurry"
+      : label === "LOW CONTRAST" ? "badge-low-contrast"
+        : "badge-good"
+  );
+}
+
+function updateDiagnostics(video, frame) {
+  const wrap = $("camera-diagnostics");
+  if (wrap) wrap.hidden = false;
+  const w = video.videoWidth || frame?.frame_width || 0;
+  const h = video.videoHeight || frame?.frame_height || 0;
+  const metrics = $("camera-metrics");
+  if (metrics) {
+    metrics.textContent = (w && h ? w + "×" + h : "—") + " · " + camFpsValue.toFixed(1) + " FPS";
+  }
+  if (!frame) return;
+  updateQualityBadge(frame.quality);
+  const meta = $("decoder-meta");
+  if (meta) {
+    const parts = [
+      frame.method || "none",
+      typeof frame.latency_ms === "number" ? frame.latency_ms.toFixed(1) + " ms" : "",
+      "attempt " + (frame.backend_attempt_count ?? 0) + "/" + (frame.attempt_limit ?? 3),
+    ];
+    if (frame.budget_exceeded) parts.push("soft budget exceeded");
+    if (frame.cooldown_suppressed) parts.push("cooldown");
+    meta.textContent = parts.filter(Boolean).join(" · ");
+  }
+  const cropWrap = $("crop-preview-wrap");
+  const cropImg = $("crop-preview");
+  if (cropWrap && cropImg) {
+    if ($("show-crop").checked && frame.crop_preview_jpeg) {
+      cropImg.src = "data:image/jpeg;base64," + frame.crop_preview_jpeg;
+      cropWrap.hidden = false;
+    } else {
+      cropWrap.hidden = true;
+      cropImg.removeAttribute("src");
+    }
+  }
+}
+
+function drawPolygon(overlay, width, height, bounds, status) {
+  overlay.width = width;
+  overlay.height = height;
+  if (!bounds?.length || status === "NO_QR") return;
+  const context = overlay.getContext("2d");
+  context.beginPath();
+  context.moveTo(...bounds[0]);
+  for (const point of bounds.slice(1)) context.lineTo(...point);
+  context.closePath();
+  context.strokeStyle = status === "VALID" ? "#4ee58a" : status === "MALFORMED" ? "#e55353" : "#f0b429";
+  context.lineWidth = Math.max(3, Math.round(Math.max(width, height) / 320));
+  context.stroke();
+}
+
+function stopCameraFps() {
+  if (camFpsHandle !== null) {
+    const video = $("camera-video");
+    if (typeof video.cancelVideoFrameCallback === "function") video.cancelVideoFrameCallback(camFpsHandle);
+    else cancelAnimationFrame(camFpsHandle);
+    camFpsHandle = null;
+  }
+  camFpsCount = 0;
+  camFpsStart = 0;
+  camFpsValue = 0;
+  camLastTime = -1;
+}
+
+function startCameraFps(video, loop) {
+  stopCameraFps();
+  camFpsStart = performance.now();
+  const tick = () => {
+    if (scanLoop !== loop) return;
+    const now = performance.now();
+    camFpsCount += 1;
+    const elapsed = now - camFpsStart;
+    if (elapsed >= 1000) {
+      camFpsValue = (camFpsCount * 1000) / elapsed;
+      camFpsCount = 0;
+      camFpsStart = now;
+      updateDiagnostics(video, null);
+    }
+    camFpsHandle = video.requestVideoFrameCallback(tick);
+  };
+  if (typeof video.requestVideoFrameCallback === "function") {
+    camFpsHandle = video.requestVideoFrameCallback(tick);
+  } else {
+    const rafTick = () => {
+      if (scanLoop !== loop) return;
+      if (video.currentTime !== camLastTime) {
+        camLastTime = video.currentTime;
+        camFpsCount += 1;
+      }
+      const now = performance.now();
+      const elapsed = now - camFpsStart;
+      if (elapsed >= 1000) {
+        camFpsValue = (camFpsCount * 1000) / elapsed;
+        camFpsCount = 0;
+        camFpsStart = now;
+        updateDiagnostics(video, null);
+      }
+      camFpsHandle = requestAnimationFrame(rafTick);
+    };
+    camFpsHandle = requestAnimationFrame(rafTick);
+  }
+}
+
+function httpScanErrorMessage(error) {
+  const map = {
+    401: "Session expired. Sign in again to continue scanning.",
+    403: "You do not have permission to scan parcels.",
+    409: messages.CAMERA_BUSY,
+    413: "Camera frame exceeded the maximum upload size (4 MB). Lower the resolution and retry.",
+    422: "Camera frame was rejected as invalid or corrupt.",
+    503: "Scanner or camera service is temporarily unavailable.",
+  };
+  return map[error.status] || describe(error);
+}
+
 async function poll(loop) {
+  if (scanLoop !== loop || inFlight) return;
+  inFlight = true;
   try {
     const video = $("camera-video");
-    const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
-    const width = Math.round(video.videoWidth * scale);
-    const height = Math.round(video.videoHeight * scale);
-    if (sample.width !== width || sample.height !== height) {
-      sample.width = width;
-      sample.height = height;
+    const width = video.videoWidth;
+    const height = video.videoHeight;
+    if (!width || !height) {
+      if (scanLoop === loop) setTimeout(() => { if (scanLoop === loop) poll(loop); }, 100);
+      return;
     }
-    sampleContext.drawImage(video, 0, 0, width, height);
-    const rgba = sampleContext.getImageData(0, 0, width, height).data;
-    const pixels = new Uint8Array(width * height);
-    for (let i = 0, pixel = 0; pixel < pixels.length; i += 4, pixel++) {
-      pixels[pixel] = (77 * rgba[i] + 150 * rgba[i + 1] + 29 * rgba[i + 2]) >> 8;
-    }
-    const frame = await api(pilotApi + "/camera/scan?width=" + width + "&height=" + height, {
-      method: "POST", rawBody: pixels, signal: loop.signal,
+    const enhanced = Boolean($("enhanced-scan").checked);
+    const includeCrop = Boolean($("show-crop").checked);
+    const frameId = crypto.randomUUID();
+    const currentSeq = ++frameSeq;
+    const baseQuery = new URLSearchParams({
+      enhanced: enhanced ? "1" : "0",
+      include_crop: includeCrop ? "1" : "0",
+      frame_id: frameId,
+      frame_seq: String(currentSeq),
+      camera_session_id: String(cameraSessionId),
+      cooldown_s: String(SCAN_COOLDOWN_MS / 1000),
     });
-    if (scanLoop !== loop) return;
-    const overlay = $("camera-overlay");
-    overlay.width = width;
-    overlay.height = height;
-    if (frame.bounds?.length) {
-      const context = overlay.getContext("2d");
-      context.beginPath();
-      context.moveTo(...frame.bounds[0]);
-      for (const point of frame.bounds.slice(1)) context.lineTo(...point);
-      context.closePath();
-      context.strokeStyle = "#4ee58a";
-      context.lineWidth = 4;
-      context.stroke();
+    const commonHeaders = {
+      "X-Camera-Tab": tabId,
+      "X-Frame-Id": frameId,
+    };
+
+    let frame = null;
+    // Optional browser BarcodeDetector acceleration hint (never accepted without server validation).
+    if (barcodeDetector) {
+      try {
+        const hits = await barcodeDetector.detect(video);
+        if (scanLoop !== loop) return;
+        const qr = hits?.find((h) => h.rawValue);
+        if (qr) {
+          const pts = qr.cornerPoints?.length === 4
+            ? qr.cornerPoints.map((p) => [p.x, p.y])
+            : null;
+          frame = await api(pilotApi + "/camera/scan?" + baseQuery.toString(), {
+            method: "POST",
+            body: {
+              browser_raw_text: qr.rawValue,
+              browser_bounds: pts,
+              frame_id: frameId,
+              frame_seq: currentSeq,
+              camera_session_id: cameraSessionId,
+              enhanced,
+              frame_width: width,
+              frame_height: height,
+              cooldown_s: SCAN_COOLDOWN_MS / 1000,
+            },
+            headers: commonHeaders,
+            signal: loop.signal,
+          });
+        }
+      } catch (_) {
+        // Automatic fallback to server-side native-resolution JPEG decode with the SAME frame_id.
+        frame = null;
+      }
     }
+
+    if (!frame) {
+      if (sample.width !== width || sample.height !== height) {
+        sample.width = width;
+        sample.height = height;
+      }
+      sampleContext.drawImage(video, 0, 0, width, height);
+      const blob = await canvasToJpegBlob(sample, JPEG_QUALITY);
+      if (scanLoop !== loop) return;
+      frame = await api(pilotApi + "/camera/scan?" + baseQuery.toString(), {
+        method: "POST",
+        rawBody: blob,
+        headers: { ...commonHeaders, "Content-Type": "image/jpeg" },
+        signal: loop.signal,
+      });
+    }
+
+    if (scanLoop !== loop) return;
+    drawPolygon($("camera-overlay"), width, height, frame.bounds, frame.status);
+    updateDiagnostics(video, frame);
+
     if (frame.status === "VALID") {
       absentSince = undefined;
+      const now = performance.now();
+      const inCooldown = Boolean(frame.cooldown_suppressed)
+        || (frame.public_id === lastAcceptedId && now - lastAcceptedAt < SCAN_COOLDOWN_MS);
       if (activeId !== frame.public_id) {
         activeId = frame.public_id;
+        lastAcceptedId = frame.public_id;
+        lastAcceptedAt = now;
         await lookup(activeId, loop);
+      } else if (inCooldown) {
+        scanStatus("Duplicate scan ignored (cooldown): " + frame.public_id);
       }
     } else if (frame.status === "NO_QR") {
       absentSince ??= performance.now();
@@ -385,53 +609,78 @@ async function poll(loop) {
     } else if (frame.status === "MALFORMED") {
       absentSince = activeId = undefined;
       $("scan-retry").hidden = $("result").hidden = true;
-      scanStatus("QR is outside the test namespace or malformed.");
+      scanStatus("QR is outside the test namespace or malformed (INVALID_PAYLOAD).");
     } else if (!activeId) {
       absentSince = undefined;
-      scanStatus("QR detected. Move it closer or reduce glare.");
+      const hint = frame.quality === "BLURRY"
+        ? "Hold steady — frame is blurry."
+        : frame.quality === "LOW CONTRAST"
+          ? "Improve lighting or reduce glare — low contrast."
+          : "Move the QR closer or reduce glare.";
+      scanStatus("QR detected but unreadable. " + hint);
     } else {
       absentSince = undefined;
     }
-    if (scanLoop === loop) setTimeout(() => { if (scanLoop === loop) poll(loop); }, 130);
+    if (scanLoop === loop) setTimeout(() => { if (scanLoop === loop) poll(loop); }, 120);
   } catch (error) {
-    if (scanLoop === loop) {
-      stopCamera(describe(error));
+    if (scanLoop === loop && error.name !== "AbortError") {
+      stopCamera(httpScanErrorMessage(error));
     }
+  } finally {
+    inFlight = false;
   }
 }
 
 function stopCamera(message = "Camera is off.") {
   const loop = scanLoop;
   scanLoop = activeId = absentSince = undefined;
+  inFlight = false;
+  stopCameraFps();
   loop?.abort();
   const video = $("camera-video");
   video.srcObject?.getTracks().forEach((track) => track.stop());
   video.srcObject = null;
   $("camera-overlay").width = 0;
   $("camera-preview").hidden = $("scan-retry").hidden = $("result").hidden = true;
+  $("camera-diagnostics").hidden = true;
+  $("crop-preview-wrap").hidden = true;
+  $("crop-preview").removeAttribute("src");
   $("camera-toggle").textContent = "Start camera";
   $("camera-device").disabled = false;
+  $("camera-resolution").disabled = false;
   scanStatus(message);
+}
+
+function resolutionConstraints(value) {
+  if (!value || value === "native") return {};
+  const [w, h] = value.split("x").map(Number);
+  return w && h ? { width: { ideal: w }, height: { ideal: h } } : {};
 }
 
 async function startCamera() {
   const media = navigator.mediaDevices;
   if (!media?.getUserMedia) {
-    scanStatus("Open the local QR pilot in a browser with camera access.");
+    scanStatus("This browser does not support camera access. Open the local QR pilot in Chrome, Edge, or Firefox over localhost.");
     return;
   }
   const picker = $("camera-device");
+  const resPicker = $("camera-resolution");
   const video = $("camera-video");
   const deviceId = picker.value;
   const switching = Boolean(scanLoop);
   stopCamera();
+  cameraSessionId += 1;
+  frameSeq = 0;
+  lastAcceptedId = "";
+  lastAcceptedAt = 0;
   const loop = scanLoop = new AbortController();
   picker.disabled = true;
+  resPicker.disabled = true;
   $("camera-toggle").textContent = "Stop camera";
   scanStatus(switching ? "Switching camera…" : "Opening camera…");
   try {
     const stream = await media.getUserMedia({
-      video: { width: { ideal: 1280 }, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) },
+      video: { ...resolutionConstraints(resPicker.value), ...(deviceId ? { deviceId: { exact: deviceId } } : {}) },
       audio: false,
     });
     if (scanLoop !== loop) {
@@ -440,7 +689,7 @@ async function startCamera() {
     }
     const [track] = stream.getVideoTracks();
     track.addEventListener("ended", () => {
-      if (scanLoop === loop) stopCamera("Camera disconnected. Choose a camera and start again.");
+      if (scanLoop === loop) stopCamera("Camera disconnected. Reconnect or choose another camera and start again.");
     });
     video.srcObject = stream;
     await video.play();
@@ -456,15 +705,22 @@ async function startCamera() {
       if (cameras.some((device) => device.deviceId === selected)) picker.value = selected;
     }
     picker.disabled = false;
+    resPicker.disabled = false;
+    startCameraFps(video, loop);
+    updateDiagnostics(video, null);
     scanStatus("Hold a QR label in view.");
     poll(loop);
   } catch (error) {
     if (scanLoop !== loop) return;
     const guidance = {
-      NotAllowedError: "Camera access was blocked. Allow camera access for this site and try again.",
+      NotAllowedError: "Camera access was denied. Allow camera access for this site and try again.",
+      PermissionDeniedError: "Camera access was denied. Allow camera access for this site and try again.",
       NotFoundError: "No camera found. Connect a webcam and try again.",
-      NotReadableError: "Could not open the camera. Close any app using it and try again.",
-      OverconstrainedError: "This camera is unavailable. Choose another camera and try again.",
+      DevicesNotFoundError: "No camera found. Connect a webcam and try again.",
+      NotReadableError: "Camera could not be opened — another app (such as Unified HMI Cam 1 or Cam 2) may be holding this physical camera. Stop it there or pick another camera.",
+      TrackStartError: "Camera track failed to start — another app (such as Unified HMI) may already hold this physical camera.",
+      AbortError: "Camera startup was aborted. Verify no other app is locking the camera and try again.",
+      OverconstrainedError: "Selected camera or resolution is unavailable. Try Native / Auto or another camera.",
     };
     stopCamera(guidance[error.name] ?? describe(error));
   }
@@ -472,6 +728,17 @@ async function startCamera() {
 
 $("camera-toggle").onclick = () => { if (scanLoop) stopCamera(); else startCamera(); };
 $("camera-device").onchange = () => { if (scanLoop) startCamera(); };
+$("camera-resolution").onchange = () => { if (scanLoop) startCamera(); };
+if (navigator.mediaDevices?.addEventListener) {
+  navigator.mediaDevices.addEventListener("devicechange", () => {
+    if (!scanLoop) return;
+    const video = $("camera-video");
+    const [track] = video.srcObject?.getVideoTracks() || [];
+    if (!track || track.readyState === "ended") {
+      stopCamera("Camera disconnected. Choose a camera and start again.");
+    }
+  });
+}
 window.addEventListener("pagehide", () => stopCamera());
 $("scan-retry").onclick = () => { if (activeId && scanLoop) lookup(activeId, scanLoop); };
 

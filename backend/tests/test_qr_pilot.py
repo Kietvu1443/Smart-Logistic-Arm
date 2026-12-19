@@ -209,6 +209,195 @@ def test_browser_camera_scan():
         assert client.post(f"{API}/qr-pilot/camera/scan?width=1281&height=1").status_code == 422
 
 
+def _jpeg_bytes(gray_or_bgr, quality=85):
+    ok, buf = cv2.imencode(".jpg", gray_or_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), quality])
+    assert ok
+    return buf.tobytes()
+
+
+def test_browser_camera_scan_jpeg_diagnostics_and_status_codes(monkeypatch):
+    app = create_qr_app(sessions=object())
+    app.dependency_overrides[Human.__metadata__[0].dependency] = lambda: SimpleNamespace(
+        credential=SimpleNamespace(id=1),
+    )
+    valid_bgr = cv2.cvtColor(svg_pixels(qr_svg(IDS[0])), cv2.COLOR_GRAY2BGR)
+    blank_bgr = np.full((320, 320, 3), 255, dtype=np.uint8)
+    headers = {"Content-Type": "image/jpeg", "X-Camera-Tab": "tab-jpeg-1"}
+
+    # Render a malformed QR (wrong host) and a legacy QR (rejected on dynamic pilot).
+    enc = cv2.QRCodeEncoder_create()
+    bad_host_mat = cv2.copyMakeBorder(
+        enc.encode(f"https://evil.example/p/{IDS[0]}"), 4, 4, 4, 4, cv2.BORDER_CONSTANT, value=255
+    )
+    bad_host_bgr = cv2.cvtColor(
+        cv2.resize(bad_host_mat, (320, 320), interpolation=cv2.INTER_NEAREST),
+        cv2.COLOR_GRAY2BGR,
+    )
+    legacy_mat = cv2.copyMakeBorder(enc.encode("P001|HN"), 4, 4, 4, 4, cv2.BORDER_CONSTANT, value=255)
+    legacy_bgr = cv2.cvtColor(
+        cv2.resize(legacy_mat, (320, 320), interpolation=cv2.INTER_NEAREST),
+        cv2.COLOR_GRAY2BGR,
+    )
+
+    with TestClient(app, base_url="http://localhost") as client:
+        # CSP header must remain intact
+        idx = client.get("/")
+        assert idx.status_code == 200
+        assert "default-src 'self'" in idx.headers.get("content-security-policy", "")
+        assert "img-src 'self' data:" in idx.headers.get("content-security-policy", "")
+
+        # VALID + include_crop + backward-compatible diagnostics
+        r_valid = client.post(
+            f"{API}/qr-pilot/camera/scan?include_crop=1&cooldown_s=0&frame_id=f-valid",
+            content=_jpeg_bytes(valid_bgr),
+            headers=headers,
+        )
+        assert r_valid.status_code == 200
+        d = r_valid.json()
+        assert d["status"] == "VALID"
+        assert d["staged_status"] == "VALID_QR"
+        assert d["public_id"] == IDS[0]
+        assert len(d["bounds"]) == 4
+        assert d["method"] != "none"
+        assert isinstance(d["latency_ms"], (int, float))
+        assert d["quality"] in ("GOOD", "BLURRY", "LOW CONTRAST")
+        assert d["frame_id"] == "f-valid"
+        assert d["attempt_limit"] == 3
+        assert d["enhanced"] is True
+        assert isinstance(d["crop_preview_jpeg"], str) and len(d["crop_preview_jpeg"]) > 20
+
+        # enhanced=false still works and returns valid diagnostics
+        r_fast = client.post(
+            f"{API}/qr-pilot/camera/scan?enhanced=0&cooldown_s=0&frame_id=f-fast",
+            content=_jpeg_bytes(valid_bgr),
+            headers=headers,
+        )
+        assert r_fast.status_code == 200
+        assert r_fast.json()["status"] == "VALID"
+        assert r_fast.json()["enhanced"] is False
+
+        # NO_QR
+        r_none = client.post(
+            f"{API}/qr-pilot/camera/scan?cooldown_s=0&frame_id=f-none",
+            content=_jpeg_bytes(blank_bgr),
+            headers=headers,
+        )
+        assert r_none.status_code == 200
+        assert r_none.json()["status"] == "NO_QR"
+        assert r_none.json()["staged_status"] == "QR_NOT_FOUND"
+        assert r_none.json()["public_id"] is None
+
+        # UNREADABLE (QR_DETECTED_UNREADABLE)
+        from qr.staged_decoder import StagedQRDecoder
+        fake_quad = np.array([[[10, 10], [80, 10], [80, 80], [10, 80]]], dtype=np.float32)
+        with monkeypatch.context() as mp:
+            mp.setattr(StagedQRDecoder, "_run_named", lambda self, _n, _i: ("", fake_quad))
+            r_unr = client.post(
+                f"{API}/qr-pilot/camera/scan?cooldown_s=0&frame_id=f-unreadable",
+                content=_jpeg_bytes(blank_bgr),
+                headers=headers,
+            )
+            assert r_unr.status_code == 200
+            assert r_unr.json()["status"] == "UNREADABLE"
+            assert r_unr.json()["staged_status"] == "QR_DETECTED_UNREADABLE"
+            assert r_unr.json()["public_id"] is None
+            assert len(r_unr.json()["bounds"]) == 4
+
+        # MALFORMED: wrong host & legacy payload rejected on dynamic pilot
+        for idx_bad, img in enumerate((bad_host_bgr, legacy_bgr)):
+            r_bad = client.post(
+                f"{API}/qr-pilot/camera/scan?cooldown_s=0&frame_id=f-bad-{idx_bad}",
+                content=_jpeg_bytes(img),
+                headers=headers,
+            )
+            assert r_bad.status_code == 200
+            assert r_bad.json()["status"] == "MALFORMED"
+            assert r_bad.json()["staged_status"] == "INVALID_PAYLOAD"
+            assert r_bad.json()["public_id"] is None
+
+        # Error status codes for bad JPEG uploads
+        assert client.post(f"{API}/qr-pilot/camera/scan", content=b"", headers=headers).status_code == 422
+        assert client.post(f"{API}/qr-pilot/camera/scan", content=b"not-a-jpeg", headers=headers).status_code == 422
+        assert client.post(
+            f"{API}/qr-pilot/camera/scan",
+            content=b"\xff" * (4 * 1024 * 1024 + 1),
+            headers=headers,
+        ).status_code == 413
+
+
+def test_browser_camera_scan_duplicate_cooldown_and_one_attempt_per_frame_id():
+    app = create_qr_app(sessions=object())
+    app.dependency_overrides[Human.__metadata__[0].dependency] = lambda: SimpleNamespace(
+        credential=SimpleNamespace(id=1),
+    )
+    valid_bgr = cv2.cvtColor(svg_pixels(qr_svg(IDS[0])), cv2.COLOR_GRAY2BGR)
+    valid_payload = canonical_payload(TEST_HOSTNAME, IDS[0])
+    tab_hdr = {"X-Camera-Tab": "tab-attempt-1"}
+
+    with TestClient(app, base_url="http://localhost") as client:
+        # 1. Browser BarcodeDetector hint is authoritatively validated by the server (frame_id="same-fid")
+        r_hint = client.post(
+            f"{API}/qr-pilot/camera/scan",
+            json={
+                "browser_raw_text": valid_payload,
+                "browser_bounds": [[10, 10], [100, 10], [100, 100], [10, 100]],
+                "frame_id": "same-fid",
+                "frame_seq": 1,
+                "camera_session_id": 1,
+                "parcel_boundary_id": "box-1",
+                "cooldown_s": 5.0,
+            },
+            headers=tab_hdr,
+        )
+        assert r_hint.status_code == 200
+        d1 = r_hint.json()
+        assert d1["status"] == "VALID"
+        assert d1["public_id"] == IDS[0]
+        assert d1["method"] == "browser_barcode_detector"
+        assert d1["cooldown_suppressed"] is False
+        assert d1["backend_attempt_count"] == 1
+
+        # 2. Server JPEG fallback with the SAME frame_id must NOT count as a second attempt
+        r_same = client.post(
+            f"{API}/qr-pilot/camera/scan?camera_session_id=1&parcel_boundary_id=box-1&frame_id=same-fid&cooldown_s=5.0",
+            content=_jpeg_bytes(valid_bgr),
+            headers={**tab_hdr, "Content-Type": "image/jpeg"},
+        )
+        assert r_same.status_code == 200
+        d2 = r_same.json()
+        assert d2["status"] == "VALID"
+        assert d2["cooldown_suppressed"] is True
+        assert d2["backend_attempt_count"] == 1
+
+        # 3. Malformed browser hint MUST be rejected authoritatively by the server (new frame_id -> attempt 2)
+        r_bad_hint = client.post(
+            f"{API}/qr-pilot/camera/scan",
+            json={
+                "browser_raw_text": f"https://evil.example/p/{IDS[0]}",
+                "frame_id": "bad-hint-fid",
+                "camera_session_id": 1,
+                "parcel_boundary_id": "box-1",
+            },
+            headers=tab_hdr,
+        )
+        assert r_bad_hint.status_code == 200
+        d3 = r_bad_hint.json()
+        assert d3["status"] == "MALFORMED"
+        assert d3["public_id"] is None
+        assert d3["backend_attempt_count"] == 2
+
+        # 4. New parcel boundary resets cooldown and attempt count
+        r_new = client.post(
+            f"{API}/qr-pilot/camera/scan?camera_session_id=1&parcel_boundary_id=box-2&frame_id=fid-box2&cooldown_s=5.0",
+            content=_jpeg_bytes(valid_bgr),
+            headers={**tab_hdr, "Content-Type": "image/jpeg"},
+        )
+        assert r_new.status_code == 200
+        d4 = r_new.json()
+        assert d4["cooldown_suppressed"] is False
+        assert d4["backend_attempt_count"] == 1
+
+
 def test_local_preview_reprints_and_camera_geometry(runtime):
     class Camera:
         frame = None
