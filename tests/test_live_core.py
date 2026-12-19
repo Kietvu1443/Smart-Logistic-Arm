@@ -103,3 +103,89 @@ def test_probe_cameras_restores_log_level_and_honors_skip_indices(monkeypatch):
     finally:
         logging_mod.setLogLevel(original_level)
 
+
+def test_probe_camera_capabilities_and_framesource_metrics(monkeypatch):
+    import cv2
+    import time
+
+    logging_mod = cv2.utils.logging
+    original_level = logging_mod.getLogLevel()
+    fourcc_mjpg = cv2.VideoWriter_fourcc(*"MJPG")
+    fourcc_yuy2 = cv2.VideoWriter_fourcc(*"YUY2")
+    frame_stub = np.zeros((16, 16, 3), dtype=np.uint8)
+
+    class _CapWithModes:
+        def __init__(self, idx, _flag=None):
+            self.idx = idx
+            self.w = 640
+            self.h = 480
+            self.fps = 30.0
+            self.fourcc = fourcc_yuy2
+
+        def isOpened(self):
+            return self.idx == 0
+
+        def set(self, prop, value):
+            if prop == cv2.CAP_PROP_FRAME_WIDTH:
+                # Clamp to 1280x720 max to simulate negotiated != requested
+                self.w = min(int(value), 1280)
+            elif prop == cv2.CAP_PROP_FRAME_HEIGHT:
+                self.h = min(int(value), 720)
+            elif prop == cv2.CAP_PROP_FPS:
+                self.fps = min(float(value), 30.0)
+            elif prop == cv2.CAP_PROP_FOURCC:
+                self.fourcc = int(value) if int(value) in (fourcc_mjpg, fourcc_yuy2) else fourcc_yuy2
+            return True
+
+        def get(self, prop):
+            if prop == cv2.CAP_PROP_FRAME_WIDTH:
+                return self.w
+            if prop == cv2.CAP_PROP_FRAME_HEIGHT:
+                return self.h
+            if prop == cv2.CAP_PROP_FPS:
+                return self.fps
+            if prop == cv2.CAP_PROP_FOURCC:
+                return self.fourcc
+            return 0
+
+        def read(self):
+            time.sleep(0.005)
+            return True, frame_stub
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(cv2, "VideoCapture", _CapWithModes)
+    try:
+        caps = lc.probe_camera_capabilities(
+            max_index=3,
+            skip_indices=(1,),
+            candidate_modes=((640, 480, 30), (1920, 1080, 60)),
+            candidate_fourccs=("MJPG", "YUY2"),
+            backends=[("dshow", 0)],
+        )
+        assert len(caps) == 1
+        c = caps[0]
+        assert c["index"] == 0 and c["backend"] == "dshow"
+        assert c["default"]["width"] == 640 and c["default"]["fourcc"] == "YUY2"
+        # Requested 1920x1080@60 negotiated down to 1280x720@30
+        assert any(
+            pr["requested"] and pr["requested"]["width"] == 1920
+            and pr["negotiated"]["width"] == 1280 and pr["negotiated"]["fps"] == 30.0
+            for pr in c["probe_results"]
+        )
+        assert logging_mod.getLogLevel() == original_level
+
+        src = lc.FrameSource()
+        try:
+            assert src.start("cam", 0, width=1920, height=1080, fps=60, fourcc="MJPG", backend="dshow")
+            time.sleep(0.05)
+            m = src.metrics()
+        finally:
+            src.stop()
+        assert m["requested"]["width"] == 1920 and m["requested"]["fourcc"] == "MJPG"
+        assert m["negotiated"]["width"] == 1280 and m["negotiated"]["fourcc"] == "MJPG"
+        assert m["measured"]["frames_captured"] >= 1
+    finally:
+        logging_mod.setLogLevel(original_level)
+

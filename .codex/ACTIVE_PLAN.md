@@ -1,9 +1,16 @@
 # Active plan
 
+- Plan: [Dual-Camera Vision Upgrade (Cam 1 Inspection + Cam 2 QR)](plans/2026-12-19-vision-dual-cam-upgrade.md)
+- Execution: Phase 1 Complete on `feat/vision-dual-cam-upgrade` (branched from `feat/sim-show` `1aa3a70`). Verified offline/synthetic (`34 passed, 9 warnings in 10.82s`, `node --check` exit 0, 3-client MJPEG encode-once verified); zero new ML/QR deps; frozen assets untouched. Native zig C++ commissioning suite skipped due to sandbox cache restriction; real dual-webcam hardware unverified.
+- Approval: Approved on 2026-12-19 for plan persistence and **Phase 1 ONLY** (Q1–Q6, Revisions 1–3, Additional Adjustments). Phases 2–5 require separate explicit approval. Flashing, serial access, and hardware actuation remain unauthorized.
+- Next action: STOP and await explicit user approval before starting Phase 2.
+
+## Prior Unified HMI Camera Scan Timeout, OpenCV Warning Spam & Client Disconnect Fix
+
 - Plan: [Unified HMI Camera Scan Timeout, OpenCV Warning Spam & Client Disconnect Fix](plans/2026-12-19-unified-hmi-camera-scan-disconnect.md)
-- Execution: Complete — client-disconnect double-fault fixed in `server.py`, OpenCV DSHOW warning spam quieted and active cam skipped in `live_core.py`/`vision_service.py`, `#visionScanCams`/`#visionStart` timeouts raised in `app.js`; verified `node --check` (exit 0) and `pytest` (`27 passed in 11.11s`).
-- Approval: User reported runtime traceback on 2026-12-19; formal plan approval none. Flashing, serial access, and hardware actuation remain unauthorized.
-- Next action: Restart `python.exe -m tools.unified_hmi` and verify physical webcam scan in browser (unverified offline).
+- Execution: Complete — committed on `feat/sim-show` as `1aa3a70` (`fix: camera scan timeout and disconnect handling`).
+- Approval: User reported runtime traceback on 2026-12-19; commit explicitly authorized under Q1 Option B on 2026-12-19.
+- Next action: Superseded by Dual-Camera Vision Upgrade (`feat/vision-dual-cam-upgrade`).
 
 ## Prior Persistent Hardware Profiles & Automatic Settings Restoration in Unified HMI
 

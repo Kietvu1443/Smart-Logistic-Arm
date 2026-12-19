@@ -2,12 +2,14 @@
 
 import argparse
 from copy import deepcopy
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 from secrets import compare_digest, token_hex
 from threading import Event, RLock, Thread
 from time import monotonic
+from urllib.parse import parse_qs
 
 from tools.unified_hmi.arbiter import HardwareArbiter, OwnerMode, Provenance
 from tools.unified_hmi.link_bridge import (
@@ -46,6 +48,13 @@ DEFAULT_STATE_DIR = ROOT / ".kilo-hmi"
 LEASE_SECONDS = 0.8
 IDLE_LEASE_SECONDS = 15.0
 SERIAL_SESSION_TIMEOUT = 15.0
+MAX_MJPEG_CLIENTS_PER_SLOT = 4
+MAX_MJPEG_CLIENTS_TOTAL = 6
+STREAM_SESSION_TTL_S = 600.0
+MAX_STREAM_SESSIONS = 16
+STREAM_COOKIE_NAME = "kilo_vision_sid"
+MJPEG_BOUNDARY = b"kiloarmframe"
+_FORBIDDEN_STREAM_QUERY_KEYS = {"token", "hmi_token", "x-hmi-token", "auth"}
 
 
 class UnifiedHmiServer(ThreadingHTTPServer):
@@ -118,6 +127,10 @@ class UnifiedHmiServer(ThreadingHTTPServer):
         self._pending_hw_writes = {}
         self._confirmed_hw = {}
         self._apply_job = {"state": "idle", "steps": [], "queue": [], "error": ""}
+        self._stream_lock = RLock()
+        self._stream_sessions = {}  # sid -> {"client": str, "expires_at": float}
+        self._mjpeg_clients = {"cam1": 0, "cam2": 0}
+        self._mjpeg_frames_sent = {"cam1": 0, "cam2": 0}
         self._lock = RLock()
         self._stop_event = Event()
         self._poll_thread = None
@@ -137,6 +150,62 @@ class UnifiedHmiServer(ThreadingHTTPServer):
         except BaseException:
             self.server_close()
             raise
+
+    def mint_stream_session(self, client):
+        now = monotonic()
+        sid = token_hex(24)
+        with self._stream_lock:
+            expired = [k for k, v in self._stream_sessions.items() if v["expires_at"] <= now]
+            for k in expired:
+                self._stream_sessions.pop(k, None)
+            while len(self._stream_sessions) >= MAX_STREAM_SESSIONS:
+                oldest = min(self._stream_sessions.items(), key=lambda item: item[1]["expires_at"])[0]
+                self._stream_sessions.pop(oldest, None)
+            self._stream_sessions[sid] = {"client": client, "expires_at": now + STREAM_SESSION_TTL_S}
+        return sid, int(STREAM_SESSION_TTL_S)
+
+    def validate_stream_session(self, sid):
+        if not sid or not isinstance(sid, str):
+            return False
+        now = monotonic()
+        with self._stream_lock:
+            expired = [k for k, v in self._stream_sessions.items() if v["expires_at"] <= now]
+            for k in expired:
+                self._stream_sessions.pop(k, None)
+            for stored_sid in self._stream_sessions:
+                if compare_digest(stored_sid, sid):
+                    return True
+        return False
+
+    def acquire_mjpeg_slot(self, slot_id):
+        with self._stream_lock:
+            if slot_id not in self._mjpeg_clients:
+                return False
+            if self._mjpeg_clients[slot_id] >= MAX_MJPEG_CLIENTS_PER_SLOT:
+                return False
+            if sum(self._mjpeg_clients.values()) >= MAX_MJPEG_CLIENTS_TOTAL:
+                return False
+            self._mjpeg_clients[slot_id] += 1
+            return True
+
+    def release_mjpeg_slot(self, slot_id):
+        with self._stream_lock:
+            if slot_id in self._mjpeg_clients and self._mjpeg_clients[slot_id] > 0:
+                self._mjpeg_clients[slot_id] -= 1
+
+    def record_mjpeg_frame_sent(self, slot_id):
+        with self._stream_lock:
+            if slot_id in self._mjpeg_frames_sent:
+                self._mjpeg_frames_sent[slot_id] += 1
+
+    def mjpeg_stats(self):
+        with self._stream_lock:
+            return {
+                "limits": {"per_slot": MAX_MJPEG_CLIENTS_PER_SLOT, "total": MAX_MJPEG_CLIENTS_TOTAL},
+                "active_clients": dict(self._mjpeg_clients),
+                "total_active_clients": int(sum(self._mjpeg_clients.values())),
+                "frames_sent": dict(self._mjpeg_frames_sent),
+            }
 
     def _stop_arm_from_arbiter(self, _reason):
         with self._lock:
@@ -984,9 +1053,61 @@ class UnifiedHmiServer(ThreadingHTTPServer):
             return self.scale.set_recording(bool(body.get("active", False)))
 
         if path == "/api/vision/status":
-            return self.vision.status()
+            return self.vision.status(mjpeg_stats=self.mjpeg_stats())
         if path == "/api/vision/cameras":
             return {"cameras": self.vision.scan_cameras()}
+        if path == "/api/vision/cameras/capabilities":
+            return {"cameras": self.vision.scan_camera_capabilities()}
+        if path == "/api/vision/stream-session":
+            sid, max_age = self.mint_stream_session(client)
+            return {
+                "ok": True,
+                "max_age_s": max_age,
+                "cookie_name": STREAM_COOKIE_NAME,
+                "streams": {
+                    "cam1": "/api/vision/cam1/stream.mjpg",
+                    "cam2": "/api/vision/cam2/stream.mjpg",
+                },
+                "_set_cookie": f"{STREAM_COOKIE_NAME}={sid}; HttpOnly; SameSite=Strict; Path=/api/vision/; Max-Age={max_age}",
+            }
+        if path == "/api/vision/slots/status":
+            return self.vision.slots_status(mjpeg_stats=self.mjpeg_stats())
+        if path == "/api/vision/slots/start":
+            slot_id = body.get("slot")
+            kind = body.get("kind", "synthetic")
+            value = body.get("value")
+            st = self.vision.start_slot(
+                slot_id,
+                kind=kind,
+                value=value,
+                width=body.get("width", 1280),
+                height=body.get("height", 720),
+                fps=body.get("fps", 30),
+                fourcc=body.get("fourcc"),
+                backend=body.get("backend"),
+            )
+            slot_patch = {"source_kind": kind}
+            if kind == "cam" and value is not None:
+                slot_patch["cam_index"] = int(value)
+            for k in ("width", "height", "fps", "fourcc", "backend"):
+                if k in body and body[k] is not None:
+                    slot_patch[k] = body[k]
+            self.profile_store.update_ui_prefs(vision_patch={slot_id: slot_patch})
+            return st
+        if path == "/api/vision/slots/stop":
+            return self.vision.stop_slot(body.get("slot"))
+        if path == "/api/vision/slots/step":
+            return self.vision.step_slot(body.get("slot"))
+        if path == "/api/vision/slots/config":
+            slot_id = body.get("slot")
+            allowed_keys = ("conf", "show_qr", "mirror", "use_yolo", "model_path", "sim_qr_payload", "tracker", "requested", "role", "pipeline", "patchcore")
+            cfg_kwargs = {k: body[k] for k in allowed_keys if k in body}
+            st = self.vision.configure_slot(slot_id, **cfg_kwargs)
+            pref_keys = ("mirror", "conf", "use_yolo", "model_path", "sim_qr_payload", "tracker")
+            slot_patch = {k: body[k] for k in pref_keys if k in body and body[k] is not None}
+            if slot_patch:
+                self.profile_store.update_ui_prefs(vision_patch={slot_id: slot_patch})
+            return st
         if path == "/api/vision/start":
             kind = body.get("kind", "synthetic")
             value = body.get("value")
@@ -1047,6 +1168,8 @@ class UnifiedHmiServer(ThreadingHTTPServer):
 
     def server_close(self):
         self._stop_event.set()
+        with self._stream_lock:
+            self._stream_sessions.clear()
         if self._poll_thread is not None:
             self._poll_thread.join(timeout=1.0)
         try:
@@ -1081,7 +1204,7 @@ class UnifiedHandler(BaseHTTPRequestHandler):
         self.request.settimeout(0.25)
         super().setup()
 
-    def reply(self, status, body, content_type="application/json"):
+    def reply(self, status, body, content_type="application/json", extra_headers=None):
         if not isinstance(body, bytes):
             body = json.dumps(body).encode()
         self.send_response(status)
@@ -1093,11 +1216,73 @@ class UnifiedHandler(BaseHTTPRequestHandler):
             "Content-Security-Policy",
             "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
         )
+        for name, value in (extra_headers or ()):
+            self.send_header(name, value)
         try:
             self.end_headers()
             self.wfile.write(body)
         except _CLIENT_DISCONNECT_ERRORS:
             return
+
+    def _check_stream_auth(self, query_string):
+        params = parse_qs(query_string, keep_blank_values=True)
+        if any(k.lower() in _FORBIDDEN_STREAM_QUERY_KEYS for k in params):
+            return False, "Tokens are forbidden in stream URLs."
+        sec_fetch = self.headers.get("Sec-Fetch-Site")
+        if sec_fetch and sec_fetch.lower() not in ("same-origin", "none"):
+            return False, "Cross-site stream request rejected."
+        referer = self.headers.get("Referer")
+        if referer and not referer.startswith(f"http://{self.server.host}/"):
+            return False, "Foreign referer stream request rejected."
+        raw_cookie = self.headers.get("Cookie", "")
+        cookie = SimpleCookie()
+        try:
+            cookie.load(raw_cookie)
+        except Exception:
+            return False, "Invalid session cookie."
+        morsel = cookie.get(STREAM_COOKIE_NAME)
+        if morsel is None or not self.server.validate_stream_session(morsel.value):
+            return False, "Authenticated HMI stream session required."
+        return True, ""
+
+    def _serve_mjpeg(self, slot_id):
+        slot = self.server.vision.get_slot(slot_id)
+        if not slot.running:
+            return self.reply(404, {"error": f"{slot_id} is not running."})
+        if not self.server.acquire_mjpeg_slot(slot_id):
+            return self.reply(429, {"error": "MJPEG client limit reached."})
+        try:
+            self.request.settimeout(2.0)
+            self.send_response(200)
+            self.send_header("Content-Type", f"multipart/x-mixed-replace; boundary={MJPEG_BOUNDARY.decode('ascii')}")
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            last_seq = 0
+            while not self.server._stop_event.is_set():
+                seq, jpeg, running = slot.wait_for_frame(last_seq, timeout=0.5)
+                if not running and jpeg is None:
+                    break
+                if jpeg is not None and seq != last_seq:
+                    header = (
+                        b"--" + MJPEG_BOUNDARY + b"\r\n"
+                        b"Content-Type: image/jpeg\r\n"
+                        b"Content-Length: " + str(len(jpeg)).encode("ascii") + b"\r\n\r\n"
+                    )
+                    self.wfile.write(header)
+                    self.wfile.write(jpeg)
+                    self.wfile.write(b"\r\n")
+                    self.wfile.flush()
+                    self.server.record_mjpeg_frame_sent(slot_id)
+                    last_seq = seq
+                if not running:
+                    break
+        except _CLIENT_DISCONNECT_ERRORS:
+            return
+        finally:
+            self.server.release_mjpeg_slot(slot_id)
 
     def log_message(self, *_args):
         pass
@@ -1105,7 +1290,7 @@ class UnifiedHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get("Host") != self.server.host:
             return self.reply(403, {"error": "Use the local HMI address."})
-        path = self.path.split("?", 1)[0]
+        path, _, query_string = self.path.partition("?")
         if path == "/":
             content = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
             return self.reply(200, content.replace("__HMI_TOKEN__", self.server.token).encode(), "text/html; charset=utf-8")
@@ -1118,7 +1303,25 @@ class UnifiedHandler(BaseHTTPRequestHandler):
         }
         if path in static_types:
             return self.reply(200, (STATIC_DIR / path[1:]).read_bytes(), static_types[path])
+        if path in ("/api/vision/cam1/stream.mjpg", "/api/vision/cam2/stream.mjpg"):
+            ok, reason = self._check_stream_auth(query_string)
+            if not ok:
+                return self.reply(403, {"error": reason})
+            slot_id = "cam1" if path.startswith("/api/vision/cam1/") else "cam2"
+            return self._serve_mjpeg(slot_id)
+        if path in ("/api/vision/cam1/frame.jpg", "/api/vision/cam2/frame.jpg"):
+            ok, reason = self._check_stream_auth(query_string)
+            if not ok:
+                return self.reply(403, {"error": reason})
+            slot_id = "cam1" if path.startswith("/api/vision/cam1/") else "cam2"
+            jpeg = self.server.vision.latest_jpeg(slot_id)
+            if jpeg is None:
+                return self.reply(404, {"error": f"No {slot_id} frame available."})
+            return self.reply(200, jpeg, "image/jpeg")
         if path == "/api/vision/frame.jpg":
+            ok, reason = self._check_stream_auth(query_string)
+            if not ok:
+                return self.reply(403, {"error": reason})
             jpeg = self.server.vision.latest_jpeg()
             if jpeg is None:
                 return self.reply(404, {"error": "No vision frame available."})
@@ -1169,7 +1372,12 @@ class UnifiedHandler(BaseHTTPRequestHandler):
             result = self.server.dispatch_route(self.path, client, body)
         except (ValueError, OSError) as error:
             return self.reply(409, {"error": str(error)})
-        return self.reply(200, result)
+        extra_headers = None
+        if isinstance(result, dict) and "_set_cookie" in result:
+            result = dict(result)
+            cookie_val = result.pop("_set_cookie")
+            extra_headers = [("Set-Cookie", cookie_val)]
+        return self.reply(200, result, extra_headers=extra_headers)
 
 
 def main():

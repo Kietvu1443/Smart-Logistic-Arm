@@ -371,49 +371,120 @@
             </div>
         </section>
 
-        <!-- WORKSPACE 3: VISION & QR -->
+        <!-- WORKSPACE 3: VISION & QR (DUAL FIXED-ROLE CAMERAS) -->
         <section id="ws-vision" class="workspace">
             <div class="card">
                 <div class="card-header">
-                    <h2 class="card-title" data-i18n="vis_title">Vision &amp; QR Inspection</h2>
-                    <span id="visionProvenance" class="badge badge-disconnected">DISCONNECTED</span>
+                    <h2 class="card-title" data-i18n="vis_title">Dual-Camera Vision &amp; QR Inspection</h2>
+                    <div class="row">
+                        <span id="visionMjpegStats" class="note mono">MJPEG: 0/6</span>
+                        <span id="visionProvenance" class="badge badge-disconnected">DISCONNECTED</span>
+                    </div>
                 </div>
                 <div class="row">
-                    <select id="visionSourceKind">
-                        <option value="synthetic">Simulated Synthetic Parcel</option>
-                        <option value="folder">Simulated Image Folder (dataset/raw/box)</option>
-                        <option value="cam">Real Webcam</option>
-                    </select>
-                    <select id="visionCamIndex" style="display:none;"><option value="0">Camera 0</option></select>
-                    <button id="visionScanCams" class="btn btn-sm" type="button">Scan Cameras</button>
-                    <button id="visionStart" class="btn btn-primary" type="button">Start</button>
-                    <button id="visionStop" class="btn" type="button">Stop</button>
-                    <button id="visionStep" class="btn" type="button">Single Frame</button>
-                    <label class="row">Conf <input id="visionConf" type="range" min="0.05" max="0.95" step="0.05" value="0.25"><span id="visionConfVal" class="mono">0.25</span></label>
-                    <label class="row"><input id="visionShowQr" type="checkbox" checked> Show QR</label>
-                    <label class="row"><input id="visionMirror" type="checkbox"> Mirror</label>
-                    <label class="row"><input id="visionUseYolo" type="checkbox"> Load YOLO</label>
-                    <label class="row"><span data-i18n="vis_model_label">AI Model</span> <select id="visionModelSelect" class="hmi-input" aria-label="AI Model"><option value="models/best.pt">models/best.pt</option></select></label>
+                    <button id="visionScanCams" class="btn btn-sm" type="button">Scan Camera Capabilities</button>
+                    <button id="visionStopAll" class="btn btn-sm" type="button">Stop Both</button>
+                    <span class="note">Fixed roles: Cam 1 = Parcel Inspection (YOLO + Tracker, No QR) · Cam 2 = QR Only (No YOLO/PatchCore)</span>
                 </div>
-                <div class="row">
-                    <span>Sim QR: <input id="visionSimQr" class="hmi-input" type="text" value="P001|HN"></span>
-                    <button id="visionApplySimQr" class="btn btn-sm" type="button">Set Sim QR</button>
-                    <span class="note mono">FPS: <strong id="visionFps">0</strong> | Infer: <strong id="visionInferMs">0</strong> ms | Model: <strong id="visionModel">QR-only</strong></span>
+                <div style="overflow:auto;margin-top:6px;">
+                    <table class="data-table">
+                        <thead><tr><th>Index</th><th>Backend</th><th>Default</th><th>Supported Modes (W×H @ FPS / FourCC)</th><th>Active Slot</th></tr></thead>
+                        <tbody id="visionCapBody"><tr><td colspan="5" class="note">Click "Scan Camera Capabilities" to enumerate real device modes.</td></tr></tbody>
+                    </table>
                 </div>
             </div>
 
             <div class="grid-2">
-                <div class="card">
-                    <div class="card-header"><h3 class="card-title">Annotated Frame</h3><span id="visionRes" class="note mono">—</span></div>
-                    <div class="vision-preview"><img id="visionFrame" alt="Vision preview"></div>
-                </div>
-                <div class="card">
-                    <div class="card-header"><h3 class="card-title">Detections &amp; QR Decodes</h3></div>
-                    <div id="visionQrList" class="mono" style="font-size:12px;">No QR decoded yet.</div>
+                <!-- CAM 1: PARCEL INSPECTION -->
+                <div class="card" id="cam1Card">
+                    <div class="card-header">
+                        <h3 class="card-title" data-i18n="vis_cam1_title">Cam 1 · Parcel Inspection</h3>
+                        <div class="row">
+                            <span class="badge badge-disconnected">NO QR</span>
+                            <span id="cam1Provenance" class="badge badge-disconnected">DISCONNECTED</span>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <select id="cam1SourceKind">
+                            <option value="synthetic">Synthetic Moving Parcel</option>
+                            <option value="folder">Image Folder (dataset/raw/box)</option>
+                            <option value="cam">Real Webcam</option>
+                        </select>
+                        <select id="cam1CamIndex" style="display:none;"><option value="0">Camera 0</option></select>
+                        <select id="cam1ModeSelect" aria-label="Cam 1 mode">
+                            <option value="1280x720@30|">1280×720 @ 30</option>
+                            <option value="640x480@30|">640×480 @ 30</option>
+                            <option value="1920x1080@30|">1920×1080 @ 30</option>
+                        </select>
+                        <button id="cam1Start" class="btn btn-sm btn-primary" type="button">Start</button>
+                        <button id="cam1Stop" class="btn btn-sm" type="button">Stop</button>
+                        <button id="cam1Step" class="btn btn-sm" type="button">Single Frame</button>
+                    </div>
+                    <div class="row">
+                        <label class="row"><input id="cam1UseYolo" type="checkbox"> Load YOLO</label>
+                        <label class="row"><span data-i18n="vis_model_label">AI Model</span> <select id="cam1ModelSelect" class="hmi-input" aria-label="Cam 1 AI Model"><option value="models/best.pt">models/best.pt</option></select></label>
+                        <label class="row">Conf <input id="cam1Conf" type="range" min="0.05" max="0.95" step="0.05" value="0.25"><span id="cam1ConfVal" class="mono">0.25</span></label>
+                        <label class="row"><input id="cam1Mirror" type="checkbox"> Mirror</label>
+                    </div>
+                    <div class="row note mono" style="flex-wrap:wrap;">
+                        <label class="row">Mode <select id="cam1MatchMode" class="hmi-input">
+                            <option value="iou_or_disp">IoU or Disp</option>
+                            <option value="iou_and_disp">IoU and Disp</option>
+                            <option value="iou_only">IoU only</option>
+                        </select></label>
+                        <label class="row">Frames <input id="cam1MinFrames" class="hmi-input" type="number" min="1" max="30" value="3" style="width:52px;"></label>
+                        <label class="row">Elapsed(s) <input id="cam1MinElapsed" class="hmi-input" type="number" min="0" max="10" step="0.05" value="0.15" style="width:62px;"></label>
+                        <label class="row">IoU <input id="cam1MinIou" class="hmi-input" type="number" min="0" max="1" step="0.05" value="0.35" style="width:60px;"></label>
+                        <label class="row">Disp <input id="cam1MaxDisp" class="hmi-input" type="number" min="0" max="2" step="0.05" value="0.25" style="width:60px;"></label>
+                        <button id="cam1ApplyTracker" class="btn btn-sm" type="button">Apply Tracker</button>
+                    </div>
+                    <div class="notice-box" style="padding:4px 8px;">
+                        <span class="badge badge-warn">EXPERIMENTAL / PROVISIONAL</span>
+                        <span class="note">PatchCore slot reserved for Phase 4 (advisory-only; not wired to Brain/Operations).</span>
+                    </div>
+                    <div class="vision-preview"><img id="cam1Frame" alt="Cam 1 parcel inspection stream"></div>
+                    <div id="cam1Metrics" class="note mono vision-metrics">Req: — | Neg: — | Meas: —</div>
+                    <div id="cam1TrackStatus" class="note mono">Track: inactive</div>
                     <table class="data-table">
                         <thead><tr><th>Class</th><th>Conf</th><th>Center (cx, cy)</th><th>Size</th></tr></thead>
-                        <tbody id="visionDetBody"></tbody>
+                        <tbody id="cam1DetBody"></tbody>
                     </table>
+                </div>
+
+                <!-- CAM 2: QR SCANNER ONLY -->
+                <div class="card" id="cam2Card">
+                    <div class="card-header">
+                        <h3 class="card-title" data-i18n="vis_cam2_title">Cam 2 · QR Scanner Only</h3>
+                        <div class="row">
+                            <span class="badge badge-sim">QR ONLY · NO YOLO/PATCHCORE</span>
+                            <span id="cam2Provenance" class="badge badge-disconnected">DISCONNECTED</span>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <select id="cam2SourceKind">
+                            <option value="synthetic">Synthetic QR Parcel</option>
+                            <option value="folder">Image Folder (dataset/raw/box)</option>
+                            <option value="cam">Real Webcam</option>
+                        </select>
+                        <select id="cam2CamIndex" style="display:none;"><option value="1">Camera 1</option></select>
+                        <select id="cam2ModeSelect" aria-label="Cam 2 mode">
+                            <option value="1280x720@30|">1280×720 @ 30</option>
+                            <option value="640x480@30|">640×480 @ 30</option>
+                            <option value="1920x1080@30|">1920×1080 @ 30</option>
+                        </select>
+                        <button id="cam2Start" class="btn btn-sm btn-primary" type="button">Start</button>
+                        <button id="cam2Stop" class="btn btn-sm" type="button">Stop</button>
+                        <button id="cam2Step" class="btn btn-sm" type="button">Single Frame</button>
+                    </div>
+                    <div class="row">
+                        <label class="row"><input id="cam2Mirror" type="checkbox"> Mirror</label>
+                        <span>Sim QR: <input id="cam2SimQr" class="hmi-input" type="text" value="P001|HN"></span>
+                        <button id="cam2ApplySimQr" class="btn btn-sm" type="button">Set Sim QR</button>
+                    </div>
+                    <div class="vision-preview"><img id="cam2Frame" alt="Cam 2 QR scanner stream"></div>
+                    <div id="cam2Metrics" class="note mono vision-metrics">Req: — | Neg: — | Meas: —</div>
+                    <div class="card-header" style="padding:4px 0;"><h4 class="card-title" style="font-size:12px;">Decoded QR Payloads</h4></div>
+                    <div id="cam2QrList" class="mono" style="font-size:12px;">No QR decoded yet.</div>
                 </div>
             </div>
             <div class="card">

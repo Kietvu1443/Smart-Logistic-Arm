@@ -568,3 +568,152 @@ def test_client_disconnect_during_slow_post_does_not_raise_or_double_reply(tmp_p
             http_thread.join(timeout=1.0)
 
 
+def _read_one_mjpeg_frame(resp):
+    """Read one JPEG frame from a multipart/x-mixed-replace response."""
+    buf = b""
+    deadline = monotonic() + 3.0
+    while monotonic() < deadline:
+        chunk = resp.read1(4096) if hasattr(resp, "read1") else resp.read(4096)
+        if not chunk:
+            break
+        buf += chunk
+        start = buf.find(b"\xff\xd8")
+        if start != -1:
+            end = buf.find(b"\xff\xd9", start + 2)
+            if end != -1:
+                return buf[start:end + 2]
+    return None
+
+
+def test_mjpeg_auth_cookie_encode_once_bounds_and_ui_safety(tmp_path):
+    client = str(uuid4())
+    with UnifiedHmiServer(
+        0,
+        scenarios_dir=tmp_path / "scenarios",
+        state_dir=tmp_path / "state",
+    ) as srv:
+        http_thread = Thread(target=srv.serve_forever, daemon=True)
+        http_thread.start()
+        try:
+            def _post(path, payload):
+                req = Request(
+                    f"http://{srv.host}{path}",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={
+                        "Host": srv.host,
+                        "Origin": f"http://{srv.host}",
+                        "Content-Type": "application/json",
+                        "X-HMI-Token": srv.token,
+                        "X-HMI-Client": client,
+                    },
+                    method="POST",
+                )
+                return urlopen(req, timeout=5)
+
+            # Start both fixed-role synthetic slots
+            with _post("/api/vision/slots/start", {"slot": "cam1", "kind": "synthetic"}) as r:
+                assert r.status == 200
+            with _post("/api/vision/slots/start", {"slot": "cam2", "kind": "synthetic"}) as r:
+                assert r.status == 200
+
+            # 1. Unauthenticated MJPEG and snapshot requests rejected (403)
+            for path in ("/api/vision/cam1/stream.mjpg", "/api/vision/cam2/frame.jpg", "/api/vision/frame.jpg"):
+                with pytest.raises(HTTPError) as exc:
+                    urlopen(f"http://{srv.host}{path}", timeout=2)
+                assert exc.value.code == 403
+
+            # 2. Mint HttpOnly SameSite=Strict cookie scoped to /api/vision/
+            with _post("/api/vision/stream-session", {}) as r:
+                assert r.status == 200
+                set_cookie = r.headers.get("Set-Cookie", "")
+                assert "HttpOnly" in set_cookie
+                assert "SameSite=Strict" in set_cookie
+                assert "Path=/api/vision/" in set_cookie
+                cookie_pair = set_cookie.split(";", 1)[0]
+
+            # 3. Query-string tokens strictly forbidden even with valid cookie
+            req_tok = Request(
+                f"http://{srv.host}/api/vision/cam1/stream.mjpg?token={srv.token}",
+                headers={"Cookie": cookie_pair},
+            )
+            with pytest.raises(HTTPError) as exc:
+                urlopen(req_tok, timeout=2)
+            assert exc.value.code == 403
+
+            # 4. Cross-site Sec-Fetch-Site and foreign Referer rejected
+            req_xs = Request(
+                f"http://{srv.host}/api/vision/cam1/stream.mjpg",
+                headers={"Cookie": cookie_pair, "Sec-Fetch-Site": "cross-site"},
+            )
+            with pytest.raises(HTTPError) as exc:
+                urlopen(req_xs, timeout=2)
+            assert exc.value.code == 403
+
+            req_ref = Request(
+                f"http://{srv.host}/api/vision/cam1/stream.mjpg",
+                headers={"Cookie": cookie_pair, "Referer": "http://evil.example/page"},
+            )
+            with pytest.raises(HTTPError) as exc:
+                urlopen(req_ref, timeout=2)
+            assert exc.value.code == 403
+
+            # 5. Per-camera snapshot endpoints work with valid cookie
+            for path in ("/api/vision/cam1/frame.jpg", "/api/vision/cam2/frame.jpg", "/api/vision/frame.jpg"):
+                req_img = Request(f"http://{srv.host}{path}", headers={"Cookie": cookie_pair})
+                with urlopen(req_img, timeout=2) as r:
+                    assert r.status == 200
+                    assert r.read()[:2] == b"\xff\xd8"
+
+            # 6. 3 concurrent MJPEG clients share pre-encoded JPEG (encode-once)
+            enc_before = srv.vision.slots["cam1"].status()["measured"]["jpeg_encodes"]
+            streams = []
+            try:
+                for _ in range(3):
+                    req_s = Request(f"http://{srv.host}/api/vision/cam1/stream.mjpg", headers={"Cookie": cookie_pair})
+                    streams.append(urlopen(req_s, timeout=3))
+                # Trigger one new frame and verify all 3 clients receive valid JPEG
+                with _post("/api/vision/slots/step", {"slot": "cam1"}) as r:
+                    assert r.status == 200
+                frames = [_read_one_mjpeg_frame(s) for s in streams]
+                assert all(f is not None and f[:2] == b"\xff\xd8" for f in frames)
+                enc_delta = srv.vision.slots["cam1"].status()["measured"]["jpeg_encodes"] - enc_before
+                assert enc_delta >= 1 and enc_delta < 3 * 2  # shared encoding, not per-client re-encode
+
+                # 4th client succeeds (per-slot limit = 4); 5th gets HTTP 429
+                req_4 = Request(f"http://{srv.host}/api/vision/cam1/stream.mjpg", headers={"Cookie": cookie_pair})
+                streams.append(urlopen(req_4, timeout=3))
+                req_5 = Request(f"http://{srv.host}/api/vision/cam1/stream.mjpg", headers={"Cookie": cookie_pair})
+                with pytest.raises(HTTPError) as exc:
+                    urlopen(req_5, timeout=2)
+                assert exc.value.code == 429
+            finally:
+                for s in streams:
+                    s.close()
+
+            # Wait briefly for disconnect cleanup
+            deadline = monotonic() + 2.0
+            while monotonic() < deadline and srv.mjpeg_stats()["total_active_clients"] > 0:
+                sleep(0.05)
+            assert srv.mjpeg_stats()["active_clients"]["cam1"] == 0
+
+            # 7. Legacy /api/vision/status alias still works and exposes mjpeg + slots
+            with _post("/api/vision/status", {}) as r:
+                data = json.loads(r.read().decode("utf-8"))
+                assert "slots" in data and "cam1" in data["slots"] and "cam2" in data["slots"]
+                assert "mjpeg" in data
+
+            # 8. Static UI checks: dual cameras, no URL tokens, visibilitychange stream detach
+            static_dir = ROOT / "tools" / "unified_hmi" / "static"
+            html = (static_dir / "index.html").read_text(encoding="utf-8")
+            app_js = (static_dir / "app.js").read_text(encoding="utf-8")
+            assert 'id="cam1Frame"' in html and 'id="cam2Frame"' in html
+            assert "EXPERIMENTAL / PROVISIONAL" in html
+            assert "QR ONLY" in html
+            assert "visibilitychange" in app_js
+            assert "/api/vision/stream-session" in app_js
+            assert "?token=" not in app_js and "X-HMI-Token" not in html
+        finally:
+            srv.shutdown()
+            http_thread.join(timeout=1.0)
+
+

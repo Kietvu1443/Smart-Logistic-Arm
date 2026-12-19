@@ -41,6 +41,39 @@ DEFAULT_UI_PREFS = {
         "mirror": False,
         "use_yolo": False,
         "sim_qr_payload": "P001|HN",
+        "cam1": {
+            "source_kind": "synthetic",
+            "cam_index": 0,
+            "width": 1280,
+            "height": 720,
+            "fps": 30,
+            "fourcc": None,
+            "backend": None,
+            "mirror": False,
+            "model_path": "models/best.pt",
+            "conf": 0.25,
+            "use_yolo": False,
+            "tracker": {
+                "min_frames": 3,
+                "min_elapsed_s": 0.15,
+                "min_iou": 0.35,
+                "max_center_disp_norm": 0.25,
+                "max_size_ratio": 1.6,
+                "max_missed_frames": 2,
+                "match_mode": "iou_or_disp",
+            },
+        },
+        "cam2": {
+            "source_kind": "synthetic",
+            "cam_index": 1,
+            "width": 1280,
+            "height": 720,
+            "fps": 30,
+            "fourcc": None,
+            "backend": None,
+            "mirror": False,
+            "sim_qr_payload": "P001|HN",
+        },
     },
     "ui": {
         "theme": "dark",
@@ -150,10 +183,128 @@ def _validate_model_path(value):
     return norm
 
 
+def _validate_tracker_prefs(raw, current):
+    base = deepcopy(current)
+    if not isinstance(raw, dict):
+        raise ProtocolError("Tracker preferences must be an object.")
+    if "min_frames" in raw:
+        v = raw["min_frames"]
+        if type(v) is not int or not 1 <= v <= 30:
+            raise ProtocolError("tracker.min_frames must be an integer in 1..30.")
+        base["min_frames"] = v
+    if "min_elapsed_s" in raw:
+        v = raw["min_elapsed_s"]
+        if type(v) not in (int, float) or not 0.0 <= float(v) <= 10.0:
+            raise ProtocolError("tracker.min_elapsed_s must be in 0.0..10.0.")
+        base["min_elapsed_s"] = round(float(v), 3)
+    if "min_iou" in raw:
+        v = raw["min_iou"]
+        if type(v) not in (int, float) or not 0.0 <= float(v) <= 1.0:
+            raise ProtocolError("tracker.min_iou must be in 0.0..1.0.")
+        base["min_iou"] = round(float(v), 3)
+    if "max_center_disp_norm" in raw:
+        v = raw["max_center_disp_norm"]
+        if type(v) not in (int, float) or not 0.0 <= float(v) <= 2.0:
+            raise ProtocolError("tracker.max_center_disp_norm must be in 0.0..2.0.")
+        base["max_center_disp_norm"] = round(float(v), 3)
+    if "max_size_ratio" in raw:
+        v = raw["max_size_ratio"]
+        if type(v) not in (int, float) or not 1.05 <= float(v) <= 5.0:
+            raise ProtocolError("tracker.max_size_ratio must be in 1.05..5.0.")
+        base["max_size_ratio"] = round(float(v), 3)
+    if "max_missed_frames" in raw:
+        v = raw["max_missed_frames"]
+        if type(v) is not int or not 0 <= v <= 30:
+            raise ProtocolError("tracker.max_missed_frames must be an integer in 0..30.")
+        base["max_missed_frames"] = v
+    if "match_mode" in raw:
+        if raw["match_mode"] not in ("iou_or_disp", "iou_and_disp", "iou_only"):
+            raise ProtocolError("tracker.match_mode must be 'iou_or_disp', 'iou_and_disp', or 'iou_only'.")
+        base["match_mode"] = raw["match_mode"]
+    return base
+
+
+def _validate_slot_prefs(slot_id, raw, current):
+    base = deepcopy(current)
+    if not isinstance(raw, dict):
+        raise ProtocolError(f"{slot_id} preferences must be an object.")
+    if "role" in raw or "pipeline" in raw:
+        raise ProtocolError("Camera processing roles are fixed and cannot be overridden in preferences.")
+    if slot_id == "cam2":
+        for forbidden in ("use_yolo", "model_path", "conf", "tracker", "patchcore"):
+            if forbidden in raw:
+                raise ProtocolError(f"Cam 2 is fixed to QR-only and rejects '{forbidden}'.")
+    if slot_id == "cam1":
+        for forbidden in ("show_qr", "sim_qr_payload"):
+            if forbidden in raw:
+                raise ProtocolError(f"Cam 1 is fixed to Parcel Inspection and rejects '{forbidden}'.")
+    if "source_kind" in raw:
+        if raw["source_kind"] not in ("synthetic", "folder", "cam"):
+            raise ProtocolError(f"{slot_id}.source_kind must be 'synthetic', 'folder', or 'cam'.")
+        base["source_kind"] = raw["source_kind"]
+    if "cam_index" in raw:
+        if type(raw["cam_index"]) is not int or not 0 <= raw["cam_index"] <= 32:
+            raise ProtocolError(f"{slot_id}.cam_index must be an integer in 0..32.")
+        base["cam_index"] = raw["cam_index"]
+    for dim in ("width", "height"):
+        if dim in raw:
+            v = raw[dim]
+            if type(v) is not int or not 160 <= v <= 3840:
+                raise ProtocolError(f"{slot_id}.{dim} must be an integer in 160..3840.")
+            base[dim] = v
+    if "fps" in raw:
+        v = raw["fps"]
+        if type(v) not in (int, float) or not 1 <= float(v) <= 120:
+            raise ProtocolError(f"{slot_id}.fps must be in 1..120.")
+        base["fps"] = int(v) if type(v) is int else round(float(v), 2)
+    if "fourcc" in raw:
+        v = raw["fourcc"]
+        if v is None or v == "":
+            base["fourcc"] = None
+        elif isinstance(v, str) and len(v) == 4 and v.isascii() and v.isalnum():
+            base["fourcc"] = v.upper()
+        else:
+            raise ProtocolError(f"{slot_id}.fourcc must be null or 4 ASCII alphanumeric characters.")
+    if "backend" in raw:
+        v = raw["backend"]
+        if v is None or v == "":
+            base["backend"] = None
+        elif isinstance(v, str) and v.lower() in ("dshow", "msmf", "default"):
+            base["backend"] = v.lower()
+        else:
+            raise ProtocolError(f"{slot_id}.backend must be null, 'dshow', 'msmf', or 'default'.")
+    if "mirror" in raw:
+        if type(raw["mirror"]) is not bool:
+            raise ProtocolError(f"{slot_id}.mirror must be boolean.")
+        base["mirror"] = raw["mirror"]
+    if slot_id == "cam1":
+        if "model_path" in raw and raw["model_path"] is not None:
+            base["model_path"] = _validate_model_path(raw["model_path"])
+        if "conf" in raw:
+            conf = raw["conf"]
+            if type(conf) not in (int, float) or not 0.05 <= float(conf) <= 0.95:
+                raise ProtocolError("cam1.conf must be in 0.05..0.95.")
+            base["conf"] = round(float(conf), 2)
+        if "use_yolo" in raw:
+            if type(raw["use_yolo"]) is not bool:
+                raise ProtocolError("cam1.use_yolo must be boolean.")
+            base["use_yolo"] = raw["use_yolo"]
+        if "tracker" in raw and raw["tracker"] is not None:
+            base["tracker"] = _validate_tracker_prefs(raw["tracker"], base["tracker"])
+    else:
+        if "sim_qr_payload" in raw:
+            if not isinstance(raw["sim_qr_payload"], str) or len(raw["sim_qr_payload"]) > 128:
+                raise ProtocolError("cam2.sim_qr_payload must be a string <= 128 chars.")
+            base["sim_qr_payload"] = raw["sim_qr_payload"]
+    return base
+
+
 def _validate_vision_prefs(raw, current=None):
     base = deepcopy(current if current is not None else DEFAULT_UI_PREFS["vision"])
     if not isinstance(raw, dict):
         raise ProtocolError("Vision preferences must be an object.")
+    if "role" in raw or "pipeline" in raw:
+        raise ProtocolError("Camera processing roles are fixed and cannot be overridden in preferences.")
     if "source_kind" in raw:
         if raw["source_kind"] not in ("synthetic", "folder", "cam"):
             raise ProtocolError("Vision source_kind must be 'synthetic', 'folder', or 'cam'.")
@@ -185,6 +336,22 @@ def _validate_vision_prefs(raw, current=None):
         if not isinstance(raw["sim_qr_payload"], str) or len(raw["sim_qr_payload"]) > 128:
             raise ProtocolError("sim_qr_payload must be a string <= 128 chars.")
         base["sim_qr_payload"] = raw["sim_qr_payload"]
+    for slot_id in ("cam1", "cam2"):
+        if slot_id in raw and raw[slot_id] is not None:
+            base[slot_id] = _validate_slot_prefs(slot_id, raw[slot_id], base[slot_id])
+    # Propagate legacy flat keys to their owning slot unless explicitly overridden in that slot dict.
+    raw_c1 = raw.get("cam1") if isinstance(raw.get("cam1"), dict) else {}
+    raw_c2 = raw.get("cam2") if isinstance(raw.get("cam2"), dict) else {}
+    for key in ("model_path", "conf", "use_yolo"):
+        if key in raw and raw[key] is not None and key not in raw_c1:
+            base["cam1"][key] = base[key]
+    if "sim_qr_payload" in raw and raw["sim_qr_payload"] is not None and "sim_qr_payload" not in raw_c2:
+        base["cam2"]["sim_qr_payload"] = base["sim_qr_payload"]
+    if "mirror" in raw and raw["mirror"] is not None:
+        if "mirror" not in raw_c1:
+            base["cam1"]["mirror"] = base["mirror"]
+        if "mirror" not in raw_c2:
+            base["cam2"]["mirror"] = base["mirror"]
     return base
 
 

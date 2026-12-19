@@ -534,6 +534,12 @@ table.data-table th {
     display: block;
 }
 
+.vision-metrics {
+    font-size: 11px;
+    line-height: 1.4;
+    word-break: break-word;
+}
+
 .big-readout {
     font-size: 32px;
     font-weight: 700;

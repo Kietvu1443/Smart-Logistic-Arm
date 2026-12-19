@@ -169,3 +169,73 @@ def test_vision_scan_cameras_skips_active_camera_and_sorts(monkeypatch):
         {"index": 1, "resolution": "640x480"},
     ]
 
+
+def test_dual_cam_fixed_roles_encode_once_and_device_conflict(monkeypatch):
+    arb = HardwareArbiter()
+    yolo_calls = {"count": 0}
+
+    class _MovingStubDet:
+        label = "MovingStubYOLO"
+        infer_ms = 2.5
+
+        def detect_all(self, _frame, _conf=None):
+            yolo_calls["count"] += 1
+            x = 120.0 + yolo_calls["count"] * 24.0
+            return [Detection("box", 0.92, x, 240.0, 100.0, 100.0)]
+
+    vis = VisionService(arb, detector_factory=lambda _p: _MovingStubDet())
+
+    # Fixed roles reject generic role/pipeline overrides and cross-role options
+    with pytest.raises(ProtocolError, match="fixed"):
+        vis.configure_slot("cam1", role="qr_scanner")
+    with pytest.raises(ProtocolError, match="fixed"):
+        vis.configure_slot("cam2", pipeline="yolo")
+    with pytest.raises(ProtocolError, match="QR-only"):
+        vis.configure_slot("cam2", use_yolo=True)
+    with pytest.raises(ProtocolError, match="QR-only"):
+        vis.configure_slot("cam2", model_path="models/best.pt")
+    with pytest.raises(ProtocolError, match="no QR"):
+        vis.configure_slot("cam1", show_qr=True)
+
+    # Cam 1 runs YOLO + StableBoxTracker (no QR); Cam 2 runs QR only (never YOLO)
+    vis.configure_slot("cam1", use_yolo=True, tracker={"min_frames": 2, "min_elapsed_s": 0.0, "min_iou": 0.3, "max_center_disp_norm": 0.3})
+    vis.configure_slot("cam2", sim_qr_payload="P009|HCM")
+    s1 = vis.start_slot("cam1", "synthetic")
+    s2 = vis.start_slot("cam2", "synthetic")
+    try:
+        assert s1["role"] == "parcel_inspection" and s1["show_qr"] is False
+        assert s2["role"] == "qr_scanner" and s2["use_yolo"] is False
+        assert s1["patchcore"]["badge"] == "EXPERIMENTAL / PROVISIONAL"
+        assert s2["patchcore"] is None
+        s1_b = vis.step_slot("cam1")
+        assert s1_b["tracker"]["active"] is True
+        assert s1_b["tracker"]["locked"] is True
+        assert s1_b["qr_results"] == []
+        assert any(q["legacy"] and q["legacy"]["zone"] == "B" for q in s2["qr_results"])
+        assert s1_b["measured"]["jpeg_encodes"] == s1_b["measured"]["frames_processed"]
+        assert s2["measured"]["jpeg_encodes"] == s2["measured"]["frames_processed"]
+    finally:
+        vis.stop_slot()
+
+    # Physical camera mutual exclusion between cam1 and cam2
+    fake_slot1 = vis.slots["cam1"]
+    fake_slot1.running = True
+    fake_slot1.source_kind = "cam"
+    fake_slot1.source_value = 0
+    fake_slot1.resolution = "1280x720"
+    try:
+        with pytest.raises(ProtocolError, match="already in use by cam1"):
+            vis.start_slot("cam2", "cam", value=0)
+        called = {}
+        def fake_caps(max_index=6, skip_indices=()):
+            called["skip"] = tuple(skip_indices)
+            return [{"index": 1, "backend": "dshow", "resolution": "640x480", "default": {"width": 640, "height": 480, "fps": 30, "fourcc": "MJPG"}, "supported_modes": [], "probe_results": []}]
+        monkeypatch.setattr("tools.unified_hmi.vision_service.probe_camera_capabilities", fake_caps)
+        caps = vis.scan_camera_capabilities()
+        assert called["skip"] == (0,)
+        assert [c["index"] for c in caps] == [0, 1]
+    finally:
+        fake_slot1.running = False
+        fake_slot1.source_kind = None
+        fake_slot1.source_value = None
+

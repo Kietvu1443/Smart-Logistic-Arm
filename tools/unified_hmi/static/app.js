@@ -173,6 +173,7 @@ function switchWorkspace(ws, persist = true) {
     if (persist && profileHydrated) {
         savePreferences({ui: {active_workspace: ws}});
     }
+    if (typeof syncVisionStreams === 'function') syncVisionStreams();
 }
 
 for (const pill of document.querySelectorAll('.ws-pill')) {
@@ -937,101 +938,308 @@ byId('scaleRecordToggle').addEventListener('click', async () => {
 });
 byId('scaleCalGrams').addEventListener('input', refreshScale);
 
-// ---- Vision & QR Workspace ----
+// ---- Dual-Camera Vision & QR Workspace ----
+let streamSessionReady = false;
+let streamSessionPromise = null;
+const attachedMjpeg = {cam1: false, cam2: false};
+let discoveredCaps = [];
+
+function parseModeValue(val) {
+    const [resPart, fourccPart] = String(val || '1280x720@30|').split('|');
+    const [wh, fpsStr] = resPart.split('@');
+    const [w, h] = wh.split('x');
+    return {
+        width: Number(w) || 1280,
+        height: Number(h) || 720,
+        fps: Number(fpsStr) || 30,
+        fourcc: fourccPart || null,
+    };
+}
+
+function fmtCamConfig(cfg) {
+    if (!cfg || (!cfg.width && !cfg.height)) return '—';
+    const parts = [`${cfg.width || 0}×${cfg.height || 0}`];
+    if (cfg.fps) parts.push(`@${cfg.fps}`);
+    if (cfg.fourcc) parts.push(cfg.fourcc);
+    if (cfg.backend) parts.push(`(${cfg.backend})`);
+    return parts.join(' ');
+}
+
+function ensureStreamSession() {
+    if (streamSessionReady) return Promise.resolve(true);
+    if (!streamSessionPromise) {
+        streamSessionPromise = post('/api/vision/stream-session', {})
+            .then(() => {
+                streamSessionReady = true;
+                return true;
+            })
+            .catch(() => false)
+            .finally(() => { streamSessionPromise = null; });
+    }
+    return streamSessionPromise;
+}
+
+function detachMjpegStream(slotId) {
+    const img = byId(`${slotId}Frame`);
+    if (img && attachedMjpeg[slotId]) {
+        img.removeAttribute('src');
+    }
+    attachedMjpeg[slotId] = false;
+}
+
+function detachAllMjpegStreams() {
+    detachMjpegStream('cam1');
+    detachMjpegStream('cam2');
+}
+
+function syncVisionStreams() {
+    const visible = document.visibilityState === 'visible' && activeWorkspace === 'vision';
+    if (!visible) {
+        detachAllMjpegStreams();
+        return;
+    }
+    const slots = visionStatus.slots || {};
+    for (const slotId of ['cam1', 'cam2']) {
+        const st = slots[slotId] || {};
+        const img = byId(`${slotId}Frame`);
+        if (!img) continue;
+        if (st.running) {
+            if (!attachedMjpeg[slotId]) {
+                ensureStreamSession().then(ok => {
+                    if (!ok) return;
+                    if (document.visibilityState !== 'visible' || activeWorkspace !== 'vision') return;
+                    const latest = (visionStatus.slots || {})[slotId] || {};
+                    if (!latest.running || attachedMjpeg[slotId]) return;
+                    img.src = `/api/vision/${slotId}/stream.mjpg`;
+                    attachedMjpeg[slotId] = true;
+                });
+            }
+        } else {
+            detachMjpegStream(slotId);
+        }
+    }
+}
+
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') detachAllMjpegStreams();
+    else syncVisionStreams();
+});
+window.addEventListener('beforeunload', () => detachAllMjpegStreams());
+
+function renderSlotMetrics(slotId, st) {
+    const el = byId(`${slotId}Metrics`);
+    if (!el) return;
+    const m = st.measured || {};
+    el.textContent = `Req: ${fmtCamConfig(st.requested)} | Neg: ${fmtCamConfig(st.negotiated)} | Meas: cap ${m.capture_fps ?? 0} fps (${m.capture_ms ?? 0} ms), proc ${m.process_fps ?? 0} fps (${m.infer_ms ?? 0} ms), enc=${m.jpeg_encodes ?? 0}`;
+}
+
 function renderVision() {
-    const v = visionStatus;
+    const v = visionStatus || {};
     setBadge('visionProvenance', v.provenance || 'DISCONNECTED', badgeClass(v.provenance));
-    byId('visionFps').textContent = String(v.fps ?? 0);
-    byId('visionInferMs').textContent = String(v.infer_ms ?? 0);
-    byId('visionModel').textContent = v.model_label || 'QR-only';
-    byId('visionRes').textContent = v.resolution || '—';
-    const modelSel = byId('visionModelSelect');
-    if (Array.isArray(v.available_models) && v.available_models.length) {
-        const cur = v.model_path || modelSel.value;
+    const mjpeg = v.mjpeg || {};
+    const statsEl = byId('visionMjpegStats');
+    if (statsEl) {
+        const active = mjpeg.total_active_clients ?? 0;
+        const limit = mjpeg.limits?.total ?? 6;
+        const c1a = mjpeg.active_clients?.cam1 ?? 0;
+        const c2a = mjpeg.active_clients?.cam2 ?? 0;
+        statsEl.textContent = `MJPEG: ${active}/${limit} (c1:${c1a}, c2:${c2a})`;
+    }
+
+    const slots = v.slots || {};
+    const c1 = slots.cam1 || {};
+    const c2 = slots.cam2 || {};
+    setBadge('cam1Provenance', c1.provenance || 'DISCONNECTED', badgeClass(c1.provenance));
+    setBadge('cam2Provenance', c2.provenance || 'DISCONNECTED', badgeClass(c2.provenance));
+
+    const modelSel = byId('cam1ModelSelect');
+    if (modelSel && Array.isArray(v.available_models) && v.available_models.length) {
+        const cur = c1.model_path || modelSel.value;
         modelSel.replaceChildren(...v.available_models.map(m => new Option(m, m)));
         if (Array.from(modelSel.options).some(o => o.value === cur)) modelSel.value = cur;
     }
-    if (v.has_frame) {
-        byId('visionFrame').src = `/api/vision/frame.jpg?t=${Date.now()}`;
+
+    renderSlotMetrics('cam1', c1);
+    renderSlotMetrics('cam2', c2);
+
+    const trk = c1.tracker || {};
+    const trkEl = byId('cam1TrackStatus');
+    if (trkEl) {
+        if (trk.active) {
+            trkEl.textContent = `Track #${trk.track_id} ${trk.locked ? 'LOCKED' : 'TRACKING'} | frames=${trk.consecutive_frames} | elapsed=${trk.elapsed_s}s | IoU=${trk.last_iou} | disp=${trk.last_center_disp_norm} | miss=${trk.missed_frames}`;
+        } else {
+            trkEl.textContent = `Track: inactive (mode=${trk.config?.match_mode || 'iou_or_disp'}, min_f=${trk.config?.min_frames ?? 3})`;
+        }
     }
-    const qrs = v.qr_results || [];
-    byId('visionQrList').textContent = qrs.length
-        ? qrs.map(q => `${q.raw} -> ${q.legacy ? `Zone ${q.legacy.zone || '?'} (${q.legacy.parcel_id})` : q.dynamic?.status || 'raw'}`).join(' | ')
-        : 'No QR decoded yet.';
-    byId('visionDetBody').replaceChildren(...(v.detections || []).map(d => {
-        const tr = document.createElement('tr');
-        tr.innerHTML = `<td>${d.cls}</td><td class="mono">${d.conf}</td><td class="mono">${d.cx}, ${d.cy}</td><td class="mono">${d.w}×${d.h}</td>`;
-        return tr;
-    }));
+
+    const detBody = byId('cam1DetBody');
+    if (detBody) {
+        detBody.replaceChildren(...(c1.detections || []).map(d => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `<td>${d.cls}</td><td class="mono">${d.conf}</td><td class="mono">${d.cx}, ${d.cy}</td><td class="mono">${d.w}×${d.h}</td>`;
+            return tr;
+        }));
+    }
+
+    const qrEl = byId('cam2QrList');
+    if (qrEl) {
+        const qrs = c2.qr_results || [];
+        qrEl.textContent = qrs.length
+            ? qrs.map(q => `${q.raw} -> ${q.legacy ? `Zone ${q.legacy.zone || '?'} (${q.legacy.parcel_id})` : q.dynamic?.status || 'raw'}`).join(' | ')
+            : 'No QR decoded yet.';
+    }
+
+    syncVisionStreams();
 }
 
 async function refreshVision() {
-    try { visionStatus = await post('/api/vision/status', {}); renderVision(); } catch (_) {}
+    try { visionStatus = await post('/api/vision/slots/status', {}); renderVision(); } catch (_) {}
 }
 
-byId('visionSourceKind').addEventListener('change', () => {
-    const kind = byId('visionSourceKind').value;
-    byId('visionCamIndex').style.display = kind === 'cam' ? 'inline-block' : 'none';
-    if (profileHydrated) savePreferences({vision: {source_kind: kind}});
-});
-byId('visionCamIndex').addEventListener('change', () => {
-    if (profileHydrated) savePreferences({vision: {cam_index: Number(byId('visionCamIndex').value) || 0}});
-});
-byId('visionModelSelect').addEventListener('change', async () => {
-    try {
-        visionStatus = await post('/api/vision/config', {model_path: byId('visionModelSelect').value});
-        renderVision();
-        await refreshProfile();
-    } catch (err) { note(err.message); }
-});
+function populateModeOptions(slotId, camIndex) {
+    const sel = byId(`${slotId}ModeSelect`);
+    if (!sel) return;
+    const cap = discoveredCaps.find(c => Number(c.index) === Number(camIndex));
+    const modes = cap?.supported_modes?.length
+        ? cap.supported_modes
+        : [{width: 1280, height: 720, fps: 30, fourcc: ''}, {width: 640, height: 480, fps: 30, fourcc: ''}, {width: 1920, height: 1080, fps: 30, fourcc: ''}];
+    const prev = sel.value;
+    sel.replaceChildren(...modes.map(m => {
+        const val = `${m.width}x${m.height}@${m.fps || 30}|${m.fourcc || ''}`;
+        const label = `${m.width}×${m.height} @ ${m.fps || '?'}${m.fourcc ? ` (${m.fourcc})` : ''}`;
+        return new Option(label, val);
+    }));
+    if (Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+}
+
 byId('visionScanCams').addEventListener('click', async () => {
     const btn = byId('visionScanCams');
-    const sel = byId('visionCamIndex');
-    const prevValue = sel.value;
     btn.disabled = true;
-    note('Scanning cameras...');
+    note('Scanning camera capabilities...');
     try {
-        const res = await post('/api/vision/cameras', {}, 15000);
-        const cams = res.cameras || [];
-        sel.replaceChildren(...cams.map(c => new Option(`Cam ${c.index} (${c.resolution})`, String(c.index))));
-        if (!sel.options.length) {
-            sel.add(new Option('No webcam found', '0'));
-            note('No webcam found.');
-        } else {
-            if (cams.some(c => String(c.index) === prevValue)) sel.value = prevValue;
-            note(`Found ${cams.length} camera(s).`);
+        const res = await post('/api/vision/cameras/capabilities', {}, 15000);
+        discoveredCaps = res.cameras || [];
+        const body = byId('visionCapBody');
+        if (body) {
+            if (!discoveredCaps.length) {
+                body.innerHTML = '<tr><td colspan="5" class="note">No physical webcams found.</td></tr>';
+            } else {
+                body.replaceChildren(...discoveredCaps.map(c => {
+                    const tr = document.createElement('tr');
+                    const modes = (c.supported_modes || []).map(m => `${m.width}×${m.height}@${m.fps || '?'}${m.fourcc ? '/' + m.fourcc : ''}`).join(', ') || '—';
+                    tr.innerHTML = `<td class="mono">${c.index}</td><td>${c.backend || '—'}</td><td class="mono">${c.resolution || '—'}</td><td class="mono">${modes}</td><td>${c.active_slot || '—'}</td>`;
+                    return tr;
+                }));
+            }
         }
+        for (const slotId of ['cam1', 'cam2']) {
+            const sel = byId(`${slotId}CamIndex`);
+            if (!sel) continue;
+            const prev = sel.value;
+            sel.replaceChildren(...discoveredCaps.map(c => new Option(`Cam ${c.index} (${c.resolution}, ${c.backend || '?'})`, String(c.index))));
+            if (!sel.options.length) sel.add(new Option('No webcam found', slotId === 'cam1' ? '0' : '1'));
+            else if (discoveredCaps.some(c => String(c.index) === prev)) sel.value = prev;
+            populateModeOptions(slotId, sel.value);
+        }
+        note(discoveredCaps.length ? `Enumerated ${discoveredCaps.length} camera(s).` : 'No webcam found.');
     } catch (err) {
         note(err.message);
     } finally {
         btn.disabled = false;
     }
 });
-byId('visionStart').addEventListener('click', async () => {
-    try {
-        const kind = byId('visionSourceKind').value;
-        const value = kind === 'cam' ? Number(byId('visionCamIndex').value) : null;
-        visionStatus = await post('/api/vision/start', {kind, value}, 10000);
-        renderVision();
-    } catch (err) { note(err.message); }
+
+byId('visionStopAll').addEventListener('click', async () => {
+    detachAllMjpegStreams();
+    try { await post('/api/vision/slots/stop', {}); await refreshVision(); } catch (err) { note(err.message); }
 });
-byId('visionStop').addEventListener('click', async () => {
-    try { visionStatus = await post('/api/vision/stop', {}); renderVision(); } catch (err) { note(err.message); }
+
+function wireSlotCommonControls(slotId) {
+    const srcSel = byId(`${slotId}SourceKind`);
+    const camSel = byId(`${slotId}CamIndex`);
+    if (srcSel) {
+        srcSel.addEventListener('change', () => {
+            const kind = srcSel.value;
+            if (camSel) camSel.style.display = kind === 'cam' ? 'inline-block' : 'none';
+            if (profileHydrated) savePreferences({vision: {[slotId]: {source_kind: kind}}});
+        });
+    }
+    if (camSel) {
+        camSel.addEventListener('change', () => {
+            populateModeOptions(slotId, camSel.value);
+            if (profileHydrated) savePreferences({vision: {[slotId]: {cam_index: Number(camSel.value) || 0}}});
+        });
+    }
+    byId(`${slotId}Start`).addEventListener('click', async () => {
+        try {
+            const kind = byId(`${slotId}SourceKind`).value;
+            const value = kind === 'cam' ? Number(byId(`${slotId}CamIndex`).value) : null;
+            const mode = parseModeValue(byId(`${slotId}ModeSelect`).value);
+            const cap = discoveredCaps.find(c => Number(c.index) === value);
+            await ensureStreamSession();
+            await post('/api/vision/slots/start', {slot: slotId, kind, value, ...mode, backend: kind === 'cam' ? (cap?.backend || null) : null}, 10000);
+            await refreshVision();
+        } catch (err) { note(err.message); }
+    });
+    byId(`${slotId}Stop`).addEventListener('click', async () => {
+        detachMjpegStream(slotId);
+        try { await post('/api/vision/slots/stop', {slot: slotId}); await refreshVision(); } catch (err) { note(err.message); }
+    });
+    byId(`${slotId}Step`).addEventListener('click', async () => {
+        try {
+            await ensureStreamSession();
+            await post('/api/vision/slots/step', {slot: slotId}, 5000);
+            await refreshVision();
+            const img = byId(`${slotId}Frame`);
+            if (img && !attachedMjpeg[slotId]) {
+                img.src = `/api/vision/${slotId}/frame.jpg?t=${Date.now()}`;
+            }
+        } catch (err) { note(err.message); }
+    });
+    byId(`${slotId}Mirror`).addEventListener('change', () => {
+        post('/api/vision/slots/config', {slot: slotId, mirror: byId(`${slotId}Mirror`).checked})
+            .then(() => refreshVision())
+            .catch(e => note(e.message));
+    });
+}
+
+wireSlotCommonControls('cam1');
+wireSlotCommonControls('cam2');
+
+// Cam 1 inspection controls (no QR)
+byId('cam1ModelSelect').addEventListener('change', () => {
+    post('/api/vision/slots/config', {slot: 'cam1', model_path: byId('cam1ModelSelect').value})
+        .then(() => refreshVision())
+        .catch(e => note(e.message));
 });
-byId('visionStep').addEventListener('click', async () => {
-    try { visionStatus = await post('/api/vision/step', {}, 5000); renderVision(); } catch (err) { note(err.message); }
+byId('cam1Conf').addEventListener('input', () => {
+    byId('cam1ConfVal').textContent = byId('cam1Conf').value;
+    post('/api/vision/slots/config', {slot: 'cam1', conf: Number(byId('cam1Conf').value)}).catch(() => {});
 });
-byId('visionApplySimQr').addEventListener('click', async () => {
-    try { visionStatus = await post('/api/vision/config', {sim_qr_payload: byId('visionSimQr').value}); renderVision(); }
-    catch (err) { note(err.message); }
+byId('cam1UseYolo').addEventListener('change', () => {
+    post('/api/vision/slots/config', {slot: 'cam1', use_yolo: byId('cam1UseYolo').checked}, 15000)
+        .then(() => refreshVision())
+        .catch(e => note(e.message));
 });
-byId('visionConf').addEventListener('input', async () => {
-    byId('visionConfVal').textContent = byId('visionConf').value;
-    try { visionStatus = await post('/api/vision/config', {conf: Number(byId('visionConf').value)}); } catch (_) {}
+byId('cam1ApplyTracker').addEventListener('click', () => {
+    const tracker = {
+        match_mode: byId('cam1MatchMode').value,
+        min_frames: Number(byId('cam1MinFrames').value) || 3,
+        min_elapsed_s: Number(byId('cam1MinElapsed').value),
+        min_iou: Number(byId('cam1MinIou').value),
+        max_center_disp_norm: Number(byId('cam1MaxDisp').value),
+    };
+    post('/api/vision/slots/config', {slot: 'cam1', tracker})
+        .then(() => { note('Cam 1 tracker updated.'); return refreshVision(); })
+        .catch(e => note(e.message));
 });
-byId('visionShowQr').addEventListener('change', () => post('/api/vision/config', {show_qr: byId('visionShowQr').checked}).then(s => { visionStatus = s; renderVision(); }).catch(e => note(e.message)));
-byId('visionMirror').addEventListener('change', () => post('/api/vision/config', {mirror: byId('visionMirror').checked}).then(s => { visionStatus = s; renderVision(); }).catch(e => note(e.message)));
-byId('visionUseYolo').addEventListener('change', () => post('/api/vision/config', {use_yolo: byId('visionUseYolo').checked}, 15000).then(s => { visionStatus = s; renderVision(); }).catch(e => note(e.message)));
+
+// Cam 2 QR controls (no YOLO/PatchCore)
+byId('cam2ApplySimQr').addEventListener('click', () => {
+    post('/api/vision/slots/config', {slot: 'cam2', sim_qr_payload: byId('cam2SimQr').value})
+        .then(() => refreshVision())
+        .catch(e => note(e.message));
+});
 
 // ---- Operations Workspace ----
 function renderOperations() {
@@ -1228,25 +1436,44 @@ function hydrateInputsFromProfile(state) {
     }
     if (hw.baudrate) byId('baudrate').value = String(hw.baudrate);
 
-    if (vis.source_kind) {
-        byId('visionSourceKind').value = vis.source_kind;
-        byId('visionCamIndex').style.display = vis.source_kind === 'cam' ? 'inline-block' : 'none';
+    const c1 = vis.cam1 || {};
+    const c2 = vis.cam2 || {};
+    if (byId('cam1SourceKind') && c1.source_kind) {
+        byId('cam1SourceKind').value = c1.source_kind;
+        if (byId('cam1CamIndex')) byId('cam1CamIndex').style.display = c1.source_kind === 'cam' ? 'inline-block' : 'none';
     }
-    if (vis.cam_index != null) byId('visionCamIndex').value = String(vis.cam_index);
-    if (Array.isArray(state.available_models) && state.available_models.length) {
-        byId('visionModelSelect').replaceChildren(...state.available_models.map(m => new Option(m, m)));
+    if (byId('cam1CamIndex') && c1.cam_index != null) byId('cam1CamIndex').value = String(c1.cam_index);
+    if (byId('cam1ModelSelect') && Array.isArray(state.available_models) && state.available_models.length) {
+        byId('cam1ModelSelect').replaceChildren(...state.available_models.map(m => new Option(m, m)));
     }
-    if (vis.model_path && Array.from(byId('visionModelSelect').options).some(o => o.value === vis.model_path)) {
-        byId('visionModelSelect').value = vis.model_path;
+    const c1Model = c1.model_path || vis.model_path;
+    if (byId('cam1ModelSelect') && c1Model && Array.from(byId('cam1ModelSelect').options).some(o => o.value === c1Model)) {
+        byId('cam1ModelSelect').value = c1Model;
     }
-    if (vis.conf != null) {
-        byId('visionConf').value = String(vis.conf);
-        byId('visionConfVal').textContent = String(vis.conf);
+    if (byId('cam1Conf') && (c1.conf ?? vis.conf) != null) {
+        const cv = c1.conf ?? vis.conf;
+        byId('cam1Conf').value = String(cv);
+        if (byId('cam1ConfVal')) byId('cam1ConfVal').textContent = String(cv);
     }
-    if (vis.show_qr != null) byId('visionShowQr').checked = Boolean(vis.show_qr);
-    if (vis.mirror != null) byId('visionMirror').checked = Boolean(vis.mirror);
-    if (vis.use_yolo != null) byId('visionUseYolo').checked = Boolean(vis.use_yolo);
-    if (vis.sim_qr_payload != null) byId('visionSimQr').value = vis.sim_qr_payload;
+    if (byId('cam1Mirror') && c1.mirror != null) byId('cam1Mirror').checked = Boolean(c1.mirror);
+    if (byId('cam1UseYolo')) byId('cam1UseYolo').checked = Boolean(c1.use_yolo);
+    if (c1.tracker) {
+        if (byId('cam1MatchMode') && c1.tracker.match_mode) byId('cam1MatchMode').value = c1.tracker.match_mode;
+        if (byId('cam1MinFrames') && c1.tracker.min_frames != null) byId('cam1MinFrames').value = String(c1.tracker.min_frames);
+        if (byId('cam1MinElapsed') && c1.tracker.min_elapsed_s != null) byId('cam1MinElapsed').value = String(c1.tracker.min_elapsed_s);
+        if (byId('cam1MinIou') && c1.tracker.min_iou != null) byId('cam1MinIou').value = String(c1.tracker.min_iou);
+        if (byId('cam1MaxDisp') && c1.tracker.max_center_disp_norm != null) byId('cam1MaxDisp').value = String(c1.tracker.max_center_disp_norm);
+    }
+
+    if (byId('cam2SourceKind') && c2.source_kind) {
+        byId('cam2SourceKind').value = c2.source_kind;
+        if (byId('cam2CamIndex')) byId('cam2CamIndex').style.display = c2.source_kind === 'cam' ? 'inline-block' : 'none';
+    }
+    if (byId('cam2CamIndex') && c2.cam_index != null) byId('cam2CamIndex').value = String(c2.cam_index);
+    if (byId('cam2Mirror') && c2.mirror != null) byId('cam2Mirror').checked = Boolean(c2.mirror);
+    if (byId('cam2SimQr') && (c2.sim_qr_payload ?? vis.sim_qr_payload) != null) {
+        byId('cam2SimQr').value = c2.sim_qr_payload ?? vis.sim_qr_payload;
+    }
 
     // Never restore any physical safety confirmation checkboxes.
     clearAllSafetyCheckboxes();
@@ -1428,6 +1655,6 @@ setInterval(() => {
     refreshSystem();
     fetchLogs();
     if (activeWorkspace === 'weighing') refreshScale();
-    if (activeWorkspace === 'vision' && visionStatus.running) refreshVision();
+    if (activeWorkspace === 'vision' && (visionStatus.slots?.cam1?.running || visionStatus.slots?.cam2?.running)) refreshVision();
     if (activeWorkspace === 'operations') refreshOperations();
 }, 400);

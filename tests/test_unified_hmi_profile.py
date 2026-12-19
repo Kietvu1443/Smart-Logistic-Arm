@@ -329,3 +329,60 @@ def test_profile_export_import_reset_and_safety_invariants(tmp_path):
         with pytest.raises(ProtocolError, match="Confirm physical PCA9685 wiring"):
             srv.dispatch_route("/api/profile/apply", client, {"confirmed_wiring": False})
         assert len(srv.link.sent) == sent_before
+
+
+def test_dual_cam_slot_prefs_persist_and_reject_role_override(tmp_path):
+    state_dir = tmp_path / "state"
+    client = str(uuid4())
+    with UnifiedHmiServer(
+        0,
+        scenarios_dir=tmp_path / "scenarios",
+        state_dir=state_dir,
+    ) as srv:
+        # Reject role override and cross-role keys
+        with pytest.raises(ProtocolError, match="fixed"):
+            srv.dispatch_route("/api/profile/save-preferences", client, {"vision": {"cam1": {"role": "qr_scanner"}}})
+        with pytest.raises(ProtocolError, match="QR-only"):
+            srv.dispatch_route("/api/profile/save-preferences", client, {"vision": {"cam2": {"use_yolo": True}}})
+        with pytest.raises(ProtocolError, match="Parcel Inspection"):
+            srv.dispatch_route("/api/profile/save-preferences", client, {"vision": {"cam1": {"show_qr": True}}})
+
+        # Persist valid per-slot device + tracker preferences in ui_prefs.json only
+        srv.dispatch_route("/api/profile/save-preferences", client, {
+            "vision": {
+                "cam1": {
+                    "source_kind": "cam",
+                    "cam_index": 0,
+                    "width": 1280,
+                    "height": 720,
+                    "fps": 30,
+                    "fourcc": "mjpg",
+                    "backend": "dshow",
+                    "tracker": {"min_frames": 4, "min_iou": 0.4, "max_center_disp_norm": 0.3, "match_mode": "iou_and_disp"},
+                },
+                "cam2": {
+                    "source_kind": "cam",
+                    "cam_index": 1,
+                    "width": 640,
+                    "height": 480,
+                    "fps": 30,
+                    "sim_qr_payload": "P077|DN",
+                },
+            }
+        })
+        assert not (state_dir / "hardware.json").exists()
+
+    with UnifiedHmiServer(
+        0,
+        scenarios_dir=tmp_path / "scenarios",
+        state_dir=state_dir,
+    ) as srv2:
+        c1 = srv2.vision.slots["cam1"].status()
+        c2 = srv2.vision.slots["cam2"].status()
+        assert c1["requested"]["fourcc"] == "MJPG" and c1["requested"]["backend"] == "dshow"
+        assert c1["tracker"]["config"]["min_frames"] == 4
+        assert c1["tracker"]["config"]["match_mode"] == "iou_and_disp"
+        assert c2["sim_qr_payload"] == "P077|DN"
+        # Startup never auto-opens cameras or auto-loads YOLO
+        assert c1["running"] is False and c1["use_yolo"] is False
+        assert c2["running"] is False
