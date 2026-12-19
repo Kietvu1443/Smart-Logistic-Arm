@@ -673,3 +673,274 @@ def test_phase21_slow_inference_preview_independence_and_metric_separation():
         assert slot._preview_thread is None
         assert slot._infer_thread is None
 
+
+def test_hud_option_h1_leaves_qr_and_patchcore_inputs_unannotated():
+    import threading
+    import cv2
+    import numpy as np
+    from tools.patchcore_dataset import extract_square_crop
+    from tools.unified_hmi.vision_service import CapturedFrame, PATCHCORE_MARGIN_RATIO, PATCHCORE_OUT_SIZE
+
+    arb = HardwareArbiter()
+    bright_frame = np.full((480, 640, 3), 240, dtype=np.uint8)
+    orig_bytes = bright_frame.tobytes()
+    seen_qr = []
+    seen_pc = []
+    det_box = Detection("box", 0.95, 160.0, 120.0, 140.0, 120.0)
+
+    class _FakeDet:
+        label = "FakeDet"
+
+        def detect_all(self, _frame, _conf=None):
+            return [det_box]
+
+    class _FakePCRes:
+        def __init__(self):
+            self.score = 0.123
+            self.threshold = 0.5
+            self.is_anomaly = False
+            self.infer_ms = 2.5
+            self.anomaly_map = np.zeros((32, 32), dtype=np.float32)
+
+    class _SpyPC:
+        def predict_crop(self, crop_bgr, threshold_key="max_f1"):
+            seen_pc.append(crop_bgr.tobytes())
+            return _FakePCRes()
+
+    def _spy_qr(frame):
+        seen_qr.append(frame.tobytes())
+        return "P001|HN", None
+
+    vis = VisionService(
+        arb,
+        detector_factory=lambda _p: _FakeDet(),
+        patchcore_factory=lambda _mp, _meta: _SpyPC(),
+        qr_decoder=_spy_qr,
+    )
+    try:
+        # 1. Cam 2 QR receives byte-for-byte original frame; preview JPEG contains dark pill in top-left.
+        c2 = vis.slots["cam2"]
+        c2.source_kind = "synthetic"
+        c2._session_id = 1
+        cf2 = CapturedFrame(session_id=1, frame_seq=1, captured_ns=time.perf_counter_ns(), capture_ms=1.0, frame=bright_frame.copy())
+        c2._encode_preview_frame(cf2)
+        c2._run_inference_on_frame(cf2)
+        assert len(seen_qr) == 1
+        assert seen_qr[0] == orig_bytes
+        assert cf2.frame.tobytes() == orig_bytes
+        jpg2 = cv2.imdecode(np.frombuffer(c2.latest_jpeg(), dtype=np.uint8), cv2.IMREAD_COLOR)
+        assert jpg2 is not None
+        assert float(jpg2[10:28, 12:180].mean()) < 140.0  # dark pill present in preview
+
+        # 2. Cam 1 PatchCore crop matches unannotated extract_square_crop byte-for-byte; preview has dark pill.
+        c1 = vis.slots["cam1"]
+        vis.configure_slot("cam1", use_yolo=True, patchcore={"enabled": True, "gate_mode": "manual"})
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and (
+            vis.slot_status("cam1")["yolo_state"] != "READY"
+            or vis.slot_status("cam1")["patchcore"]["state"] != "READY"
+        ):
+            time.sleep(0.01)
+        c1.source_kind = "synthetic"
+        c1._session_id = 2
+        cf1 = CapturedFrame(session_id=2, frame_seq=1, captured_ns=time.perf_counter_ns(), capture_ms=1.0, frame=bright_frame.copy())
+        c1._encode_preview_frame(cf1)
+        c1._run_inference_on_frame(cf1)
+        c1.inspect_patchcore()
+        expected_crop = extract_square_crop(
+            bright_frame,
+            (det_box.cx - det_box.w / 2.0, det_box.cy - det_box.h / 2.0, det_box.cx + det_box.w / 2.0, det_box.cy + det_box.h / 2.0),
+            margin_ratio=PATCHCORE_MARGIN_RATIO,
+            out_size=PATCHCORE_OUT_SIZE,
+        )
+        assert len(seen_pc) == 1
+        assert seen_pc[0] == expected_crop.tobytes()
+        assert cf1.frame.tobytes() == orig_bytes
+        jpg1 = cv2.imdecode(np.frombuffer(c1.latest_jpeg(), dtype=np.uint8), cv2.IMREAD_COLOR)
+        assert jpg1 is not None
+        assert float(jpg1[10:28, 12:180].mean()) < 140.0
+        assert threading.active_count() >= 1
+    finally:
+        vis.close()
+
+
+def test_patchcore_inspecting_try_finally_scoping_and_result_age_ms():
+    import threading
+    import numpy as np
+
+    arb = HardwareArbiter()
+    frame = np.full((480, 640, 3), 200, dtype=np.uint8)
+    det_box = Detection("box", 0.92, 320.0, 240.0, 120.0, 120.0)
+    entered = threading.Event()
+    release = threading.Event()
+    should_fail = {"flag": False}
+
+    class _FakeDet:
+        label = "FakeDet"
+
+        def detect_all(self, _frame, _conf=None):
+            return [det_box]
+
+    class _FakePCRes:
+        def __init__(self):
+            self.score = 0.25
+            self.threshold = 0.5
+            self.is_anomaly = False
+            self.infer_ms = 3.0
+            self.anomaly_map = np.zeros((32, 32), dtype=np.float32)
+
+    class _BlockingPC:
+        def predict_crop(self, _crop, threshold_key="max_f1"):
+            entered.set()
+            release.wait(timeout=2.0)
+            if should_fail["flag"]:
+                raise RuntimeError("boom")
+            return _FakePCRes()
+
+    vis = VisionService(
+        arb,
+        detector_factory=lambda _p: _FakeDet(),
+        patchcore_factory=lambda _mp, _meta: _BlockingPC(),
+    )
+    try:
+        vis.configure_slot("cam1", use_yolo=True, patchcore={"enabled": True, "gate_mode": "manual"})
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and (
+            vis.slot_status("cam1")["yolo_state"] != "READY"
+            or vis.slot_status("cam1")["patchcore"]["state"] != "READY"
+        ):
+            time.sleep(0.01)
+
+        c1 = vis.slots["cam1"]
+        assert c1.status()["patchcore"]["inspecting"] is False
+        assert c1.status()["patchcore"]["result_age_ms"] is None
+
+        c1._session_id = 5
+        c1.track_state = {"active": True, "track_id": 42, "locked": True, "missed_frames": 0}
+        t = threading.Thread(
+            target=lambda: c1._run_patchcore_on_box(frame, det_box, track_id=42, session_id=5, frame_seq=1, check_ttl=False)
+        )
+        t.start()
+        assert entered.wait(timeout=2.0)
+
+        # Matching session + track reports inspecting=True
+        assert c1.status()["patchcore"]["inspecting"] is True
+
+        # Track change hides inspecting (old inference must not appear on new parcel)
+        c1.track_state = {"active": True, "track_id": 43, "locked": False, "missed_frames": 0}
+        assert c1.status()["patchcore"]["inspecting"] is False
+
+        # Session change hides inspecting
+        c1.track_state = {"active": True, "track_id": 42, "locked": True, "missed_frames": 0}
+        c1._session_id = 6
+        assert c1.status()["patchcore"]["inspecting"] is False
+
+        # Restore matching session & release -> inspecting resets to False and result_age_ms advances
+        c1._session_id = 5
+        release.set()
+        t.join(timeout=2.0)
+        pc1 = c1.status()["patchcore"]
+        assert pc1["inspecting"] is False
+        assert pc1["verdict"] == "NORMAL"
+        age1 = pc1["result_age_ms"]
+        assert age1 is not None and age1 >= 0.0
+        time.sleep(0.05)
+        age2 = c1.status()["patchcore"]["result_age_ms"]
+        assert age2 > age1
+
+        # Exception path resets inspecting=False via finally
+        entered.clear()
+        release.clear()
+        should_fail["flag"] = True
+        with pytest.raises(RuntimeError, match="boom"):
+            release.set()
+            c1._run_patchcore_on_box(frame, det_box, track_id=42, session_id=5, frame_seq=2, check_ttl=False)
+        assert c1.status()["patchcore"]["inspecting"] is False
+    finally:
+        vis.close()
+
+
+def test_cam2_option_b_read_only_qr_freshness_fields():
+    from types import SimpleNamespace
+    import numpy as np
+    from tools.unified_hmi.vision_service import CapturedFrame
+
+    arb = HardwareArbiter()
+    frame = np.full((240, 320, 3), 255, dtype=np.uint8)
+    vis = VisionService(arb)
+    try:
+        c2 = vis.slots["cam2"]
+        c2.source_kind = "synthetic"
+        c2._session_id = 10
+
+        def _make_sres(*, status, raw_text, legacy=None, cooldown=False, recovered=False, seq=1):
+            return SimpleNamespace(
+                status=status, raw_text=raw_text, public_id=None, legacy=legacy,
+                method="zxing_cpp", stage="fast_path", latency_ms=4.0,
+                quality="GOOD", sharpness_score=200.0, contrast_score=180.0,
+                budget_ms=80.0, budget_exceeded=False, cooldown_suppressed=cooldown,
+                frame_seq=seq, camera_session_id=10, parcel_boundary_id="default",
+                frame_id=f"f{seq}", backend_attempt_count=1, attempt_limit=3,
+                recovered_from_prior_frame=recovered, profile="lean", server_verified=True,
+            )
+
+        class _FakeStaged:
+            def __init__(self):
+                self.next_res = None
+
+            def decode(self, *_args, **_kwargs):
+                return self.next_res
+
+            def reset(self, **_kwargs):
+                pass
+
+        fake = _FakeStaged()
+        c2._staged_qr = fake
+
+        # 1. Fresh valid QR decode
+        fake.next_res = _make_sres(status="VALID_QR", raw_text="P001|HN", legacy={"parcel_id": "P001", "origin": "HN", "zone": "A"}, seq=1)
+        cf1 = CapturedFrame(session_id=10, frame_seq=1, captured_ns=time.perf_counter_ns(), capture_ms=1.0, frame=frame)
+        c2._run_inference_on_frame(cf1)
+        st1 = c2.status()
+        assert st1["qr_meta"]["decoded_on_current_frame"] is True
+        assert st1["qr_result_age_ms"] is not None and st1["qr_result_age_ms"] >= 0.0
+        assert st1["last_valid_qr"]["raw"] == "P001|HN"
+        assert st1["last_valid_qr"]["legacy"] == {"parcel_id": "P001", "origin": "HN", "zone": "A"}
+        assert st1["last_valid_qr"]["camera_session_id"] == 10
+        assert st1["last_valid_qr"]["frame_seq"] == 1
+        assert st1["last_valid_qr"]["age_ms"] >= 0.0
+
+        # 2. Independently re-decoded fresh frame with cooldown_suppressed=True keeps decoded_on_current_frame=True
+        fake.next_res = _make_sres(status="VALID_QR", raw_text="P001|HN", legacy={"parcel_id": "P001", "origin": "HN", "zone": "A"}, cooldown=True, seq=2)
+        cf2 = CapturedFrame(session_id=10, frame_seq=2, captured_ns=time.perf_counter_ns(), capture_ms=1.0, frame=frame)
+        c2._run_inference_on_frame(cf2)
+        assert c2.status()["qr_meta"]["cooldown_suppressed"] is True
+        assert c2.status()["qr_meta"]["decoded_on_current_frame"] is True
+
+        # 3. Prior-frame recovery sets decoded_on_current_frame=False while preserving last_valid_qr
+        fake.next_res = _make_sres(status="VALID_QR", raw_text="P001|HN", legacy={"parcel_id": "P001", "origin": "HN", "zone": "A"}, recovered=True, seq=3)
+        cf3 = CapturedFrame(session_id=10, frame_seq=3, captured_ns=time.perf_counter_ns(), capture_ms=1.0, frame=frame)
+        c2._run_inference_on_frame(cf3)
+        st3 = c2.status()
+        assert st3["qr_meta"]["decoded_on_current_frame"] is False
+        assert st3["last_valid_qr"]["raw"] == "P001|HN"
+
+        # 4. Blank frame sets decoded_on_current_frame=False while last_valid_qr age advances
+        prev_age = st3["last_valid_qr"]["age_ms"]
+        time.sleep(0.03)
+        fake.next_res = _make_sres(status="QR_NOT_FOUND", raw_text="", seq=4)
+        cf4 = CapturedFrame(session_id=10, frame_seq=4, captured_ns=time.perf_counter_ns(), capture_ms=1.0, frame=frame)
+        c2._run_inference_on_frame(cf4)
+        st4 = c2.status()
+        assert st4["qr_meta"]["decoded_on_current_frame"] is False
+        assert st4["last_valid_qr"]["raw"] == "P001|HN"
+        assert st4["last_valid_qr"]["age_ms"] > prev_age
+
+        # 5. Session reset clears last_valid_qr and qr_result_age_ms
+        c2.stop()
+        st5 = c2.status()
+        assert st5["last_valid_qr"] is None
+        assert st5["qr_result_age_ms"] is None
+    finally:
+        vis.close()
+

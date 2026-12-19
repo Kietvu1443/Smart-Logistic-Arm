@@ -266,6 +266,29 @@ def _default_yolo_model_path(root_dir, cfg):
     return cfg.get("yolo", {}).get("weights", "models/best.pt")
 
 
+def _draw_compact_hud_pill(img, text):
+    """Draw a compact semi-transparent dark charcoal HUD pill on the preview copy only."""
+    if img is None or img.size == 0 or not text:
+        return img
+    h, w = img.shape[:2]
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    scale = max(0.42, min(0.60, w / 2200.0))
+    (tw, th), base = cv2.getTextSize(text, font, scale, 1)
+    pad_x, pad_y = 8, 5
+    x1, y1 = 8, 8
+    x2 = min(w - 8, x1 + tw + pad_x * 2)
+    y2 = min(h - 8, y1 + th + base + pad_y * 2)
+    if x2 <= x1 + 4 or y2 <= y1 + 4:
+        return img
+    roi = img[y1:y2, x1:x2]
+    bg = np.full_like(roi, (18, 20, 24))
+    cv2.addWeighted(bg, 0.76, roi, 0.24, 0.0, roi)
+    cv2.rectangle(img, (x1, y1), (x2 - 1, y2 - 1), (56, 62, 72), 1)
+    text_y = min(y2 - pad_y - base, y1 + pad_y + th)
+    cv2.putText(img, text, (x1 + pad_x, text_y), font, scale, (235, 240, 245), 1, cv2.LINE_AA)
+    return img
+
+
 def _select_primary_detection(dets, track_state):
     """Choose detection matching the active track box, else highest confidence."""
     if not dets:
@@ -358,6 +381,10 @@ class CameraSlot:
         self._pc_inferencer = None
         self._pc_gen = 0
         self._pc_loader_thread = None
+        self._pc_inspecting_token = 0
+        self._pc_inspecting_active = False
+        self._pc_inspecting_session_id = None
+        self._pc_inspecting_track_id = None
         self._latest_heatmap_jpeg = None
         self._heatmap_seq = 0
         self._last_raw_frame = None
@@ -390,6 +417,8 @@ class CameraSlot:
                 "score": None,
                 "is_anomaly": None,
                 "verdict": "IDLE",
+                "inspecting": False,
+                "result_age_ms": None,
                 "infer_ms": 0.0,
                 "inspected_track_id": None,
                 "box_id": None,
@@ -447,6 +476,7 @@ class CameraSlot:
                 "backend_attempt_count": 0,
                 "attempt_limit": QR_ATTEMPT_LIMIT,
                 "recovered_from_prior_frame": False,
+                "decoded_on_current_frame": False,
                 "profile": "legacy",
                 "server_verified": True,
             }
@@ -460,6 +490,7 @@ class CameraSlot:
         self.resolution = None
         self.detections = []
         self.qr_results = []
+        self._last_valid_qr = None
         self._qr_budget_overruns = 0
         self._qr_rate_limited_slot = 0
         self._qr_cooldown_suppressed = 0
@@ -486,6 +517,7 @@ class CameraSlot:
                 "backend_attempt_count": 0,
                 "attempt_limit": QR_ATTEMPT_LIMIT,
                 "recovered_from_prior_frame": False,
+                "decoded_on_current_frame": False,
                 "profile": "legacy",
                 "server_verified": True,
             }
@@ -754,6 +786,9 @@ class CameraSlot:
             self._pc_gen += 1
             old_inf = self._pc_inferencer
             self._pc_inferencer = None
+            self._pc_inspecting_active = False
+            self._pc_inspecting_session_id = None
+            self._pc_inspecting_track_id = None
             self._latest_heatmap_jpeg = None
             self.patchcore["enabled"] = False
             self.patchcore["state"] = "UNLOADED"
@@ -761,6 +796,8 @@ class CameraSlot:
             self.patchcore["score"] = None
             self.patchcore["is_anomaly"] = None
             self.patchcore["verdict"] = "IDLE"
+            self.patchcore["inspecting"] = False
+            self.patchcore["result_age_ms"] = None
             self.patchcore["infer_ms"] = 0.0
             self.patchcore["inspected_track_id"] = None
             self.patchcore["box_id"] = None
@@ -814,71 +851,86 @@ class CameraSlot:
                 session_id = self._session_id
             if captured_ns is None:
                 captured_ns = _clock_ns()
+            self._pc_inspecting_token += 1
+            my_token = self._pc_inspecting_token
+            self._pc_inspecting_active = True
+            self._pc_inspecting_session_id = session_id
+            self._pc_inspecting_track_id = track_id
+            self.patchcore["inspecting"] = True
 
-        x1 = float(det.cx - det.w / 2.0)
-        y1 = float(det.cy - det.h / 2.0)
-        x2 = float(det.cx + det.w / 2.0)
-        y2 = float(det.cy + det.h / 2.0)
+        try:
+            x1 = float(det.cx - det.w / 2.0)
+            y1 = float(det.cy - det.h / 2.0)
+            x2 = float(det.cx + det.w / 2.0)
+            y2 = float(det.cy + det.h / 2.0)
 
-        crop_bgr = extract_square_crop(
-            frame,
-            (x1, y1, x2, y2),
-            margin_ratio=PATCHCORE_MARGIN_RATIO,
-            out_size=PATCHCORE_OUT_SIZE,
-        )
+            crop_bgr = extract_square_crop(
+                frame,
+                (x1, y1, x2, y2),
+                margin_ratio=PATCHCORE_MARGIN_RATIO,
+                out_size=PATCHCORE_OUT_SIZE,
+            )
 
-        # StandalonePatchCoreInferencer expects a metadata key; for "custom", call with "max_f1" and override verdict.
-        query_key = "max_f1" if thr_key == "custom" else thr_key
-        with self._gpu_lock:
-            res = inf.predict_crop(crop_bgr, threshold_key=query_key)
+            # StandalonePatchCoreInferencer expects a metadata key; for "custom", call with "max_f1" and override verdict.
+            query_key = "max_f1" if thr_key == "custom" else thr_key
+            with self._gpu_lock:
+                res = inf.predict_crop(crop_bgr, threshold_key=query_key)
 
-        from inspection.patchcore_infer import render_heatmap_overlay
+            from inspection.patchcore_infer import render_heatmap_overlay
 
-        heat_bgr = render_heatmap_overlay(crop_bgr, res.anomaly_map)
-        ok_jpg, buf = cv2.imencode(".jpg", heat_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
-        heat_bytes = buf.tobytes() if ok_jpg else None
+            heat_bgr = render_heatmap_overlay(crop_bgr, res.anomaly_map)
+            ok_jpg, buf = cv2.imencode(".jpg", heat_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+            heat_bytes = buf.tobytes() if ok_jpg else None
 
-        active_thr = float(custom_thr) if (thr_key == "custom" and custom_thr is not None) else (
-            float(thr_val) if thr_val is not None else float(res.threshold)
-        )
-        is_anom = bool(float(res.score) >= active_thr)
-        pub_ns = _clock_ns()
+            active_thr = float(custom_thr) if (thr_key == "custom" and custom_thr is not None) else (
+                float(thr_val) if thr_val is not None else float(res.threshold)
+            )
+            is_anom = bool(float(res.score) >= active_thr)
+            pub_ns = _clock_ns()
 
-        with self._lock:
-            if self.patchcore is None or self.patchcore["state"] != "READY":
-                return
-            if session_id != self._session_id:
-                self._record_stale_drop_locked("session", ("pc_session", session_id, frame_seq))
-                return
-            if check_ttl and (pub_ns - captured_ns) > ttl_ns:
-                self._record_stale_drop_locked("ttl", ("pc_ttl", session_id, frame_seq))
-                return
-            if track_id is not None and self.track_state is not None:
-                cur_active = bool(self.track_state.get("active"))
-                cur_tid = self.track_state.get("track_id") if cur_active else None
-                if cur_tid != track_id:
-                    self._record_stale_drop_locked("track_id", ("pc_track", session_id, frame_seq, track_id, cur_tid))
+            with self._lock:
+                if self.patchcore is None or self.patchcore["state"] != "READY":
                     return
-            self.patchcore["score"] = round(float(res.score), 4)
-            self.patchcore["threshold_value"] = round(active_thr, 4)
-            self.patchcore["is_anomaly"] = is_anom
-            self.patchcore["verdict"] = "ANOMALY" if is_anom else "NORMAL"
-            self.patchcore["infer_ms"] = round(float(res.infer_ms), 2)
-            self.patchcore["inspected_track_id"] = track_id
-            self.patchcore["box_id"] = track_id
-            self.patchcore["camera_id"] = self.slot_id
-            self.patchcore["camera_session_id"] = session_id
-            self.patchcore["frame_seq"] = frame_seq
-            self.patchcore["captured_ns"] = captured_ns
-            self.patchcore["published_ns"] = pub_ns
-            self.patchcore["crop_status"] = crop_status
-            self.patchcore["inspections_count"] += 1
-            self.patchcore["error"] = ""
-            if heat_bytes is not None:
-                self._latest_heatmap_jpeg = heat_bytes
-                self._heatmap_seq += 1
-                self.patchcore["has_heatmap"] = True
-                self.patchcore["heatmap_seq"] = int(self._heatmap_seq)
+                if session_id != self._session_id:
+                    self._record_stale_drop_locked("session", ("pc_session", session_id, frame_seq))
+                    return
+                if check_ttl and (pub_ns - captured_ns) > ttl_ns:
+                    self._record_stale_drop_locked("ttl", ("pc_ttl", session_id, frame_seq))
+                    return
+                if track_id is not None and self.track_state is not None:
+                    cur_active = bool(self.track_state.get("active"))
+                    cur_tid = self.track_state.get("track_id") if cur_active else None
+                    if cur_tid != track_id:
+                        self._record_stale_drop_locked("track_id", ("pc_track", session_id, frame_seq, track_id, cur_tid))
+                        return
+                self.patchcore["score"] = round(float(res.score), 4)
+                self.patchcore["threshold_value"] = round(active_thr, 4)
+                self.patchcore["is_anomaly"] = is_anom
+                self.patchcore["verdict"] = "ANOMALY" if is_anom else "NORMAL"
+                self.patchcore["infer_ms"] = round(float(res.infer_ms), 2)
+                self.patchcore["inspected_track_id"] = track_id
+                self.patchcore["box_id"] = track_id
+                self.patchcore["camera_id"] = self.slot_id
+                self.patchcore["camera_session_id"] = session_id
+                self.patchcore["frame_seq"] = frame_seq
+                self.patchcore["captured_ns"] = captured_ns
+                self.patchcore["published_ns"] = pub_ns
+                self.patchcore["crop_status"] = crop_status
+                self.patchcore["inspections_count"] += 1
+                self.patchcore["error"] = ""
+                if heat_bytes is not None:
+                    self._latest_heatmap_jpeg = heat_bytes
+                    self._heatmap_seq += 1
+                    self.patchcore["has_heatmap"] = True
+                    self.patchcore["heatmap_seq"] = int(self._heatmap_seq)
+        finally:
+            with self._lock:
+                if self._pc_inspecting_token == my_token:
+                    self._pc_inspecting_active = False
+                    self._pc_inspecting_session_id = None
+                    self._pc_inspecting_track_id = None
+                    if self.patchcore is not None:
+                        self.patchcore["inspecting"] = False
 
     def inspect_patchcore(self):
         """Manual advisory-only PatchCore inspection on the latest Cam 1 frame."""
@@ -1120,6 +1172,7 @@ class CameraSlot:
         self.infer_ms = 0.0
         self.detections = []
         self.qr_results = []
+        self._last_valid_qr = None
         self._qr_budget_overruns = 0
         self._qr_rate_limited_slot = 0
         self._qr_cooldown_suppressed = 0
@@ -1146,10 +1199,16 @@ class CameraSlot:
                 "backend_attempt_count": 0,
                 "attempt_limit": QR_ATTEMPT_LIMIT,
                 "recovered_from_prior_frame": False,
+                "decoded_on_current_frame": False,
                 "profile": "legacy",
                 "server_verified": True,
             }
+        self._pc_inspecting_active = False
+        self._pc_inspecting_session_id = None
+        self._pc_inspecting_track_id = None
         if self.patchcore is not None:
+            self.patchcore["inspecting"] = False
+            self.patchcore["result_age_ms"] = None
             self.patchcore["camera_session_id"] = self._session_id
             self.patchcore["frame_seq"] = None
             self.patchcore["captured_ns"] = None
@@ -1285,6 +1344,12 @@ class CameraSlot:
             self.fps = 0.0
             self._latest_result = None
             self._last_raw_frame = None
+            self._last_valid_qr = None
+            self._pc_inspecting_active = False
+            self._pc_inspecting_session_id = None
+            self._pc_inspecting_track_id = None
+            if self.patchcore is not None:
+                self.patchcore["inspecting"] = False
             if self._staged_qr is not None:
                 self._staged_qr.reset(session_id=self._session_id, parcel_boundary_id=self._qr_parcel_boundary_id)
             self._set_provenance(Provenance.DISCONNECTED)
@@ -1519,30 +1584,22 @@ class CameraSlot:
 
         if self.role == ROLE_INSPECTION:
             if track_snap is not None and track_snap.get("track_id") is not None:
-                track_label = (
-                    f"TRK#{track_snap['track_id']} {'LOCK' if track_snap.get('locked') else 'TRACK'} "
-                    f"f={track_snap.get('consecutive_frames')} "
-                    f"iou={track_snap.get('last_iou'):.2f} "
-                    f"d={track_snap.get('last_center_disp_norm'):.2f}"
-                )
+                track_short = f"TRK#{track_snap['track_id']} {'LOCK' if track_snap.get('locked') else 'TRK'}"
             else:
-                track_label = "TRK: none"
-            hud = (
-                f"CAM1 #{cf.frame_seq} | {prov} | cap {cap_fps:.1f} prev {prev_fps:.1f} "
-                f"proc {proc_fps:.1f} | inf {last_infer_ms:.1f}ms age {cur_age_ms:.1f}ms | {track_label}{pc_badge}"
-            )
-            annotated = draw(cf.frame, dets, [""] * len(dets), mirror=mirror, show_qr=False, hud=hud)
+                track_short = "TRK: none"
+            pc_short = pc_badge.replace(" | PC:", " · PC:") if pc_badge else ""
+            hud = f"CAM1 · {prov} · {prev_fps:.1f} fps · {track_short}{pc_short}"
+            annotated = draw(cf.frame, dets, [""] * len(dets), mirror=mirror, show_qr=False, hud=None)
+            _draw_compact_hud_pill(annotated, hud)
         else:
             qmeta = active_res.qr_meta if (active_res is not None and active_res.qr_meta) else None
             if qmeta is not None:
-                qr_lbl = f"{qmeta['status']} | {qmeta['method']} | {qmeta['quality']}"
+                qr_short = qmeta["status"]
             else:
-                qr_lbl = "QR OK" if parsed_qrs else ("NO QR" if active_res is not None else "QR STALE/WAIT")
-            hud = (
-                f"CAM2 #{cf.frame_seq} | {prov} | cap {cap_fps:.1f} prev {prev_fps:.1f} "
-                f"proc {proc_fps:.1f} | inf {last_infer_ms:.1f}ms age {cur_age_ms:.1f}ms | {qr_lbl}"
-            )
-            annotated = draw(cf.frame, [], [], mirror=mirror, show_qr=show_qr, hud=hud)
+                qr_short = "QR OK" if parsed_qrs else ("NO QR" if active_res is not None else "WAIT")
+            hud = f"CAM2 · {prov} · {prev_fps:.1f} fps · {qr_short}"
+            annotated = draw(cf.frame, [], [], mirror=mirror, show_qr=show_qr, hud=None)
+            _draw_compact_hud_pill(annotated, hud)
 
         ok_jpg, buf = cv2.imencode(".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
         pub_ns = _clock_ns()
@@ -1695,6 +1752,7 @@ class CameraSlot:
                 "backend_attempt_count": 1,
                 "attempt_limit": QR_ATTEMPT_LIMIT,
                 "recovered_from_prior_frame": False,
+                "decoded_on_current_frame": bool(parsed_qrs),
                 "profile": "legacy",
                 "server_verified": True,
             }
@@ -1734,6 +1792,7 @@ class CameraSlot:
                 "backend_attempt_count": sres.backend_attempt_count,
                 "attempt_limit": sres.attempt_limit,
                 "recovered_from_prior_frame": sres.recovered_from_prior_frame,
+                "decoded_on_current_frame": bool(parsed_qrs and not sres.recovered_from_prior_frame),
                 "profile": sres.profile,
                 "server_verified": sres.server_verified,
             }
@@ -1768,7 +1827,17 @@ class CameraSlot:
             self.infer_ms = infer_ms
             self.qr_results = parsed_qrs
             if parsed_qrs and qr_meta["status"] == STATUS_VALID:
-                self.last_qr = parsed_qrs[-1]["raw"]
+                top = parsed_qrs[-1]
+                self.last_qr = top["raw"]
+                self._last_valid_qr = {
+                    "raw": top["raw"],
+                    "status": top["status"],
+                    "legacy": dict(top["legacy"]) if top.get("legacy") else None,
+                    "dynamic": dict(top["dynamic"]) if top.get("dynamic") else None,
+                    "camera_session_id": int(cf.session_id),
+                    "frame_seq": int(qr_meta["frame_seq"]),
+                    "_captured_ns": int(cf.captured_ns),
+                }
 
     def _read_raw_frame(self):
         if self.source_kind == "synthetic":
@@ -1892,6 +1961,7 @@ class CameraSlot:
 
     def status(self):
         with self._lock:
+            now_ns = _clock_ns()
             if self.source_kind in ("folder", "cam"):
                 neg = self._frame_source.metrics()["negotiated"]
                 if neg["width"] or neg["height"]:
@@ -1901,6 +1971,30 @@ class CameraSlot:
                 pc_out = dict(self.patchcore)
                 pc_out["available_thresholds"] = dict(self.patchcore.get("available_thresholds") or {})
                 pc_out["crop_policy"] = dict(self.patchcore.get("crop_policy") or {})
+                cur_tid = self.track_state.get("track_id") if (self.track_state and self.track_state.get("active")) else None
+                pc_out["inspecting"] = bool(
+                    self._pc_inspecting_active
+                    and self._pc_inspecting_session_id == self._session_id
+                    and self._pc_inspecting_track_id == cur_tid
+                )
+                ts_ns = self.patchcore.get("captured_ns")
+                if ts_ns is None:
+                    ts_ns = self.patchcore.get("published_ns")
+                pc_out["result_age_ms"] = round(max(0.0, (now_ns - int(ts_ns)) / 1e6), 1) if ts_ns is not None else None
+            qr_result_age_ms = None
+            if self.role == ROLE_QR and self._latest_result is not None and self._latest_result.camera_session_id == self._session_id:
+                qr_result_age_ms = round(max(0.0, (now_ns - int(self._latest_result.captured_ns)) / 1e6), 1)
+            last_valid_qr_out = None
+            if self.role == ROLE_QR and self._last_valid_qr is not None and self._last_valid_qr["camera_session_id"] == self._session_id:
+                last_valid_qr_out = {
+                    "raw": self._last_valid_qr["raw"],
+                    "status": self._last_valid_qr["status"],
+                    "legacy": dict(self._last_valid_qr["legacy"]) if self._last_valid_qr["legacy"] else None,
+                    "dynamic": dict(self._last_valid_qr["dynamic"]) if self._last_valid_qr["dynamic"] else None,
+                    "camera_session_id": self._last_valid_qr["camera_session_id"],
+                    "frame_seq": self._last_valid_qr["frame_seq"],
+                    "age_ms": round(max(0.0, (now_ns - int(self._last_valid_qr["_captured_ns"])) / 1e6), 1),
+                }
             return {
                 "slot": self.slot_id,
                 "role": self.role,
@@ -1931,6 +2025,8 @@ class CameraSlot:
                 "patchcore": pc_out,
                 "qr_results": list(self.qr_results),
                 "qr_meta": dict(self.qr_meta) if self.qr_meta is not None else None,
+                "qr_result_age_ms": qr_result_age_ms,
+                "last_valid_qr": last_valid_qr_out,
                 "qr_process_fps_limit": float(self.qr_process_fps_limit) if self.qr_process_fps_limit is not None else None,
                 "qr_time_budget_ms": float(self.qr_time_budget_ms) if self.qr_time_budget_ms is not None else None,
                 "qr_cooldown_s": float(self.qr_cooldown_s) if self.qr_cooldown_s is not None else None,
