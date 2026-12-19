@@ -474,6 +474,7 @@ class UnifiedHmiServer(ThreadingHTTPServer):
                 "error": self._apply_job["error"],
             },
             "available_models": self.vision.list_models(),
+            "available_patchcore_models": self.vision.list_patchcore_models(),
         }
 
     @staticmethod
@@ -1098,13 +1099,22 @@ class UnifiedHmiServer(ThreadingHTTPServer):
             return self.vision.stop_slot(body.get("slot"))
         if path == "/api/vision/slots/step":
             return self.vision.step_slot(body.get("slot"))
+        if path == "/api/vision/slots/patchcore/inspect":
+            return self.vision.inspect_patchcore(body.get("slot", "cam1"))
         if path == "/api/vision/slots/config":
             slot_id = body.get("slot")
             allowed_keys = ("conf", "show_qr", "mirror", "use_yolo", "model_path", "sim_qr_payload", "tracker", "requested", "role", "pipeline", "patchcore")
             cfg_kwargs = {k: body[k] for k in allowed_keys if k in body}
             st = self.vision.configure_slot(slot_id, **cfg_kwargs)
-            pref_keys = ("mirror", "conf", "use_yolo", "model_path", "sim_qr_payload", "tracker")
+            pref_keys = ("mirror", "conf", "model_path", "sim_qr_payload", "tracker")
             slot_patch = {k: body[k] for k in pref_keys if k in body and body[k] is not None}
+            if slot_id == "cam1" and isinstance(body.get("patchcore"), dict):
+                pc_pref = {
+                    k: v for k, v in body["patchcore"].items()
+                    if k in ("model_path", "threshold_key", "custom_threshold", "gate_mode")
+                }
+                if pc_pref:
+                    slot_patch["patchcore"] = pc_pref
             if slot_patch:
                 self.profile_store.update_ui_prefs(vision_patch={slot_id: slot_patch})
             return st
@@ -1177,7 +1187,7 @@ class UnifiedHmiServer(ThreadingHTTPServer):
         except Exception:
             pass
         try:
-            self.vision.stop()
+            self.vision.close()
         except Exception:
             pass
         try:
@@ -1224,7 +1234,7 @@ class UnifiedHandler(BaseHTTPRequestHandler):
         except _CLIENT_DISCONNECT_ERRORS:
             return
 
-    def _check_stream_auth(self, query_string):
+    def _check_stream_auth(self, query_string, *, allow_token_header=False):
         params = parse_qs(query_string, keep_blank_values=True)
         if any(k.lower() in _FORBIDDEN_STREAM_QUERY_KEYS for k in params):
             return False, "Tokens are forbidden in stream URLs."
@@ -1234,6 +1244,10 @@ class UnifiedHandler(BaseHTTPRequestHandler):
         referer = self.headers.get("Referer")
         if referer and not referer.startswith(f"http://{self.server.host}/"):
             return False, "Foreign referer stream request rejected."
+        if allow_token_header:
+            hdr_tok = self.headers.get("X-HMI-Token", "")
+            if hdr_tok and compare_digest(hdr_tok, self.server.token):
+                return True, ""
         raw_cookie = self.headers.get("Cookie", "")
         cookie = SimpleCookie()
         try:
@@ -1309,8 +1323,16 @@ class UnifiedHandler(BaseHTTPRequestHandler):
                 return self.reply(403, {"error": reason})
             slot_id = "cam1" if path.startswith("/api/vision/cam1/") else "cam2"
             return self._serve_mjpeg(slot_id)
+        if path == "/api/vision/cam1/patchcore/heatmap.jpg":
+            ok, reason = self._check_stream_auth(query_string, allow_token_header=True)
+            if not ok:
+                return self.reply(403, {"error": reason})
+            jpeg = self.server.vision.latest_patchcore_heatmap("cam1")
+            if jpeg is None:
+                return self.reply(404, {"error": "No PatchCore heatmap available."})
+            return self.reply(200, jpeg, "image/jpeg")
         if path in ("/api/vision/cam1/frame.jpg", "/api/vision/cam2/frame.jpg"):
-            ok, reason = self._check_stream_auth(query_string)
+            ok, reason = self._check_stream_auth(query_string, allow_token_header=True)
             if not ok:
                 return self.reply(403, {"error": reason})
             slot_id = "cam1" if path.startswith("/api/vision/cam1/") else "cam2"
@@ -1319,7 +1341,7 @@ class UnifiedHandler(BaseHTTPRequestHandler):
                 return self.reply(404, {"error": f"No {slot_id} frame available."})
             return self.reply(200, jpeg, "image/jpeg")
         if path == "/api/vision/frame.jpg":
-            ok, reason = self._check_stream_auth(query_string)
+            ok, reason = self._check_stream_auth(query_string, allow_token_header=True)
             if not ok:
                 return self.reply(403, {"error": reason})
             jpeg = self.server.vision.latest_jpeg()

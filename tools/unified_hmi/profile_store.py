@@ -50,7 +50,7 @@ DEFAULT_UI_PREFS = {
             "fourcc": None,
             "backend": None,
             "mirror": False,
-            "model_path": "models/best.pt",
+            "model_path": "models/best_v2.pt",
             "conf": 0.25,
             "use_yolo": False,
             "tracker": {
@@ -61,6 +61,12 @@ DEFAULT_UI_PREFS = {
                 "max_size_ratio": 1.6,
                 "max_missed_frames": 2,
                 "match_mode": "iou_or_disp",
+            },
+            "patchcore": {
+                "model_path": "models/patchcore/patchcore_shared_v1.pt",
+                "threshold_key": "max_f1",
+                "custom_threshold": None,
+                "gate_mode": "stable_once",
             },
         },
         "cam2": {
@@ -224,6 +230,44 @@ def _validate_tracker_prefs(raw, current):
     return base
 
 
+def _validate_patchcore_prefs(raw, current):
+    base = deepcopy(current)
+    if not isinstance(raw, dict):
+        raise ProtocolError("PatchCore preferences must be an object.")
+    allowed = {"model_path", "threshold_key", "custom_threshold", "gate_mode"}
+    extra = set(raw.keys()) - allowed
+    if extra:
+        raise ProtocolError(f"Unsupported PatchCore preference keys: {', '.join(sorted(extra))}.")
+    if "model_path" in raw and raw["model_path"] is not None:
+        v = raw["model_path"]
+        if not isinstance(v, str) or not v.strip():
+            raise ProtocolError("patchcore.model_path must be a non-empty relative path.")
+        norm = v.strip().replace("\\", "/")
+        posix = PurePosixPath(norm)
+        if posix.is_absolute() or ".." in posix.parts or not (norm.endswith(".pt") or norm.endswith(".onnx")):
+            raise ProtocolError("patchcore.model_path must be a safe relative .pt or .onnx path without '..'.")
+        base["model_path"] = norm
+    if "threshold_key" in raw and raw["threshold_key"] is not None:
+        v = raw["threshold_key"]
+        if v not in ("max_f1", "fpr_cap_5pct", "youden_j", "custom"):
+            raise ProtocolError("patchcore.threshold_key must be 'max_f1', 'fpr_cap_5pct', 'youden_j', or 'custom'.")
+        base["threshold_key"] = v
+    if "custom_threshold" in raw:
+        v = raw["custom_threshold"]
+        if v is None or v == "":
+            base["custom_threshold"] = None
+        elif type(v) in (int, float) and 0.0 <= float(v) <= 10000.0:
+            base["custom_threshold"] = round(float(v), 6)
+        else:
+            raise ProtocolError("patchcore.custom_threshold must be null or a number in 0.0..10000.0.")
+    if "gate_mode" in raw and raw["gate_mode"] is not None:
+        v = raw["gate_mode"]
+        if v not in ("stable_once", "every_locked", "manual"):
+            raise ProtocolError("patchcore.gate_mode must be 'stable_once', 'every_locked', or 'manual'.")
+        base["gate_mode"] = v
+    return base
+
+
 def _validate_slot_prefs(slot_id, raw, current):
     base = deepcopy(current)
     if not isinstance(raw, dict):
@@ -291,6 +335,8 @@ def _validate_slot_prefs(slot_id, raw, current):
             base["use_yolo"] = raw["use_yolo"]
         if "tracker" in raw and raw["tracker"] is not None:
             base["tracker"] = _validate_tracker_prefs(raw["tracker"], base["tracker"])
+        if "patchcore" in raw and raw["patchcore"] is not None:
+            base["patchcore"] = _validate_patchcore_prefs(raw["patchcore"], base["patchcore"])
     else:
         if "sim_qr_payload" in raw:
             if not isinstance(raw["sim_qr_payload"], str) or len(raw["sim_qr_payload"]) > 128:

@@ -1,9 +1,9 @@
 # Active plan
 
 - Plan: [Dual-Camera Vision Upgrade (Cam 1 Inspection + Cam 2 QR)](plans/2026-12-19-vision-dual-cam-upgrade.md)
-- Execution: Phase 1 Complete on `feat/vision-dual-cam-upgrade` (branched from `feat/sim-show` `1aa3a70`). Verified offline/synthetic (`34 passed, 9 warnings in 10.82s`, `node --check` exit 0, 3-client MJPEG encode-once verified); zero new ML/QR deps; frozen assets untouched. Native zig C++ commissioning suite skipped due to sandbox cache restriction; real dual-webcam hardware unverified.
-- Approval: Approved on 2026-12-19 for plan persistence and **Phase 1 ONLY** (Q1–Q6, Revisions 1–3, Additional Adjustments). Phases 2–5 require separate explicit approval. Flashing, serial access, and hardware actuation remain unauthorized.
-- Next action: STOP and await explicit user approval before starting Phase 2.
+- Execution: **Phase 2 Complete** on `feat/vision-dual-cam-upgrade` (frozen Phase 0–4 roadmap restored). Verified offline/synthetic (`40 passed, 9 warnings in 51.42s`, `node --check` exit 0, 5-min synthetic soak `0` errors / threads `8→8→8`), real local GPU model benchmark (`best_v2.pt` 52.4 ms / `patchcore_shared_v1.pt` 61.1 ms, zero `anomalib`, `0/10` parity label mismatches, VRAM `249.26 MB → 64.0 MB` on close), and native Zig/C++ safety suite **PASSED** (`28 passed in 346.64s`, exit 0, outside sandbox with writable Zig caches). Physical dual-webcam hardware verification pending manual checklist.
+- Approval: Approved on 2026-12-19 for frozen Phase 0–4 roadmap and **Phase 2 ONLY** (YOLO + PatchCore integration). Phases 3–4 require separate explicit approval. Flashing, serial access, and hardware actuation remain unauthorized.
+- Next action: STOP and await explicit user approval before starting Phase 3 (Robust QR + temp-venv decoder benchmark).
 
 ## Prior Unified HMI Camera Scan Timeout, OpenCV Warning Spam & Client Disconnect Fix
 

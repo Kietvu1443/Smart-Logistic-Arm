@@ -540,6 +540,27 @@ table.data-table th {
     word-break: break-word;
 }
 
+.patchcore-heatmap {
+    width: 112px;
+    height: 112px;
+    flex: 0 0 112px;
+    background: #0d0f12;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    text-align: center;
+}
+
+.patchcore-heatmap img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
+
 .big-readout {
     font-size: 32px;
     font-weight: 700;

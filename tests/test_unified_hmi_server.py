@@ -657,12 +657,37 @@ def test_mjpeg_auth_cookie_encode_once_bounds_and_ui_safety(tmp_path):
                 urlopen(req_ref, timeout=2)
             assert exc.value.code == 403
 
-            # 5. Per-camera snapshot endpoints work with valid cookie
+            # 5. Per-camera snapshot endpoints work with BOTH valid cookie AND X-HMI-Token header
             for path in ("/api/vision/cam1/frame.jpg", "/api/vision/cam2/frame.jpg", "/api/vision/frame.jpg"):
                 req_img = Request(f"http://{srv.host}{path}", headers={"Cookie": cookie_pair})
                 with urlopen(req_img, timeout=2) as r:
                     assert r.status == 200
                     assert r.read()[:2] == b"\xff\xd8"
+                req_tok_hdr = Request(f"http://{srv.host}{path}", headers={"X-HMI-Token": srv.token})
+                with urlopen(req_tok_hdr, timeout=2) as r:
+                    assert r.status == 200
+                    assert r.read()[:2] == b"\xff\xd8"
+
+            # 5b. PatchCore heatmap endpoint auth & 404 before inspect
+            with pytest.raises(HTTPError) as exc:
+                urlopen(f"http://{srv.host}/api/vision/cam1/patchcore/heatmap.jpg", timeout=2)
+            assert exc.value.code == 403
+            req_hm = Request(f"http://{srv.host}/api/vision/cam1/patchcore/heatmap.jpg", headers={"Cookie": cookie_pair})
+            with pytest.raises(HTTPError) as exc:
+                urlopen(req_hm, timeout=2)
+            assert exc.value.code == 404
+
+            # 5c. MJPEG session expiration -> 403, then renewal restores 200
+            with srv._stream_lock:
+                for entry in srv._stream_sessions.values():
+                    entry["expires_at"] = monotonic() - 1.0
+            req_exp = Request(f"http://{srv.host}/api/vision/cam1/stream.mjpg", headers={"Cookie": cookie_pair})
+            with pytest.raises(HTTPError) as exc:
+                urlopen(req_exp, timeout=2)
+            assert exc.value.code == 403
+            with _post("/api/vision/stream-session", {}) as r:
+                assert r.status == 200
+                cookie_pair = r.headers.get("Set-Cookie", "").split(";", 1)[0]
 
             # 6. 3 concurrent MJPEG clients share pre-encoded JPEG (encode-once)
             enc_before = srv.vision.slots["cam1"].status()["measured"]["jpeg_encodes"]
@@ -702,14 +727,19 @@ def test_mjpeg_auth_cookie_encode_once_bounds_and_ui_safety(tmp_path):
                 assert "slots" in data and "cam1" in data["slots"] and "cam2" in data["slots"]
                 assert "mjpeg" in data
 
-            # 8. Static UI checks: dual cameras, no URL tokens, visibilitychange stream detach
+            # 8. Static UI checks: dual cameras, PatchCore advisory panel, no URL tokens, visibilitychange stream detach
             static_dir = ROOT / "tools" / "unified_hmi" / "static"
             html = (static_dir / "index.html").read_text(encoding="utf-8")
             app_js = (static_dir / "app.js").read_text(encoding="utf-8")
             assert 'id="cam1Frame"' in html and 'id="cam2Frame"' in html
+            assert 'id="cam1YoloState"' in html
+            assert 'id="cam1PatchcoreHeatmap"' in html
             assert "EXPERIMENTAL / PROVISIONAL" in html
             assert "QR ONLY" in html
+            cam2_section = html.split('id="cam2Card"', 1)[1].split('id="applySavedProfileBtn"', 1)[0]
+            assert "Patchcore" not in cam2_section and "cam2UseYolo" not in cam2_section
             assert "visibilitychange" in app_js
+            assert "streamSessionExpiresAt" in app_js
             assert "/api/vision/stream-session" in app_js
             assert "?token=" not in app_js and "X-HMI-Token" not in html
         finally:

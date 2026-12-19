@@ -940,8 +940,12 @@ byId('scaleCalGrams').addEventListener('input', refreshScale);
 
 // ---- Dual-Camera Vision & QR Workspace ----
 let streamSessionReady = false;
+let streamSessionExpiresAt = 0;
 let streamSessionPromise = null;
+let streamRenewTimer = null;
 const attachedMjpeg = {cam1: false, cam2: false};
+const mjpegRetries = {cam1: 0, cam2: 0};
+let lastHeatmapSeq = 0;
 let discoveredCaps = [];
 
 function parseModeValue(val) {
@@ -965,15 +969,40 @@ function fmtCamConfig(cfg) {
     return parts.join(' ');
 }
 
-function ensureStreamSession() {
-    if (streamSessionReady) return Promise.resolve(true);
+function clearStreamRenewTimer() {
+    if (streamRenewTimer) {
+        clearTimeout(streamRenewTimer);
+        streamRenewTimer = null;
+    }
+}
+
+function scheduleStreamRenewal(maxAgeS) {
+    clearStreamRenewTimer();
+    const renewMs = Math.max(10000, (Number(maxAgeS || 600) - 60) * 1000);
+    streamRenewTimer = setTimeout(() => {
+        if (document.visibilityState === 'visible' && activeWorkspace === 'vision') {
+            ensureStreamSession(true);
+        }
+    }, renewMs);
+}
+
+function ensureStreamSession(force = false) {
+    if (!force && streamSessionReady && Date.now() < streamSessionExpiresAt - 60000) {
+        return Promise.resolve(true);
+    }
     if (!streamSessionPromise) {
         streamSessionPromise = post('/api/vision/stream-session', {})
-            .then(() => {
+            .then(res => {
+                const maxAgeS = Number(res?.max_age_s || 600);
                 streamSessionReady = true;
+                streamSessionExpiresAt = Date.now() + maxAgeS * 1000;
+                scheduleStreamRenewal(maxAgeS);
                 return true;
             })
-            .catch(() => false)
+            .catch(() => {
+                streamSessionReady = false;
+                return false;
+            })
             .finally(() => { streamSessionPromise = null; });
     }
     return streamSessionPromise;
@@ -988,6 +1017,7 @@ function detachMjpegStream(slotId) {
 }
 
 function detachAllMjpegStreams() {
+    clearStreamRenewTimer();
     detachMjpegStream('cam1');
     detachMjpegStream('cam2');
 }
@@ -1016,7 +1046,29 @@ function syncVisionStreams() {
             }
         } else {
             detachMjpegStream(slotId);
+            mjpegRetries[slotId] = 0;
         }
+    }
+}
+
+for (const slotId of ['cam1', 'cam2']) {
+    const img = byId(`${slotId}Frame`);
+    if (img) {
+        img.addEventListener('load', () => { mjpegRetries[slotId] = 0; });
+        img.addEventListener('error', () => {
+            if (!attachedMjpeg[slotId]) return;
+            const latest = (visionStatus.slots || {})[slotId] || {};
+            if (!latest.running || document.visibilityState !== 'visible' || activeWorkspace !== 'vision') return;
+            if (mjpegRetries[slotId] >= 3) return;
+            mjpegRetries[slotId] += 1;
+            detachMjpegStream(slotId);
+            streamSessionReady = false;
+            setTimeout(() => {
+                ensureStreamSession(true).then(ok => {
+                    if (ok) syncVisionStreams();
+                });
+            }, 1000 * mjpegRetries[slotId]);
+        });
     }
 }
 
@@ -1031,6 +1083,21 @@ function renderSlotMetrics(slotId, st) {
     if (!el) return;
     const m = st.measured || {};
     el.textContent = `Req: ${fmtCamConfig(st.requested)} | Neg: ${fmtCamConfig(st.negotiated)} | Meas: cap ${m.capture_fps ?? 0} fps (${m.capture_ms ?? 0} ms), proc ${m.process_fps ?? 0} fps (${m.infer_ms ?? 0} ms), enc=${m.jpeg_encodes ?? 0}`;
+}
+
+function modelStateBadgeClass(state) {
+    if (state === 'READY') return 'badge badge-real';
+    if (state === 'LOADING') return 'badge badge-sim';
+    if (state === 'ERROR') return 'badge badge-danger';
+    return 'badge badge-disconnected';
+}
+
+function verdictBadgeClass(verdict) {
+    if (verdict === 'NORMAL') return 'badge badge-real';
+    if (verdict === 'ANOMALY') return 'badge badge-danger';
+    if (verdict === 'ERROR') return 'badge badge-danger';
+    if (verdict && verdict.startsWith('SKIPPED')) return 'badge badge-warn';
+    return 'badge badge-disconnected';
 }
 
 function renderVision() {
@@ -1052,11 +1119,87 @@ function renderVision() {
     setBadge('cam1Provenance', c1.provenance || 'DISCONNECTED', badgeClass(c1.provenance));
     setBadge('cam2Provenance', c2.provenance || 'DISCONNECTED', badgeClass(c2.provenance));
 
+    // Cam 1 YOLO honest live state sync (never trust stale saved checkbox)
+    const yoloState = c1.yolo_state || 'UNLOADED';
+    setBadge('cam1YoloState', yoloState, modelStateBadgeClass(yoloState));
+    const yoloChk = byId('cam1UseYolo');
+    if (yoloChk) yoloChk.checked = Boolean(c1.use_yolo);
+    const yoloErr = byId('cam1YoloError');
+    if (yoloErr) {
+        if (yoloState === 'ERROR' && c1.yolo_error) {
+            yoloErr.textContent = c1.yolo_error;
+            yoloErr.style.display = 'block';
+        } else {
+            yoloErr.style.display = 'none';
+        }
+    }
+
     const modelSel = byId('cam1ModelSelect');
-    if (modelSel && Array.isArray(v.available_models) && v.available_models.length) {
+    if (modelSel && document.activeElement !== modelSel && Array.isArray(v.available_models) && v.available_models.length) {
         const cur = c1.model_path || modelSel.value;
         modelSel.replaceChildren(...v.available_models.map(m => new Option(m, m)));
         if (Array.from(modelSel.options).some(o => o.value === cur)) modelSel.value = cur;
+    }
+
+    // Cam 1 PatchCore advisory-only UI sync
+    const pc = c1.patchcore || {};
+    const pcState = pc.state || 'UNLOADED';
+    setBadge('cam1PatchcoreState', pcState, modelStateBadgeClass(pcState));
+    const verdict = pc.verdict || 'IDLE';
+    const verdictText = verdict === 'NORMAL' ? 'NORMAL (ADVISORY)' : verdict === 'ANOMALY' ? 'ANOMALY (ADVISORY)' : verdict;
+    setBadge('cam1PatchcoreVerdict', verdictText, verdictBadgeClass(verdict));
+    const pcChk = byId('cam1PatchcoreEnable');
+    if (pcChk) pcChk.checked = Boolean(pc.enabled);
+    const pcModelSel = byId('cam1PatchcoreModel');
+    if (pcModelSel && document.activeElement !== pcModelSel && Array.isArray(v.available_patchcore_models) && v.available_patchcore_models.length) {
+        const curPc = pc.model_path || pcModelSel.value;
+        pcModelSel.replaceChildren(...v.available_patchcore_models.map(m => new Option(m.model_version || m.model_path, m.model_path)));
+        if (Array.from(pcModelSel.options).some(o => o.value === curPc)) pcModelSel.value = curPc;
+    }
+    const pcThrSel = byId('cam1PatchcoreThresholdKey');
+    if (pcThrSel && document.activeElement !== pcThrSel && pc.threshold_key) {
+        pcThrSel.value = pc.threshold_key;
+    }
+    const pcCustom = byId('cam1PatchcoreCustomThr');
+    if (pcCustom) {
+        pcCustom.style.display = (pcThrSel?.value === 'custom') ? 'inline-block' : 'none';
+        if (document.activeElement !== pcCustom && pc.custom_threshold != null) pcCustom.value = String(pc.custom_threshold);
+    }
+    const pcGate = byId('cam1PatchcoreGateMode');
+    if (pcGate && document.activeElement !== pcGate && pc.gate_mode) {
+        pcGate.value = pc.gate_mode;
+    }
+    const pcInspectBtn = byId('cam1PatchcoreInspect');
+    if (pcInspectBtn) pcInspectBtn.disabled = pcState !== 'READY';
+    const pcMetrics = byId('cam1PatchcoreMetrics');
+    if (pcMetrics) {
+        const scoreStr = pc.score != null ? Number(pc.score).toFixed(4) : '—';
+        const thrStr = pc.threshold_value != null ? Number(pc.threshold_value).toFixed(4) : '—';
+        const msStr = pc.infer_ms ? `${pc.infer_ms} ms` : '—';
+        const trkStr = pc.inspected_track_id != null ? `#${pc.inspected_track_id}` : '—';
+        const errPart = pc.error ? ` | ERR: ${pc.error}` : '';
+        pcMetrics.textContent = `Score: ${scoreStr} | Thr (${pc.threshold_key || 'max_f1'}): ${thrStr} | ${msStr} | trk=${trkStr} | crop=${pc.crop_status || 'none'} | n=${pc.inspections_count ?? 0} | margin=0.08, 256px${errPart}`;
+    }
+    const heatImg = byId('cam1PatchcoreHeatmap');
+    const heatEmpty = byId('cam1PatchcoreHeatmapEmpty');
+    if (heatImg && heatEmpty) {
+        if (pc.has_heatmap && pc.heatmap_seq) {
+            if (pc.heatmap_seq !== lastHeatmapSeq) {
+                const seqNow = pc.heatmap_seq;
+                ensureStreamSession().then(ok => {
+                    if (!ok || seqNow !== (visionStatus.slots?.cam1?.patchcore?.heatmap_seq)) return;
+                    heatImg.src = `/api/vision/cam1/patchcore/heatmap.jpg?seq=${seqNow}`;
+                    heatImg.style.display = 'block';
+                    heatEmpty.style.display = 'none';
+                    lastHeatmapSeq = seqNow;
+                });
+            }
+        } else {
+            lastHeatmapSeq = 0;
+            heatImg.removeAttribute('src');
+            heatImg.style.display = 'none';
+            heatEmpty.style.display = 'block';
+        }
     }
 
     renderSlotMetrics('cam1', c1);
@@ -1231,6 +1374,43 @@ byId('cam1ApplyTracker').addEventListener('click', () => {
     };
     post('/api/vision/slots/config', {slot: 'cam1', tracker})
         .then(() => { note('Cam 1 tracker updated.'); return refreshVision(); })
+        .catch(e => note(e.message));
+});
+
+// Cam 1 advisory-only PatchCore controls (never present on Cam 2)
+byId('cam1PatchcoreEnable').addEventListener('change', () => {
+    const enabled = byId('cam1PatchcoreEnable').checked;
+    post('/api/vision/slots/config', {slot: 'cam1', patchcore: {enabled}}, 15000)
+        .then(() => refreshVision())
+        .catch(e => { note(e.message); refreshVision(); });
+});
+byId('cam1PatchcoreModel').addEventListener('change', () => {
+    post('/api/vision/slots/config', {slot: 'cam1', patchcore: {model_path: byId('cam1PatchcoreModel').value}}, 15000)
+        .then(() => refreshVision())
+        .catch(e => note(e.message));
+});
+byId('cam1PatchcoreThresholdKey').addEventListener('change', () => {
+    const threshold_key = byId('cam1PatchcoreThresholdKey').value;
+    if (byId('cam1PatchcoreCustomThr')) byId('cam1PatchcoreCustomThr').style.display = threshold_key === 'custom' ? 'inline-block' : 'none';
+    post('/api/vision/slots/config', {slot: 'cam1', patchcore: {threshold_key}})
+        .then(() => refreshVision())
+        .catch(e => note(e.message));
+});
+byId('cam1PatchcoreCustomThr').addEventListener('change', () => {
+    const raw = byId('cam1PatchcoreCustomThr').value;
+    const custom_threshold = raw === '' ? null : Number(raw);
+    post('/api/vision/slots/config', {slot: 'cam1', patchcore: {custom_threshold}})
+        .then(() => refreshVision())
+        .catch(e => note(e.message));
+});
+byId('cam1PatchcoreGateMode').addEventListener('change', () => {
+    post('/api/vision/slots/config', {slot: 'cam1', patchcore: {gate_mode: byId('cam1PatchcoreGateMode').value}})
+        .then(() => refreshVision())
+        .catch(e => note(e.message));
+});
+byId('cam1PatchcoreInspect').addEventListener('click', () => {
+    post('/api/vision/slots/patchcore/inspect', {slot: 'cam1'}, 15000)
+        .then(() => refreshVision())
         .catch(e => note(e.message));
 });
 
@@ -1456,7 +1636,8 @@ function hydrateInputsFromProfile(state) {
         if (byId('cam1ConfVal')) byId('cam1ConfVal').textContent = String(cv);
     }
     if (byId('cam1Mirror') && c1.mirror != null) byId('cam1Mirror').checked = Boolean(c1.mirror);
-    if (byId('cam1UseYolo')) byId('cam1UseYolo').checked = Boolean(c1.use_yolo);
+    // Never restore stale use_yolo=true checkbox; live renderVision() owns YOLO state.
+    if (byId('cam1UseYolo')) byId('cam1UseYolo').checked = false;
     if (c1.tracker) {
         if (byId('cam1MatchMode') && c1.tracker.match_mode) byId('cam1MatchMode').value = c1.tracker.match_mode;
         if (byId('cam1MinFrames') && c1.tracker.min_frames != null) byId('cam1MinFrames').value = String(c1.tracker.min_frames);
@@ -1464,6 +1645,25 @@ function hydrateInputsFromProfile(state) {
         if (byId('cam1MinIou') && c1.tracker.min_iou != null) byId('cam1MinIou').value = String(c1.tracker.min_iou);
         if (byId('cam1MaxDisp') && c1.tracker.max_center_disp_norm != null) byId('cam1MaxDisp').value = String(c1.tracker.max_center_disp_norm);
     }
+    if (byId('cam1PatchcoreModel') && Array.isArray(state.available_patchcore_models) && state.available_patchcore_models.length) {
+        byId('cam1PatchcoreModel').replaceChildren(...state.available_patchcore_models.map(m => new Option(m.model_version || m.model_path, m.model_path)));
+    }
+    if (c1.patchcore) {
+        if (byId('cam1PatchcoreModel') && c1.patchcore.model_path && Array.from(byId('cam1PatchcoreModel').options).some(o => o.value === c1.patchcore.model_path)) {
+            byId('cam1PatchcoreModel').value = c1.patchcore.model_path;
+        }
+        if (byId('cam1PatchcoreThresholdKey') && c1.patchcore.threshold_key) {
+            byId('cam1PatchcoreThresholdKey').value = c1.patchcore.threshold_key;
+        }
+        if (byId('cam1PatchcoreCustomThr')) {
+            byId('cam1PatchcoreCustomThr').style.display = c1.patchcore.threshold_key === 'custom' ? 'inline-block' : 'none';
+            if (c1.patchcore.custom_threshold != null) byId('cam1PatchcoreCustomThr').value = String(c1.patchcore.custom_threshold);
+        }
+        if (byId('cam1PatchcoreGateMode') && c1.patchcore.gate_mode) {
+            byId('cam1PatchcoreGateMode').value = c1.patchcore.gate_mode;
+        }
+    }
+    if (byId('cam1PatchcoreEnable')) byId('cam1PatchcoreEnable').checked = false;
 
     if (byId('cam2SourceKind') && c2.source_kind) {
         byId('cam2SourceKind').value = c2.source_kind;
@@ -1655,6 +1855,8 @@ setInterval(() => {
     refreshSystem();
     fetchLogs();
     if (activeWorkspace === 'weighing') refreshScale();
-    if (activeWorkspace === 'vision' && (visionStatus.slots?.cam1?.running || visionStatus.slots?.cam2?.running)) refreshVision();
+    const c1 = visionStatus.slots?.cam1 || {};
+    const anyLoading = c1.yolo_state === 'LOADING' || c1.patchcore?.state === 'LOADING';
+    if (activeWorkspace === 'vision' && (c1.running || visionStatus.slots?.cam2?.running || anyLoading)) refreshVision();
     if (activeWorkspace === 'operations') refreshOperations();
 }, 400);

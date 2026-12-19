@@ -1,12 +1,15 @@
 """Fixed-role dual-camera Vision & QR service for Unified HMI.
 
 Roles are intentionally fixed by hardware slot (no generic pipeline config):
-- cam1 (parcel_inspection): YOLO + StableBoxTracker (+ advisory PatchCore in Phase 4). No QR.
+- cam1 (parcel_inspection): YOLO + StableBoxTracker + advisory-only PatchCore (EXPERIMENTAL / PROVISIONAL). No QR.
 - cam2 (qr_scanner): QR decoding only. Never runs YOLO or PatchCore.
 """
 
-from pathlib import Path
-from threading import Condition, Event, RLock, Thread
+import gc
+import json
+from pathlib import Path, PurePosixPath
+import sys
+from threading import Condition, Event, Lock, RLock, Thread
 import time
 
 import cv2
@@ -16,7 +19,8 @@ from comms.mentor_session import ProtocolError
 from config import load_config
 from qr.decoder import decode_qr_with_bounds, parse_payload, zone_for_origin
 from qr.dynamic import classify_payload
-from tools.live_core import FrameSource, clamp_conf, draw, padded_crop, probe_camera_capabilities, probe_cameras
+from tools.live_core import FrameSource, clamp_conf, draw, probe_camera_capabilities, probe_cameras
+from tools.patchcore_dataset import extract_square_crop
 from tools.unified_hmi.arbiter import Provenance
 from tools.unified_hmi.stable_tracker import StableBoxTracker
 
@@ -30,6 +34,37 @@ FIXED_SLOT_ROLES = {
     SLOT_CAM1: ROLE_INSPECTION,
     SLOT_CAM2: ROLE_QR,
 }
+
+DEFAULT_PATCHCORE_MODEL = "models/patchcore/patchcore_shared_v1.pt"
+DEFAULT_PATCHCORE_META = "models/patchcore/patchcore_shared_v1_meta.json"
+PATCHCORE_MARGIN_RATIO = 0.08
+PATCHCORE_OUT_SIZE = 256
+VALID_MODEL_STATES = ("UNLOADED", "LOADING", "READY", "ERROR")
+VALID_PC_GATE_MODES = ("stable_once", "every_locked", "manual")
+VALID_PC_THRESHOLD_KEYS = ("max_f1", "fpr_cap_5pct", "youden_j", "custom")
+
+
+def _release_gpu_memory():
+    """Collect unused tensors and release cached CUDA memory when torch is loaded."""
+    gc.collect()
+    torch_mod = sys.modules.get("torch")
+    if torch_mod is not None:
+        try:
+            if torch_mod.cuda.is_available():
+                torch_mod.cuda.empty_cache()
+        except Exception:
+            pass
+
+
+def _safe_rel_model_path(raw, *, exts=(".pt",)):
+    if not isinstance(raw, str) or not raw.strip():
+        raise ProtocolError("Model path must be a non-empty relative path.")
+    norm = raw.strip().replace("\\", "/")
+    posix = PurePosixPath(norm)
+    if posix.is_absolute() or ".." in posix.parts or posix.suffix.lower() not in exts:
+        allowed = ", ".join(exts)
+        raise ProtocolError(f"Model path must be a safe relative path ({allowed}) without '..'.")
+    return norm
 
 
 def _make_synthetic_parcel_frame(qr_payload="P001|HN"):
@@ -74,15 +109,78 @@ def _validate_slot_id(slot):
     return slot
 
 
+def _parse_patchcore_meta(meta_path):
+    """Extract numeric threshold entries and policy metadata from a PatchCore meta JSON."""
+    if not meta_path.is_file():
+        return None
+    try:
+        raw = json.loads(meta_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    thrs_raw = raw.get("thresholds") if isinstance(raw.get("thresholds"), dict) else {}
+    thresholds = {}
+    for key, val in thrs_raw.items():
+        if isinstance(val, dict) and isinstance(val.get("threshold"), (int, float)):
+            thresholds[key] = float(val["threshold"])
+    return {
+        "model_version": str(raw.get("model_version", meta_path.stem)),
+        "status": str(raw.get("status", "experimental")),
+        "provisional_thresholds": bool(raw.get("provisional_thresholds", True)),
+        "input_size": int(raw.get("input_size", PATCHCORE_OUT_SIZE)),
+        "crop_policy": raw.get("crop_policy") if isinstance(raw.get("crop_policy"), dict) else {
+            "margin_ratio": PATCHCORE_MARGIN_RATIO,
+            "out_size": PATCHCORE_OUT_SIZE,
+            "pad": "square_black",
+        },
+        "thresholds": thresholds,
+    }
+
+
+def _meta_path_for_model(model_path):
+    p = Path(model_path)
+    return p.with_name(f"{p.stem}_meta.json").as_posix()
+
+
+def _default_yolo_model_path(root_dir, cfg):
+    preferred = Path(root_dir) / "models" / "best_v2.pt"
+    if preferred.is_file():
+        return "models/best_v2.pt"
+    return cfg.get("yolo", {}).get("weights", "models/best.pt")
+
+
+def _select_primary_detection(dets, track_state):
+    """Choose detection matching the active track box, else highest confidence."""
+    if not dets:
+        return None
+    tbox = track_state.get("box") if isinstance(track_state, dict) else None
+    if tbox is not None:
+        tcx, tcy = float(tbox["cx"]), float(tbox["cy"])
+        return min(dets, key=lambda d: (d.cx - tcx) ** 2 + (d.cy - tcy) ** 2)
+    return max(dets, key=lambda d: d.conf)
+
+
 class CameraSlot:
     """Single fixed-role camera slot with encode-once JPEG broadcast."""
 
-    def __init__(self, slot_id, *, root_dir, cfg, detector_factory=None, on_provenance_change=None):
+    def __init__(
+        self,
+        slot_id,
+        *,
+        root_dir,
+        cfg,
+        detector_factory=None,
+        patchcore_factory=None,
+        gpu_lock=None,
+        on_provenance_change=None,
+    ):
         self.slot_id = _validate_slot_id(slot_id)
         self.role = FIXED_SLOT_ROLES[self.slot_id]
         self.root_dir = Path(root_dir)
         self.cfg = cfg
-        self._detector_factory = detector_factory
+        # Hard guarantee: Cam 2 never receives a detector factory, PatchCore factory, or GPU lock.
+        self._detector_factory = detector_factory if self.role == ROLE_INSPECTION else None
+        self._patchcore_factory = patchcore_factory if self.role == ROLE_INSPECTION else None
+        self._gpu_lock = (gpu_lock if gpu_lock is not None else Lock()) if self.role == ROLE_INSPECTION else None
         self._on_provenance_change = on_provenance_change
 
         self._lock = RLock()
@@ -101,18 +199,63 @@ class CameraSlot:
 
         # Cam 1 inspection state (never used on Cam 2)
         self.use_yolo = False
+        self.yolo_state = "UNLOADED"
+        self.yolo_error = ""
+        self._yolo_gen = 0
+        self._yolo_loader_thread = None
         self.conf = 0.25
-        self.model_path = self.cfg.get("yolo", {}).get("weights", "models/best.pt")
+        self.model_path = _default_yolo_model_path(self.root_dir, self.cfg) if self.role == ROLE_INSPECTION else None
         self.model_label = "Idle (YOLO not loaded)" if self.role == ROLE_INSPECTION else "QR-only (no YOLO)"
         self._detector = None
         self.tracker = StableBoxTracker() if self.role == ROLE_INSPECTION else None
         self.track_state = self.tracker.snapshot() if self.tracker is not None else None
-        self.patchcore = {
-            "enabled": False,
-            "status": "experimental_not_loaded",
-            "badge": "EXPERIMENTAL / PROVISIONAL",
-            "note": "Advisory-only; Phase 4 pending. Not wired to Brain/Operations.",
-        } if self.role == ROLE_INSPECTION else None
+
+        # Cam 1 PatchCore state (advisory-only; never used on Cam 2)
+        self._pc_inferencer = None
+        self._pc_gen = 0
+        self._pc_loader_thread = None
+        self._latest_heatmap_jpeg = None
+        self._heatmap_seq = 0
+        self._last_raw_frame = None
+        self._last_dets = []
+        if self.role == ROLE_INSPECTION:
+            meta_info = _parse_patchcore_meta(self.root_dir / DEFAULT_PATCHCORE_META) or {}
+            init_thrs = dict(meta_info.get("thresholds") or {})
+            self.patchcore = {
+                "enabled": False,
+                "state": "UNLOADED",
+                "error": "",
+                "model_path": DEFAULT_PATCHCORE_MODEL,
+                "meta_path": DEFAULT_PATCHCORE_META,
+                "model_version": meta_info.get("model_version", "patchcore_shared_v1"),
+                "badge": "EXPERIMENTAL / PROVISIONAL",
+                "experimental": True,
+                "provisional_thresholds": bool(meta_info.get("provisional_thresholds", True)),
+                "advisory_only": True,
+                "note": "Advisory-only visual inspection; not wired to Brain, Operations, or actuation.",
+                "threshold_key": "max_f1",
+                "custom_threshold": None,
+                "available_thresholds": init_thrs,
+                "threshold_value": init_thrs.get("max_f1"),
+                "gate_mode": "stable_once",
+                "crop_policy": {
+                    "margin_ratio": PATCHCORE_MARGIN_RATIO,
+                    "out_size": PATCHCORE_OUT_SIZE,
+                    "pad": "square_black",
+                },
+                "score": None,
+                "is_anomaly": None,
+                "verdict": "IDLE",
+                "infer_ms": 0.0,
+                "inspected_track_id": None,
+                "crop_status": "none",
+                "inspections_count": 0,
+                "has_heatmap": False,
+                "heatmap_seq": 0,
+                "heatmap_url": "/api/vision/cam1/patchcore/heatmap.jpg",
+            }
+        else:
+            self.patchcore = None
 
         # Cam 2 QR state (never used on Cam 1)
         self.show_qr = self.role == ROLE_QR
@@ -137,36 +280,424 @@ class CameraSlot:
         if self._on_provenance_change is not None:
             self._on_provenance_change()
 
-    def _ensure_detector(self):
+    # ---- Cam 1 async YOLO load / unload ----
+    def _resolve_model_file(self, rel_path, exts=(".pt",)):
+        norm = _safe_rel_model_path(rel_path, exts=exts)
+        abs_path = Path(norm)
+        if not abs_path.is_absolute():
+            abs_path = self.root_dir / abs_path
+        return norm, abs_path
+
+    def _start_yolo_load(self, wait_grace_s=0.05):
         if self.role != ROLE_INSPECTION:
             raise ProtocolError("Cam 2 is fixed to QR-only and cannot load YOLO.")
-        if not self.use_yolo:
-            return None
-        if self._detector is not None:
-            return self._detector
-        if self._detector_factory is not None:
-            self._detector = self._detector_factory(self.model_path)
-            self.model_label = getattr(self._detector, "label", "StubDetector")
-            return self._detector
-        weights = Path(self.model_path)
-        if not weights.is_absolute():
-            weights = self.root_dir / weights
-        if not weights.exists():
-            raise ProtocolError(f"YOLO weights not found: {weights}")
-        from vision.detector import YoloDetector  # Lazy import so startup/tests avoid ultralytics
+        norm, abs_path = self._resolve_model_file(self.model_path, exts=(".pt",))
+        if self._detector_factory is None and not abs_path.is_file():
+            with self._lock:
+                self._yolo_gen += 1
+                self._detector = None
+                self.use_yolo = False
+                self.yolo_state = "ERROR"
+                self.yolo_error = f"YOLO weights not found: {norm}"
+                self.model_label = f"Error: {self.yolo_error}"
+            raise ProtocolError(self.yolo_error)
 
-        yolo_cfg = self.cfg.get("yolo", {})
-        self._detector = YoloDetector(
-            str(weights),
-            device=yolo_cfg.get("device", "auto"),
-            half=yolo_cfg.get("half", True),
+        with self._lock:
+            self._yolo_gen += 1
+            gen = self._yolo_gen
+            self.model_path = norm
+            self.use_yolo = True
+            self.yolo_state = "LOADING"
+            self.yolo_error = ""
+            self.model_label = f"Loading {norm}..."
+            old_det = self._detector
+            self._detector = None
+            factory = self._detector_factory
+            yolo_cfg = dict(self.cfg.get("yolo", {}))
+
+        def _worker():
+            new_det = None
+            try:
+                if old_det is not None:
+                    with self._gpu_lock:
+                        _release_gpu_memory()
+                with self._gpu_lock:
+                    if factory is not None:
+                        new_det = factory(norm)
+                    else:
+                        from vision.detector import YoloDetector  # Lazy import so startup/tests avoid ultralytics
+
+                        new_det = YoloDetector(
+                            str(abs_path),
+                            device=yolo_cfg.get("device", "auto"),
+                            half=yolo_cfg.get("half", True),
+                        )
+            except Exception as exc:  # noqa: BLE001
+                with self._lock:
+                    if gen == self._yolo_gen:
+                        self._detector = None
+                        self.use_yolo = False
+                        self.yolo_state = "ERROR"
+                        self.yolo_error = str(exc)
+                        self.model_label = f"Error: {exc}"
+                return
+
+            discard = False
+            with self._lock:
+                if gen != self._yolo_gen or not self.use_yolo:
+                    discard = True
+                else:
+                    self._detector = new_det
+                    self.yolo_state = "READY"
+                    self.yolo_error = ""
+                    self.model_label = getattr(new_det, "label", Path(norm).name)
+            if discard:
+                del new_det
+                with self._gpu_lock:
+                    _release_gpu_memory()
+
+        thread = Thread(target=_worker, daemon=True, name="yolo-loader-cam1")
+        with self._lock:
+            self._yolo_loader_thread = thread
+        thread.start()
+        if wait_grace_s and wait_grace_s > 0:
+            thread.join(timeout=wait_grace_s)
+
+    def unload_yolo(self):
+        if self.role != ROLE_INSPECTION:
+            return
+        with self._lock:
+            self._yolo_gen += 1
+            old_det = self._detector
+            self._detector = None
+            self.use_yolo = False
+            self.yolo_state = "UNLOADED"
+            self.yolo_error = ""
+            self.model_label = "Idle (YOLO not loaded)"
+            self.detections = []
+            self._last_dets = []
+            if self.tracker is not None:
+                self.tracker.reset()
+                self.track_state = self.tracker.snapshot()
+        if old_det is not None:
+            del old_det
+            with self._gpu_lock:
+                _release_gpu_memory()
+
+    # ---- Cam 1 async PatchCore load / unload ----
+    def _resolve_pc_threshold_value(self, pc_dict):
+        key = pc_dict.get("threshold_key", "max_f1")
+        if key == "custom":
+            val = pc_dict.get("custom_threshold")
+            return float(val) if val is not None else None
+        thrs = pc_dict.get("available_thresholds") or {}
+        if key in thrs:
+            return float(thrs[key])
+        return None
+
+    def _recompute_pc_verdict_locked(self):
+        pc = self.patchcore
+        if pc is None:
+            return
+        thr = self._resolve_pc_threshold_value(pc)
+        pc["threshold_value"] = thr
+        if pc["score"] is not None and thr is not None:
+            is_anom = bool(float(pc["score"]) >= float(thr))
+            pc["is_anomaly"] = is_anom
+            pc["verdict"] = "ANOMALY" if is_anom else "NORMAL"
+
+    def _start_patchcore_load(self, wait_grace_s=0.05):
+        if self.role != ROLE_INSPECTION:
+            raise ProtocolError("Cam 2 is fixed to QR-only and cannot load PatchCore.")
+        with self._lock:
+            model_rel = self.patchcore["model_path"]
+        norm, abs_model = self._resolve_model_file(model_rel, exts=(".pt", ".onnx"))
+        meta_rel = _meta_path_for_model(norm)
+        abs_meta = self.root_dir / meta_rel
+
+        if self._patchcore_factory is None:
+            if not abs_model.is_file():
+                with self._lock:
+                    self._pc_gen += 1
+                    self._pc_inferencer = None
+                    self.patchcore["enabled"] = False
+                    self.patchcore["state"] = "ERROR"
+                    self.patchcore["error"] = f"PatchCore model not found: {norm}"
+                    self.patchcore["verdict"] = "ERROR"
+                raise ProtocolError(self.patchcore["error"])
+            if not abs_meta.is_file():
+                with self._lock:
+                    self._pc_gen += 1
+                    self._pc_inferencer = None
+                    self.patchcore["enabled"] = False
+                    self.patchcore["state"] = "ERROR"
+                    self.patchcore["error"] = f"PatchCore metadata not found: {meta_rel}"
+                    self.patchcore["verdict"] = "ERROR"
+                raise ProtocolError(self.patchcore["error"])
+
+        meta_info = _parse_patchcore_meta(abs_meta) or {}
+        with self._lock:
+            self._pc_gen += 1
+            gen = self._pc_gen
+            self.patchcore["model_path"] = norm
+            self.patchcore["meta_path"] = meta_rel
+            if meta_info:
+                self.patchcore["model_version"] = meta_info["model_version"]
+                self.patchcore["available_thresholds"] = dict(meta_info["thresholds"])
+                self.patchcore["provisional_thresholds"] = bool(meta_info["provisional_thresholds"])
+                self._recompute_pc_verdict_locked()
+            self.patchcore["enabled"] = True
+            self.patchcore["state"] = "LOADING"
+            self.patchcore["error"] = ""
+            old_inf = self._pc_inferencer
+            self._pc_inferencer = None
+            factory = self._patchcore_factory
+            device = self.cfg.get("yolo", {}).get("device", "auto")
+
+        def _worker():
+            new_inf = None
+            try:
+                if old_inf is not None:
+                    with self._gpu_lock:
+                        _release_gpu_memory()
+                with self._gpu_lock:
+                    if factory is not None:
+                        new_inf = factory(norm, meta_rel)
+                    else:
+                        from inspection.patchcore_infer import StandalonePatchCoreInferencer  # Zero anomalib import
+
+                        new_inf = StandalonePatchCoreInferencer(abs_model, abs_meta, device=device)
+            except Exception as exc:  # noqa: BLE001
+                with self._lock:
+                    if gen == self._pc_gen:
+                        self._pc_inferencer = None
+                        self.patchcore["enabled"] = False
+                        self.patchcore["state"] = "ERROR"
+                        self.patchcore["error"] = str(exc)
+                        self.patchcore["verdict"] = "ERROR"
+                return
+
+            discard = False
+            with self._lock:
+                if gen != self._pc_gen or not self.patchcore["enabled"]:
+                    discard = True
+                else:
+                    self._pc_inferencer = new_inf
+                    self.patchcore["state"] = "READY"
+                    self.patchcore["error"] = ""
+                    # Sync thresholds from loaded inferencer metadata when available
+                    inf_meta = getattr(new_inf, "meta", None) or {}
+                    thrs_raw = inf_meta.get("thresholds") if isinstance(inf_meta.get("thresholds"), dict) else {}
+                    parsed_thrs = {
+                        k: float(v["threshold"])
+                        for k, v in thrs_raw.items()
+                        if isinstance(v, dict) and isinstance(v.get("threshold"), (int, float))
+                    }
+                    if parsed_thrs:
+                        self.patchcore["available_thresholds"] = parsed_thrs
+                    if "model_version" in inf_meta:
+                        self.patchcore["model_version"] = str(inf_meta["model_version"])
+                    self.patchcore["provisional_thresholds"] = bool(getattr(new_inf, "provisional", True))
+                    self._recompute_pc_verdict_locked()
+            if discard:
+                del new_inf
+                with self._gpu_lock:
+                    _release_gpu_memory()
+
+        thread = Thread(target=_worker, daemon=True, name="patchcore-loader-cam1")
+        with self._lock:
+            self._pc_loader_thread = thread
+        thread.start()
+        if wait_grace_s and wait_grace_s > 0:
+            thread.join(timeout=wait_grace_s)
+
+    def unload_patchcore(self):
+        if self.role != ROLE_INSPECTION or self.patchcore is None:
+            return
+        with self._lock:
+            self._pc_gen += 1
+            old_inf = self._pc_inferencer
+            self._pc_inferencer = None
+            self._latest_heatmap_jpeg = None
+            self.patchcore["enabled"] = False
+            self.patchcore["state"] = "UNLOADED"
+            self.patchcore["error"] = ""
+            self.patchcore["score"] = None
+            self.patchcore["is_anomaly"] = None
+            self.patchcore["verdict"] = "IDLE"
+            self.patchcore["infer_ms"] = 0.0
+            self.patchcore["inspected_track_id"] = None
+            self.patchcore["crop_status"] = "none"
+            self.patchcore["has_heatmap"] = False
+        if old_inf is not None:
+            del old_inf
+            with self._gpu_lock:
+                _release_gpu_memory()
+
+    def unload_all_models(self):
+        self.unload_patchcore()
+        self.unload_yolo()
+
+    def _run_patchcore_on_box(self, frame, det, *, crop_status="ok", track_id=None):
+        """Crop with exact training policy (margin_ratio=0.08, out_size=256) and run PatchCore under _gpu_lock."""
+        with self._lock:
+            inf = self._pc_inferencer
+            if self.patchcore is None or self.patchcore["state"] != "READY" or inf is None:
+                return
+            thr_key = self.patchcore["threshold_key"]
+            custom_thr = self.patchcore["custom_threshold"]
+            thr_val = self._resolve_pc_threshold_value(self.patchcore)
+
+        x1 = float(det.cx - det.w / 2.0)
+        y1 = float(det.cy - det.h / 2.0)
+        x2 = float(det.cx + det.w / 2.0)
+        y2 = float(det.cy + det.h / 2.0)
+
+        crop_bgr = extract_square_crop(
+            frame,
+            (x1, y1, x2, y2),
+            margin_ratio=PATCHCORE_MARGIN_RATIO,
+            out_size=PATCHCORE_OUT_SIZE,
         )
-        self.model_label = self._detector.label
-        return self._detector
+
+        # StandalonePatchCoreInferencer expects a metadata key; for "custom", call with "max_f1" and override verdict.
+        query_key = "max_f1" if thr_key == "custom" else thr_key
+        with self._gpu_lock:
+            res = inf.predict_crop(crop_bgr, threshold_key=query_key)
+
+        from inspection.patchcore_infer import render_heatmap_overlay
+
+        heat_bgr = render_heatmap_overlay(crop_bgr, res.anomaly_map)
+        ok_jpg, buf = cv2.imencode(".jpg", heat_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+        heat_bytes = buf.tobytes() if ok_jpg else None
+
+        active_thr = float(custom_thr) if (thr_key == "custom" and custom_thr is not None) else (
+            float(thr_val) if thr_val is not None else float(res.threshold)
+        )
+        is_anom = bool(float(res.score) >= active_thr)
+
+        with self._lock:
+            if self.patchcore is None or self.patchcore["state"] != "READY":
+                return
+            self.patchcore["score"] = round(float(res.score), 4)
+            self.patchcore["threshold_value"] = round(active_thr, 4)
+            self.patchcore["is_anomaly"] = is_anom
+            self.patchcore["verdict"] = "ANOMALY" if is_anom else "NORMAL"
+            self.patchcore["infer_ms"] = round(float(res.infer_ms), 2)
+            self.patchcore["inspected_track_id"] = track_id
+            self.patchcore["crop_status"] = crop_status
+            self.patchcore["inspections_count"] += 1
+            self.patchcore["error"] = ""
+            if heat_bytes is not None:
+                self._latest_heatmap_jpeg = heat_bytes
+                self._heatmap_seq += 1
+                self.patchcore["has_heatmap"] = True
+                self.patchcore["heatmap_seq"] = int(self._heatmap_seq)
+
+    def inspect_patchcore(self):
+        """Manual advisory-only PatchCore inspection on the latest Cam 1 frame."""
+        if self.role != ROLE_INSPECTION or self.patchcore is None:
+            raise ProtocolError("Cam 2 is fixed to QR-only and cannot run PatchCore.")
+        with self._lock:
+            if self.patchcore["state"] != "READY" or self._pc_inferencer is None:
+                raise ProtocolError("PatchCore is not loaded yet.")
+            frame = self._last_raw_frame.copy() if self._last_raw_frame is not None else None
+            det_obj = self._detector if self.yolo_state == "READY" else None
+            conf = self.conf
+            dets = list(self._last_dets)
+            trk = dict(self.track_state) if self.track_state is not None else None
+
+        if frame is None:
+            frame = self._read_raw_frame()
+        if frame is None:
+            raise ProtocolError("No Cam 1 frame available for PatchCore inspection.")
+
+        if det_obj is None:
+            with self._lock:
+                self.patchcore["verdict"] = "SKIPPED_NO_YOLO"
+                self.patchcore["crop_status"] = "none"
+            return self.status()
+
+        if not dets:
+            with self._gpu_lock:
+                dets = det_obj.detect_all(frame, conf)
+        if not dets:
+            with self._lock:
+                self.patchcore["verdict"] = "SKIPPED_NO_BOX"
+                self.patchcore["crop_status"] = "missed"
+            return self.status()
+
+        primary = _select_primary_detection(dets, trk)
+        crop_status = "ambiguous" if len(dets) > 1 else "ok"
+        track_id = trk.get("track_id") if isinstance(trk, dict) else None
+        self._run_patchcore_on_box(frame, primary, crop_status=crop_status, track_id=track_id)
+        return self.status()
+
+    def latest_patchcore_heatmap(self):
+        if self.role != ROLE_INSPECTION:
+            raise ProtocolError("Cam 2 is fixed to QR-only and has no PatchCore heatmap.")
+        with self._lock:
+            return self._latest_heatmap_jpeg
+
+    def _configure_patchcore(self, pc_cfg):
+        if not isinstance(pc_cfg, dict):
+            raise ProtocolError("PatchCore config must be an object.")
+        need_load = False
+        need_unload = False
+        with self._lock:
+            cur = self.patchcore
+            if "model_path" in pc_cfg and pc_cfg["model_path"] is not None:
+                norm = _safe_rel_model_path(pc_cfg["model_path"], exts=(".pt", ".onnx"))
+                if norm != cur["model_path"]:
+                    cur["model_path"] = norm
+                    cur["meta_path"] = _meta_path_for_model(norm)
+                    meta_info = _parse_patchcore_meta(self.root_dir / cur["meta_path"])
+                    if meta_info:
+                        cur["model_version"] = meta_info["model_version"]
+                        cur["available_thresholds"] = dict(meta_info["thresholds"])
+                        cur["provisional_thresholds"] = bool(meta_info["provisional_thresholds"])
+                    if cur["enabled"] or cur["state"] in ("LOADING", "READY"):
+                        need_load = True
+            if "threshold_key" in pc_cfg and pc_cfg["threshold_key"] is not None:
+                tk = str(pc_cfg["threshold_key"])
+                valid_keys = set(VALID_PC_THRESHOLD_KEYS) | set((cur.get("available_thresholds") or {}).keys())
+                if tk not in valid_keys:
+                    raise ProtocolError(f"Unsupported PatchCore threshold_key '{tk}'.")
+                cur["threshold_key"] = tk
+            if "custom_threshold" in pc_cfg:
+                ct = pc_cfg["custom_threshold"]
+                if ct is None or ct == "":
+                    cur["custom_threshold"] = None
+                elif isinstance(ct, (int, float)) and not isinstance(ct, bool) and 0.0 <= float(ct) <= 10000.0:
+                    cur["custom_threshold"] = round(float(ct), 6)
+                else:
+                    raise ProtocolError("PatchCore custom_threshold must be null or a number in 0.0..10000.0.")
+            if "gate_mode" in pc_cfg and pc_cfg["gate_mode"] is not None:
+                gm = str(pc_cfg["gate_mode"])
+                if gm not in VALID_PC_GATE_MODES:
+                    raise ProtocolError(f"PatchCore gate_mode must be one of {VALID_PC_GATE_MODES}.")
+                cur["gate_mode"] = gm
+            if "enabled" in pc_cfg and pc_cfg["enabled"] is not None:
+                want = bool(pc_cfg["enabled"])
+                if want:
+                    if cur["state"] not in ("READY", "LOADING") or need_load:
+                        need_load = True
+                else:
+                    need_load = False
+                    need_unload = True
+            self._recompute_pc_verdict_locked()
+
+        if need_unload:
+            self.unload_patchcore()
+        elif need_load:
+            self._start_patchcore_load()
 
     def configure(self, **kwargs):
         if "role" in kwargs or "pipeline" in kwargs:
             raise ProtocolError("Camera processing roles are fixed and cannot be reconfigured.")
+        want_yolo_load = False
+        want_yolo_unload = False
+        pc_cfg = None
         with self._lock:
             if self.role == ROLE_QR:
                 if kwargs.get("use_yolo") is True:
@@ -185,15 +716,21 @@ class CameraSlot:
                     raise ProtocolError("Cam 1 is fixed to Parcel Inspection and rejects 'sim_qr_payload'.")
                 if "conf" in kwargs and kwargs["conf"] is not None:
                     self.conf = clamp_conf(kwargs["conf"])
-                if "model_path" in kwargs and kwargs["model_path"] is not None and kwargs["model_path"] != self.model_path:
-                    self.model_path = str(kwargs["model_path"])
-                    self._detector = None
+                model_changed = False
+                if "model_path" in kwargs and kwargs["model_path"] is not None:
+                    norm = _safe_rel_model_path(kwargs["model_path"], exts=(".pt",))
+                    if norm != self.model_path:
+                        self.model_path = norm
+                        model_changed = True
                 if "use_yolo" in kwargs and kwargs["use_yolo"] is not None:
-                    self.use_yolo = bool(kwargs["use_yolo"])
-                    if self.use_yolo:
-                        self._ensure_detector()
+                    want = bool(kwargs["use_yolo"])
+                    if want:
+                        if self.yolo_state not in ("READY", "LOADING") or model_changed:
+                            want_yolo_load = True
                     else:
-                        self.model_label = "Idle (YOLO disabled)"
+                        want_yolo_unload = True
+                elif model_changed and (self.use_yolo or self.yolo_state in ("READY", "LOADING")):
+                    want_yolo_load = True
                 if "tracker" in kwargs and kwargs["tracker"] is not None:
                     if not isinstance(kwargs["tracker"], dict):
                         raise ProtocolError("Tracker config must be an object.")
@@ -202,6 +739,8 @@ class CameraSlot:
                     except (TypeError, ValueError) as exc:
                         raise ProtocolError(str(exc)) from exc
                     self.track_state = self.tracker.snapshot()
+                if "patchcore" in kwargs and kwargs["patchcore"] is not None:
+                    pc_cfg = kwargs["patchcore"]
             if "mirror" in kwargs and kwargs["mirror"] is not None:
                 self.mirror = bool(kwargs["mirror"])
             if "requested" in kwargs and isinstance(kwargs["requested"], dict):
@@ -216,7 +755,14 @@ class CameraSlot:
                     self.requested_config["fourcc"] = str(req["fourcc"]).upper()
                 if "backend" in req and req["backend"] is not None:
                     self.requested_config["backend"] = str(req["backend"]).lower()
-            return self.status()
+
+        if want_yolo_unload:
+            self.unload_yolo()
+        elif want_yolo_load:
+            self._start_yolo_load()
+        if pc_cfg is not None:
+            self._configure_patchcore(pc_cfg)
+        return self.status()
 
     def start(self, kind="synthetic", value=None, width=1280, height=720, fps=30, fourcc=None, backend=None):
         if kind not in ("synthetic", "folder", "cam"):
@@ -284,7 +830,8 @@ class CameraSlot:
             self.source_kind = kind
             self.running = True
             self._stop_event.clear()
-            self.step_frame()
+        self.step_frame()
+        with self._lock:
             self._thread = Thread(target=self._loop, daemon=True, name=f"vision-{self.slot_id}")
             self._thread.start()
             return self.status()
@@ -340,8 +887,8 @@ class CameraSlot:
         return _make_synthetic_parcel_frame(self._sim_qr_payload)
 
     def step_frame(self):
+        t0 = time.perf_counter()
         with self._lock:
-            t0 = time.perf_counter()
             if self.source_kind is None:
                 self.source_kind = "synthetic"
                 self.source_value = self._sim_qr_payload if self.role == ROLE_QR else "moving_parcel"
@@ -349,65 +896,101 @@ class CameraSlot:
             frame = self._read_raw_frame()
             if frame is None:
                 return self.status()
+            mirror = self.mirror
+            prov = self.provenance
+            show_qr = self.show_qr
+            det_obj = self._detector if (self.role == ROLE_INSPECTION and self.yolo_state == "READY") else None
+            conf = self.conf
+            pc_ready = bool(self.patchcore and self.patchcore["state"] == "READY" and self._pc_inferencer is not None)
+            pc_gate_mode = self.patchcore["gate_mode"] if self.patchcore is not None else "manual"
 
-            dets = []
-            qrs = []
-            parsed_qrs = []
+        dets = []
+        qrs = []
+        parsed_qrs = []
+        track_snap = None
+        pc_to_run = None
 
-            if self.role == ROLE_INSPECTION:
-                # Cam 1: YOLO + StableBoxTracker only. Never runs QR.
-                if self.use_yolo:
-                    det = self._ensure_detector()
-                    dets = det.detect_all(frame, self.conf)
-                    self.infer_ms = round(float(getattr(det, "infer_ms", (time.perf_counter() - t0) * 1000)), 2)
-                else:
-                    self.infer_ms = round((time.perf_counter() - t0) * 1000, 2)
-                self.track_state = self.tracker.update(dets)
-                track_id = self.track_state.get("track_id")
-                track_label = (
-                    f"TRK#{track_id} {'LOCK' if self.track_state.get('locked') else 'TRACK'} "
-                    f"f={self.track_state.get('consecutive_frames')} "
-                    f"iou={self.track_state.get('last_iou'):.2f} "
-                    f"d={self.track_state.get('last_center_disp_norm'):.2f}"
-                    if track_id is not None else "TRK: none"
-                )
-                hud = f"CAM1 INSP | {self.provenance} | {self.infer_ms:.1f} ms | {track_label}"
-                annotated = draw(frame, dets, [""] * len(dets), mirror=self.mirror, show_qr=False, hud=hud)
+        if self.role == ROLE_INSPECTION:
+            # Cam 1: YOLO + StableBoxTracker + advisory PatchCore. Never runs QR.
+            if det_obj is not None:
+                with self._gpu_lock:
+                    dets = det_obj.detect_all(frame, conf)
+                infer_ms = round(float(getattr(det_obj, "infer_ms", (time.perf_counter() - t0) * 1000)), 2)
             else:
-                # Cam 2: QR only. Never loads or runs YOLO/PatchCore.
-                if self.show_qr:
-                    txt, _ = decode_qr_with_bounds(frame)
-                    if txt:
-                        qrs.append(txt)
-                self.infer_ms = round((time.perf_counter() - t0) * 1000, 2)
-                origin_map = self.cfg.get("origin_to_zone", {})
-                qr_host = self.cfg.get("inspection", {}).get("qr_hostname", "kiloarm.qd.je")
-                for raw_qr in qrs:
-                    if not raw_qr:
-                        continue
-                    legacy = parse_payload(raw_qr)
-                    dyn = classify_payload(raw_qr, qr_host)
-                    parsed_qrs.append({
-                        "raw": raw_qr,
-                        "legacy": (
-                            {"parcel_id": legacy[0], "origin": legacy[1], "zone": zone_for_origin(legacy[1], origin_map)}
-                            if legacy else None
-                        ),
-                        "dynamic": {"status": dyn.status, "public_id": dyn.public_id},
-                    })
-                    self.last_qr = raw_qr
-                hud = f"CAM2 QR | {self.provenance} | {self.infer_ms:.1f} ms | {'QR OK' if parsed_qrs else 'NO QR'}"
-                annotated = draw(frame, [], [], mirror=self.mirror, show_qr=self.show_qr, hud=hud)
+                infer_ms = round((time.perf_counter() - t0) * 1000, 2)
 
-            # Encode JPEG exactly once per processed frame and broadcast to all MJPEG clients.
-            ok_jpg, buf = cv2.imencode(".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+            with self._lock:
+                self._last_raw_frame = frame
+                self._last_dets = list(dets)
+                track_snap = self.tracker.update(dets)
+                self.track_state = track_snap
+                if pc_ready and pc_gate_mode != "manual":
+                    if det_obj is None:
+                        self.patchcore["verdict"] = "SKIPPED_NO_YOLO"
+                    else:
+                        should_run = bool(
+                            track_snap.get("trigger_ready") if pc_gate_mode == "stable_once" else track_snap.get("locked")
+                        )
+                        if should_run and dets:
+                            primary = _select_primary_detection(dets, track_snap)
+                            crop_status = "ambiguous" if len(dets) > 1 else "ok"
+                            pc_to_run = (primary, crop_status, track_snap.get("track_id"))
+
+            if pc_to_run is not None:
+                try:
+                    self._run_patchcore_on_box(frame, pc_to_run[0], crop_status=pc_to_run[1], track_id=pc_to_run[2])
+                except Exception as exc:  # noqa: BLE001
+                    with self._lock:
+                        self.patchcore["error"] = str(exc)
+                        self.patchcore["verdict"] = "ERROR"
+
+            track_id = track_snap.get("track_id")
+            track_label = (
+                f"TRK#{track_id} {'LOCK' if track_snap.get('locked') else 'TRACK'} "
+                f"f={track_snap.get('consecutive_frames')} "
+                f"iou={track_snap.get('last_iou'):.2f} "
+                f"d={track_snap.get('last_center_disp_norm'):.2f}"
+                if track_id is not None else "TRK: none"
+            )
+            hud = f"CAM1 INSP | {prov} | {infer_ms:.1f} ms | {track_label}"
+            annotated = draw(frame, dets, [""] * len(dets), mirror=mirror, show_qr=False, hud=hud)
+        else:
+            # Cam 2: QR only. Never loads or runs YOLO/PatchCore.
+            if show_qr:
+                txt, _ = decode_qr_with_bounds(frame)
+                if txt:
+                    qrs.append(txt)
+            infer_ms = round((time.perf_counter() - t0) * 1000, 2)
+            origin_map = self.cfg.get("origin_to_zone", {})
+            qr_host = self.cfg.get("inspection", {}).get("qr_hostname", "kiloarm.qd.je")
+            for raw_qr in qrs:
+                if not raw_qr:
+                    continue
+                legacy = parse_payload(raw_qr)
+                dyn = classify_payload(raw_qr, qr_host)
+                parsed_qrs.append({
+                    "raw": raw_qr,
+                    "legacy": (
+                        {"parcel_id": legacy[0], "origin": legacy[1], "zone": zone_for_origin(legacy[1], origin_map)}
+                        if legacy else None
+                    ),
+                    "dynamic": {"status": dyn.status, "public_id": dyn.public_id},
+                })
+            hud = f"CAM2 QR | {prov} | {infer_ms:.1f} ms | {'QR OK' if parsed_qrs else 'NO QR'}"
+            annotated = draw(frame, [], [], mirror=mirror, show_qr=show_qr, hud=hud)
+
+        # Encode JPEG exactly once per processed frame and broadcast to all MJPEG clients.
+        ok_jpg, buf = cv2.imencode(".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+        with self._lock:
             if ok_jpg:
                 self._latest_jpeg = buf.tobytes()
                 self._jpeg_encodes += 1
                 self._frame_seq += 1
                 self._frame_cond.notify_all()
-
+            if parsed_qrs:
+                self.last_qr = parsed_qrs[-1]["raw"]
             self._frames_processed += 1
+            self.infer_ms = infer_ms
             self.resolution = f"{frame.shape[1]}x{frame.shape[0]}"
             self.detections = [
                 {"cls": d.cls, "conf": round(float(d.conf), 3), "cx": round(d.cx, 1), "cy": round(d.cy, 1),
@@ -455,6 +1038,11 @@ class CameraSlot:
                 neg = self._frame_source.metrics()["negotiated"]
                 if neg["width"] or neg["height"]:
                     self.negotiated_config = neg
+            pc_out = None
+            if self.patchcore is not None:
+                pc_out = dict(self.patchcore)
+                pc_out["available_thresholds"] = dict(self.patchcore.get("available_thresholds") or {})
+                pc_out["crop_policy"] = dict(self.patchcore.get("crop_policy") or {})
             return {
                 "slot": self.slot_id,
                 "role": self.role,
@@ -464,6 +1052,8 @@ class CameraSlot:
                 "source_value": self.source_value,
                 "mirror": self.mirror,
                 "use_yolo": self.use_yolo if self.role == ROLE_INSPECTION else False,
+                "yolo_state": self.yolo_state if self.role == ROLE_INSPECTION else "UNLOADED",
+                "yolo_error": self.yolo_error if self.role == ROLE_INSPECTION else "",
                 "conf": self.conf if self.role == ROLE_INSPECTION else None,
                 "model_path": self.model_path if self.role == ROLE_INSPECTION else None,
                 "model_label": self.model_label,
@@ -477,7 +1067,7 @@ class CameraSlot:
                 "measured": self._measured_metrics(),
                 "detections": list(self.detections),
                 "tracker": dict(self.track_state) if self.track_state is not None else None,
-                "patchcore": dict(self.patchcore) if self.patchcore is not None else None,
+                "patchcore": pc_out,
                 "qr_results": list(self.qr_results),
                 "last_qr": self.last_qr,
                 "has_frame": self._latest_jpeg is not None,
@@ -490,11 +1080,13 @@ class CameraSlot:
 class VisionService:
     """Manages fixed-role Cam 1 (inspection) and Cam 2 (QR only) slots plus legacy aliases."""
 
-    def __init__(self, arbiter, root_dir=None, cfg=None, detector_factory=None):
+    def __init__(self, arbiter, root_dir=None, cfg=None, detector_factory=None, patchcore_factory=None):
         self.arbiter = arbiter
         self.root_dir = Path(root_dir) if root_dir else Path(__file__).resolve().parents[2]
         self.cfg = cfg or load_config(self.root_dir / "config.yaml")
         self._detector_factory = detector_factory
+        self._patchcore_factory = patchcore_factory
+        self._gpu_lock = Lock()
         self._lock = RLock()
         self._scan_lock = RLock()
 
@@ -504,13 +1096,17 @@ class VisionService:
                 root_dir=self.root_dir,
                 cfg=self.cfg,
                 detector_factory=detector_factory,
+                patchcore_factory=patchcore_factory,
+                gpu_lock=self._gpu_lock,
                 on_provenance_change=self._sync_arbiter_provenance,
             ),
             SLOT_CAM2: CameraSlot(
                 SLOT_CAM2,
                 root_dir=self.root_dir,
                 cfg=self.cfg,
-                detector_factory=None,  # Hard guarantee: Cam 2 never receives a detector factory
+                detector_factory=None,   # Hard guarantee: Cam 2 never receives a detector factory
+                patchcore_factory=None,  # Hard guarantee: Cam 2 never receives a PatchCore factory
+                gpu_lock=None,           # Hard guarantee: Cam 2 never touches GPU lock
                 on_provenance_change=self._sync_arbiter_provenance,
             ),
         }
@@ -598,6 +1194,28 @@ class VisionService:
                 return found
         return [self.slots[SLOT_CAM1].model_path]
 
+    def list_patchcore_models(self):
+        pc_dir = self.root_dir / "models" / "patchcore"
+        found = []
+        if pc_dir.is_dir():
+            for p in sorted(pc_dir.iterdir()):
+                if not p.is_file() or p.suffix.lower() not in (".pt", ".onnx"):
+                    continue
+                meta_path = p.with_name(f"{p.stem}_meta.json")
+                if not meta_path.is_file():
+                    continue
+                meta = _parse_patchcore_meta(meta_path) or {}
+                found.append({
+                    "model_path": f"models/patchcore/{p.name}",
+                    "meta_path": f"models/patchcore/{meta_path.name}",
+                    "model_version": meta.get("model_version", p.stem),
+                    "status": meta.get("status", "experimental"),
+                    "provisional_thresholds": bool(meta.get("provisional_thresholds", True)),
+                    "thresholds": dict(meta.get("thresholds") or {}),
+                    "crop_policy": dict(meta.get("crop_policy") or {}),
+                })
+        return found
+
     def _sync_legacy_mirror_attrs(self):
         active = self.slots[self._legacy_active_slot]
         self.running = active.running
@@ -612,7 +1230,7 @@ class VisionService:
         self.mirror = active.mirror
 
     def apply_saved_prefs(self, prefs):
-        """Restore non-actuating vision preferences without opening cameras or loading YOLO."""
+        """Restore non-actuating vision preferences without opening cameras or loading YOLO/PatchCore."""
         if not isinstance(prefs, dict):
             return
         with self._lock:
@@ -629,7 +1247,7 @@ class VisionService:
             if "sim_qr_payload" in prefs and prefs["sim_qr_payload"] is not None:
                 self.slots[SLOT_CAM2].configure(sim_qr_payload=prefs["sim_qr_payload"])
 
-            # Per-slot preferences (never auto-open camera or auto-load YOLO)
+            # Per-slot preferences (never auto-open camera or auto-load YOLO/PatchCore)
             c1 = prefs.get(SLOT_CAM1)
             if isinstance(c1, dict):
                 patch = {}
@@ -641,6 +1259,13 @@ class VisionService:
                     patch["mirror"] = c1["mirror"]
                 if isinstance(c1.get("tracker"), dict):
                     patch["tracker"] = c1["tracker"]
+                if isinstance(c1.get("patchcore"), dict):
+                    pc_safe = {
+                        k: v for k, v in c1["patchcore"].items()
+                        if k in ("model_path", "threshold_key", "custom_threshold", "gate_mode")
+                    }
+                    if pc_safe:
+                        patch["patchcore"] = pc_safe
                 req = {k: c1[k] for k in ("width", "height", "fps", "fourcc", "backend") if k in c1 and c1[k] is not None}
                 if req:
                     patch["requested"] = req
@@ -690,6 +1315,11 @@ class VisionService:
         self._sync_legacy_mirror_attrs()
         return st
 
+    def close(self):
+        self.stop_slot(None)
+        self.slots[SLOT_CAM1].unload_all_models()
+        self._sync_legacy_mirror_attrs()
+
     def step_slot(self, slot):
         slot_id = _validate_slot_id(slot)
         st = self.slots[slot_id].step_frame()
@@ -703,6 +1333,16 @@ class VisionService:
         self._sync_legacy_mirror_attrs()
         return st
 
+    def inspect_patchcore(self, slot=SLOT_CAM1):
+        slot_id = _validate_slot_id(slot)
+        st = self.slots[slot_id].inspect_patchcore()
+        self._sync_legacy_mirror_attrs()
+        return st
+
+    def latest_patchcore_heatmap(self, slot=SLOT_CAM1):
+        slot_id = _validate_slot_id(slot)
+        return self.slots[slot_id].latest_patchcore_heatmap()
+
     def slot_status(self, slot):
         return self.slots[_validate_slot_id(slot)].status()
 
@@ -710,6 +1350,7 @@ class VisionService:
         out = {
             "provenance": self.arbiter.provenance["vision"],
             "available_models": self.list_models(),
+            "available_patchcore_models": self.list_patchcore_models(),
             "slots": {sid: self.slots[sid].status() for sid in VALID_SLOTS},
         }
         if mjpeg_stats is not None:
@@ -775,9 +1416,12 @@ class VisionService:
                 "show_qr": cam2["show_qr"],
                 "mirror": active["mirror"],
                 "use_yolo": cam1["use_yolo"],
+                "yolo_state": cam1["yolo_state"],
+                "yolo_error": cam1["yolo_error"],
                 "model_path": cam1["model_path"],
                 "model_label": active["model_label"],
                 "available_models": self.list_models(),
+                "available_patchcore_models": self.list_patchcore_models(),
                 "fps": active["fps"],
                 "infer_ms": active["infer_ms"],
                 "resolution": active["resolution"],

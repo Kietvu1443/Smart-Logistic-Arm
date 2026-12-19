@@ -346,8 +346,10 @@ def test_dual_cam_slot_prefs_persist_and_reject_role_override(tmp_path):
             srv.dispatch_route("/api/profile/save-preferences", client, {"vision": {"cam2": {"use_yolo": True}}})
         with pytest.raises(ProtocolError, match="Parcel Inspection"):
             srv.dispatch_route("/api/profile/save-preferences", client, {"vision": {"cam1": {"show_qr": True}}})
+        with pytest.raises(ProtocolError, match="QR-only"):
+            srv.dispatch_route("/api/profile/save-preferences", client, {"vision": {"cam2": {"patchcore": {"threshold_key": "max_f1"}}}})
 
-        # Persist valid per-slot device + tracker preferences in ui_prefs.json only
+        # Persist valid per-slot device + tracker + PatchCore preferences in ui_prefs.json only
         srv.dispatch_route("/api/profile/save-preferences", client, {
             "vision": {
                 "cam1": {
@@ -358,7 +360,14 @@ def test_dual_cam_slot_prefs_persist_and_reject_role_override(tmp_path):
                     "fps": 30,
                     "fourcc": "mjpg",
                     "backend": "dshow",
+                    "use_yolo": True,
                     "tracker": {"min_frames": 4, "min_iou": 0.4, "max_center_disp_norm": 0.3, "match_mode": "iou_and_disp"},
+                    "patchcore": {
+                        "model_path": "models/patchcore/patchcore_shared_v1.pt",
+                        "threshold_key": "fpr_cap_5pct",
+                        "custom_threshold": 63.25,
+                        "gate_mode": "manual",
+                    },
                 },
                 "cam2": {
                     "source_kind": "cam",
@@ -382,7 +391,11 @@ def test_dual_cam_slot_prefs_persist_and_reject_role_override(tmp_path):
         assert c1["requested"]["fourcc"] == "MJPG" and c1["requested"]["backend"] == "dshow"
         assert c1["tracker"]["config"]["min_frames"] == 4
         assert c1["tracker"]["config"]["match_mode"] == "iou_and_disp"
+        assert c1["patchcore"]["threshold_key"] == "fpr_cap_5pct"
+        assert c1["patchcore"]["custom_threshold"] == 63.25
+        assert c1["patchcore"]["gate_mode"] == "manual"
         assert c2["sim_qr_payload"] == "P077|DN"
-        # Startup never auto-opens cameras or auto-loads YOLO
-        assert c1["running"] is False and c1["use_yolo"] is False
+        # Startup never auto-opens cameras or auto-loads YOLO/PatchCore (even if saved use_yolo=True)
+        assert c1["running"] is False and c1["use_yolo"] is False and c1["yolo_state"] == "UNLOADED"
+        assert c1["patchcore"]["enabled"] is False and c1["patchcore"]["state"] == "UNLOADED"
         assert c2["running"] is False

@@ -1,9 +1,15 @@
 """Tests for ScaleService, VisionService, and OperationsService."""
 
+from pathlib import Path
 from queue import Queue
+import threading
+import time
+import numpy as np
 import pytest
 
 from comms.mentor_session import ProtocolError
+from inspection.patchcore_infer import PatchCoreResult
+from tools.patchcore_dataset import extract_square_crop
 from tools.scale_core import Msg
 from tools.unified_hmi.arbiter import HardwareArbiter, OwnerMode, Provenance
 from tools.unified_hmi.operations_service import FIRMWARE_CAPABILITIES, OperationsService
@@ -238,4 +244,190 @@ def test_dual_cam_fixed_roles_encode_once_and_device_conflict(monkeypatch):
         fake_slot1.running = False
         fake_slot1.source_kind = None
         fake_slot1.source_value = None
+
+
+def test_phase2_async_yolo_patchcore_gating_crop_and_gpu_lock():
+    arb = HardwareArbiter()
+    active_gpu = {"count": 0, "overlap": False}
+    seen_crops = []
+    yolo_gate = threading.Event()
+    pc_gate = threading.Event()
+
+    class _SlowDet:
+        label = "SlowBestV2"
+        infer_ms = 3.0
+
+        def detect_all(self, _frame, _conf=None):
+            active_gpu["count"] += 1
+            if active_gpu["count"] > 1:
+                active_gpu["overlap"] = True
+            try:
+                time.sleep(0.01)
+                return [Detection("box", 0.93, 320.0, 240.0, 140.0, 120.0)]
+            finally:
+                active_gpu["count"] -= 1
+
+    class _StubPC:
+        model_version = "patchcore_shared_v1"
+        provisional = True
+        meta = {
+            "model_version": "patchcore_shared_v1",
+            "provisional_thresholds": True,
+            "thresholds": {
+                "max_f1": {"threshold": 60.0},
+                "fpr_cap_5pct": {"threshold": 65.0},
+                "youden_j": {"threshold": 60.0},
+            },
+        }
+
+        def get_threshold(self, key="max_f1"):
+            return float(self.meta["thresholds"][key]["threshold"])
+
+        def predict_crop(self, crop_bgr, threshold_key="max_f1"):
+            active_gpu["count"] += 1
+            if active_gpu["count"] > 1:
+                active_gpu["overlap"] = True
+            try:
+                seen_crops.append(crop_bgr.copy())
+                thr = self.get_threshold(threshold_key)
+                score = 62.5
+                return PatchCoreResult(
+                    score=score,
+                    is_anomaly=score >= thr,
+                    threshold=thr,
+                    anomaly_map=np.full((256, 256), 0.7, dtype=np.float32),
+                    infer_ms=5.2,
+                )
+            finally:
+                active_gpu["count"] -= 1
+
+    def _det_factory(_path):
+        yolo_gate.wait(timeout=2.0)
+        return _SlowDet()
+
+    def _pc_factory(_model_path, _meta_path):
+        pc_gate.wait(timeout=2.0)
+        return _StubPC()
+
+    vis = VisionService(arb, detector_factory=_det_factory, patchcore_factory=_pc_factory)
+    try:
+        # 1. Cam 2 strictly rejects PatchCore
+        with pytest.raises(ProtocolError, match="QR-only"):
+            vis.configure_slot("cam2", patchcore={"enabled": True})
+        with pytest.raises(ProtocolError, match="QR-only"):
+            vis.inspect_patchcore("cam2")
+        with pytest.raises(ProtocolError, match="QR-only"):
+            vis.latest_patchcore_heatmap("cam2")
+
+        # 2. Async YOLO + PatchCore transition through LOADING -> READY without blocking
+        st = vis.configure_slot(
+            "cam1",
+            use_yolo=True,
+            tracker={"min_frames": 2, "min_elapsed_s": 0.0, "min_iou": 0.3, "max_center_disp_norm": 0.3},
+            patchcore={"enabled": True, "threshold_key": "max_f1", "gate_mode": "stable_once"},
+        )
+        assert st["yolo_state"] == "LOADING"
+        assert st["patchcore"]["state"] == "LOADING"
+        assert st["patchcore"]["badge"] == "EXPERIMENTAL / PROVISIONAL"
+        assert st["patchcore"]["advisory_only"] is True
+
+        yolo_gate.set()
+        pc_gate.set()
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            st = vis.slot_status("cam1")
+            if st["yolo_state"] == "READY" and st["patchcore"]["state"] == "READY":
+                break
+            time.sleep(0.02)
+        assert st["yolo_state"] == "READY"
+        assert st["patchcore"]["state"] == "READY"
+
+        # 3. stable_once gating runs PatchCore once when track locks; exact crop policy verified
+        s1 = vis.step_slot("cam1")
+        assert s1["patchcore"]["inspections_count"] == 0
+        s2 = vis.step_slot("cam1")
+        assert s2["tracker"]["locked"] is True
+        assert s2["patchcore"]["inspections_count"] == 1
+        assert s2["patchcore"]["verdict"] == "ANOMALY"  # 62.5 >= 60.0
+        assert s2["patchcore"]["has_heatmap"] is True
+        assert vis.latest_patchcore_heatmap("cam1")[:2] == b"\xff\xd8"
+        expected_crop = extract_square_crop(
+            vis.slots["cam1"]._last_raw_frame,
+            (320.0 - 70.0, 240.0 - 60.0, 320.0 + 70.0, 240.0 + 60.0),
+            margin_ratio=0.08,
+            out_size=256,
+        )
+        assert np.array_equal(seen_crops[0], expected_crop)
+
+        # Third frame stays locked on same track -> stable_once does NOT re-run
+        s3 = vis.step_slot("cam1")
+        assert s3["patchcore"]["inspections_count"] == 1
+
+        # Threshold switch recomputes verdict immediately (62.5 < 65.0 -> NORMAL)
+        s_thr = vis.configure_slot("cam1", patchcore={"threshold_key": "fpr_cap_5pct"})
+        assert s_thr["patchcore"]["verdict"] == "NORMAL"
+        s_cust = vis.configure_slot("cam1", patchcore={"threshold_key": "custom", "custom_threshold": 61.0})
+        assert s_cust["patchcore"]["verdict"] == "ANOMALY"
+
+        # every_locked runs again on next locked frame
+        vis.configure_slot("cam1", patchcore={"gate_mode": "every_locked"})
+        s4 = vis.step_slot("cam1")
+        assert s4["patchcore"]["inspections_count"] == 2
+
+        # manual mode skips auto-run on step_frame, runs only on inspect_patchcore()
+        vis.configure_slot("cam1", patchcore={"gate_mode": "manual"})
+        s5 = vis.step_slot("cam1")
+        assert s5["patchcore"]["inspections_count"] == 2
+        s6 = vis.inspect_patchcore("cam1")
+        assert s6["patchcore"]["inspections_count"] == 3
+        assert active_gpu["overlap"] is False
+
+        # apply_saved_prefs never auto-loads after unload
+        vis.close()
+        vis.apply_saved_prefs({"cam1": {"use_yolo": True, "model_path": "models/best_v2.pt", "patchcore": {"threshold_key": "youden_j"}}})
+        st_off = vis.slot_status("cam1")
+        assert st_off["use_yolo"] is False
+        assert st_off["yolo_state"] == "UNLOADED"
+        assert st_off["patchcore"]["state"] == "UNLOADED"
+        assert st_off["patchcore"]["threshold_key"] == "youden_j"
+    finally:
+        yolo_gate.set()
+        pc_gate.set()
+        vis.close()
+
+
+def test_phase2_yolo_and_patchcore_error_and_stale_cancel():
+    arb = HardwareArbiter()
+    release = threading.Event()
+
+    def _boom_det(_p):
+        raise RuntimeError("boom-yolo")
+
+    def _slow_pc(_m, _meta):
+        release.wait(timeout=2.0)
+        raise RuntimeError("stale-error")
+
+    vis = VisionService(arb, detector_factory=_boom_det, patchcore_factory=_slow_pc)
+    try:
+        vis.configure_slot("cam1", use_yolo=True)
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and vis.slot_status("cam1")["yolo_state"] == "LOADING":
+            time.sleep(0.02)
+        st = vis.slot_status("cam1")
+        assert st["yolo_state"] == "ERROR"
+        assert st["use_yolo"] is False
+        assert "boom-yolo" in st["yolo_error"]
+
+        # Unload while PatchCore is LOADING -> stale error must NOT flip UNLOADED to ERROR
+        st_pc = vis.configure_slot("cam1", patchcore={"enabled": True})
+        assert st_pc["patchcore"]["state"] == "LOADING"
+        vis.configure_slot("cam1", patchcore={"enabled": False})
+        release.set()
+        time.sleep(0.08)
+        st_after = vis.slot_status("cam1")
+        assert st_after["patchcore"]["state"] == "UNLOADED"
+        assert st_after["patchcore"]["error"] == ""
+    finally:
+        release.set()
+        vis.close()
 
