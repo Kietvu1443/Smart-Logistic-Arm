@@ -218,8 +218,8 @@ def test_dual_cam_fixed_roles_encode_once_and_device_conflict(monkeypatch):
         assert s1_b["tracker"]["locked"] is True
         assert s1_b["qr_results"] == []
         assert any(q["legacy"] and q["legacy"]["zone"] == "B" for q in s2["qr_results"])
-        assert s1_b["measured"]["jpeg_encodes"] == s1_b["measured"]["frames_processed"]
-        assert s2["measured"]["jpeg_encodes"] == s2["measured"]["frames_processed"]
+        assert s1_b["measured"]["jpeg_encodes"] == s1_b["measured"]["preview_frames"]
+        assert s2["measured"]["jpeg_encodes"] == s2["measured"]["preview_frames"]
     finally:
         vis.stop_slot()
 
@@ -430,4 +430,246 @@ def test_phase2_yolo_and_patchcore_error_and_stale_cancel():
     finally:
         release.set()
         vis.close()
+
+
+def test_phase21_stable_box_gate_triggers_patchcore_only_after_n_stable_frames():
+    arb = HardwareArbiter()
+    det_state = {"cx": 200.0}
+
+    class _Det:
+        label = "StubYOLO"
+
+        def detect_all(self, _frame, _conf=None):
+            return [Detection("box", 0.94, det_state["cx"], 240.0, 100.0, 100.0)]
+
+    class _PC:
+        model_version = "patchcore_shared_v1"
+        provisional = True
+        meta = {"model_version": "patchcore_shared_v1", "thresholds": {"max_f1": {"threshold": 60.0}}}
+
+        def get_threshold(self, key="max_f1"):
+            return 60.0
+
+        def predict_crop(self, _crop_bgr, threshold_key="max_f1"):
+            return PatchCoreResult(
+                score=63.0,
+                is_anomaly=True,
+                threshold=60.0,
+                anomaly_map=np.full((256, 256), 0.5, dtype=np.float32),
+                infer_ms=1.0,
+            )
+
+    vis = VisionService(arb, detector_factory=lambda _p: _Det(), patchcore_factory=lambda _m, _meta: _PC())
+    try:
+        vis.configure_slot(
+            "cam1",
+            use_yolo=True,
+            tracker={"min_frames": 4, "min_elapsed_s": 0.0, "min_iou": 0.35, "max_center_disp_norm": 0.25},
+            patchcore={"enabled": True, "gate_mode": "stable_once"},
+        )
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            st = vis.slot_status("cam1")
+            if st["yolo_state"] == "READY" and st["patchcore"]["state"] == "READY":
+                break
+            time.sleep(0.01)
+
+        # Frames 1..3: NOT locked yet -> PatchCore MUST NOT run
+        for expected_f in (1, 2, 3):
+            st = vis.step_slot("cam1")
+            assert st["tracker"]["consecutive_frames"] == expected_f
+            assert st["tracker"]["locked"] is False
+            assert st["patchcore"]["inspections_count"] == 0
+
+        # Frame 4: locks -> triggers PatchCore once with track/box_id=1 and frame_seq=4
+        st4 = vis.step_slot("cam1")
+        assert st4["tracker"]["locked"] is True
+        assert st4["tracker"]["track_id"] == 1
+        assert st4["patchcore"]["inspections_count"] == 1
+        assert st4["patchcore"]["inspected_track_id"] == 1
+        assert st4["patchcore"]["box_id"] == 1
+        assert st4["patchcore"]["frame_seq"] == 4
+
+        # Frame 5: same track remains locked -> stable_once does NOT re-trigger
+        st5 = vis.step_slot("cam1")
+        assert st5["patchcore"]["inspections_count"] == 1
+
+        # New parcel far away (track_id=2): requires 4 stable frames again
+        det_state["cx"] = 520.0
+        for expected_f in (1, 2, 3):
+            st_n = vis.step_slot("cam1")
+            assert st_n["tracker"]["track_id"] == 2
+            assert st_n["tracker"]["consecutive_frames"] == expected_f
+            assert st_n["patchcore"]["inspections_count"] == 1
+        st_n4 = vis.step_slot("cam1")
+        assert st_n4["tracker"]["track_id"] == 2 and st_n4["tracker"]["locked"] is True
+        assert st_n4["patchcore"]["inspections_count"] == 2
+        assert st_n4["patchcore"]["inspected_track_id"] == 2
+        assert st_n4["patchcore"]["box_id"] == 2
+    finally:
+        vis.close()
+
+
+def test_phase21_stale_result_ttl_session_seq_and_track_id_rejection():
+    from tools.unified_hmi.vision_service import CapturedFrame, InferenceResult
+
+    arb = HardwareArbiter()
+    pc_started = threading.Event()
+    pc_release = threading.Event()
+
+    class _Det:
+        label = "StubYOLO"
+
+        def detect_all(self, _frame, _conf=None):
+            return [Detection("box", 0.9, 200.0, 240.0, 100.0, 100.0)]
+
+    class _BlockingPC:
+        model_version = "patchcore_shared_v1"
+        provisional = True
+        meta = {"model_version": "patchcore_shared_v1", "thresholds": {"max_f1": {"threshold": 60.0}}}
+
+        def get_threshold(self, key="max_f1"):
+            return 60.0
+
+        def predict_crop(self, _crop_bgr, threshold_key="max_f1"):
+            pc_started.set()
+            pc_release.wait(timeout=2.0)
+            return PatchCoreResult(
+                score=75.0,
+                is_anomaly=True,
+                threshold=60.0,
+                anomaly_map=np.full((256, 256), 0.9, dtype=np.float32),
+                infer_ms=10.0,
+            )
+
+    vis = VisionService(arb, detector_factory=lambda _p: _Det(), patchcore_factory=lambda _m, _meta: _BlockingPC())
+    slot = vis.slots["cam1"]
+    frame = np.zeros((480, 640, 3), dtype=np.uint8)
+    try:
+        vis.configure_slot("cam1", use_yolo=True, result_ttl_ms=50.0, max_result_seq_lag=2, patchcore={"enabled": True, "gate_mode": "manual"})
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            st = vis.slot_status("cam1")
+            if st["yolo_state"] == "READY" and st["patchcore"]["state"] == "READY":
+                break
+            time.sleep(0.01)
+
+        with slot._lock:
+            slot._session_id = 10
+            slot.track_state = {"active": True, "track_id": 1}
+            now_ns = time.monotonic_ns()
+
+            # 1. Session mismatch rejected
+            slot._latest_result = InferenceResult(
+                camera_id="cam1", camera_session_id=9, frame_seq=1,
+                captured_ns=now_ns, published_ns=now_ns, infer_ms=1.0, track_id=1, box_id=1,
+            )
+            cf = CapturedFrame(session_id=10, frame_seq=1, captured_ns=now_ns, capture_ms=0.5, frame=frame)
+            assert slot._select_valid_overlay_locked(cf, now_ns) is None
+            assert slot._stale_drop_reasons["session"] >= 1
+
+            # 2. TTL expiry rejected
+            slot._latest_result = InferenceResult(
+                camera_id="cam1", camera_session_id=10, frame_seq=1,
+                captured_ns=now_ns - 200_000_000, published_ns=now_ns, infer_ms=1.0, track_id=1, box_id=1,
+            )
+            assert slot._select_valid_overlay_locked(cf, now_ns) is None
+            assert slot._stale_drop_reasons["ttl"] >= 1
+
+            # 3. frame_seq lag exceeding max_result_seq_lag rejected even within TTL
+            slot._latest_result = InferenceResult(
+                camera_id="cam1", camera_session_id=10, frame_seq=1,
+                captured_ns=now_ns, published_ns=now_ns, infer_ms=1.0, track_id=1, box_id=1,
+            )
+            cf_far = CapturedFrame(session_id=10, frame_seq=6, captured_ns=now_ns, capture_ms=0.5, frame=frame)
+            assert slot._select_valid_overlay_locked(cf_far, now_ns) is None
+            assert slot._stale_drop_reasons["frame_seq"] >= 1
+
+            # 4. Track/box identity mismatch rejected even within TTL and seq lag
+            slot.track_state = {"active": True, "track_id": 2}
+            slot._latest_result = InferenceResult(
+                camera_id="cam1", camera_session_id=10, frame_seq=5,
+                captured_ns=now_ns, published_ns=now_ns, infer_ms=1.0, track_id=1, box_id=1,
+            )
+            assert slot._select_valid_overlay_locked(cf_far, now_ns) is None
+            assert slot._stale_drop_reasons["track_id"] >= 1
+
+            # Matching session, TTL, seq lag, and track_id succeeds
+            slot.track_state = {"active": True, "track_id": 2}
+            slot._latest_result = InferenceResult(
+                camera_id="cam1", camera_session_id=10, frame_seq=5,
+                captured_ns=now_ns, published_ns=now_ns, infer_ms=1.0, track_id=2, box_id=2,
+            )
+            assert slot._select_valid_overlay_locked(cf_far, now_ns) is not None
+
+        # 5. Late in-flight PatchCore result for track_id=1 MUST NOT contaminate track_id=2
+        with slot._lock:
+            slot.track_state = {"active": True, "track_id": 1}
+        t = threading.Thread(
+            target=slot._run_patchcore_on_box,
+            args=(frame, Detection("box", 0.9, 200.0, 240.0, 100.0, 100.0)),
+            kwargs={"track_id": 1, "session_id": 10, "frame_seq": 5, "captured_ns": time.monotonic_ns(), "check_ttl": False},
+        )
+        t.start()
+        assert pc_started.wait(timeout=2.0)
+        with slot._lock:
+            slot.track_state = {"active": True, "track_id": 2}
+        pc_release.set()
+        t.join(timeout=2.0)
+        st = vis.slot_status("cam1")
+        assert st["patchcore"]["inspections_count"] == 0
+        assert st["patchcore"]["verdict"] == "IDLE"
+        assert st["measured"]["stale_drop_reasons"]["track_id"] >= 2
+    finally:
+        pc_release.set()
+        vis.close()
+
+
+def test_phase21_slow_inference_preview_independence_and_metric_separation():
+    arb = HardwareArbiter()
+
+    class _SlowDet150ms:
+        label = "Slow150msYOLO"
+
+        def detect_all(self, _frame, _conf=None):
+            time.sleep(0.15)
+            return [Detection("box", 0.91, 320.0, 240.0, 120.0, 100.0)]
+
+    def _slow_qr_150ms(_frame):
+        time.sleep(0.15)
+        return "P001|HN", None
+
+    vis = VisionService(arb, detector_factory=lambda _p: _SlowDet150ms(), qr_decoder=_slow_qr_150ms)
+    try:
+        vis.configure_slot("cam1", use_yolo=True, preview_fps_limit=30.0)
+        vis.configure_slot("cam2", preview_fps_limit=30.0)
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and vis.slot_status("cam1")["yolo_state"] != "READY":
+            time.sleep(0.01)
+
+        vis.start_slot("cam1", "synthetic", fps=30)
+        vis.start_slot("cam2", "synthetic", fps=30)
+        time.sleep(2.2)
+        s1 = vis.slot_status("cam1")["measured"]
+        s2 = vis.slot_status("cam2")["measured"]
+
+        for label, m in (("cam1", s1), ("cam2", s2)):
+            assert m["capture_fps"] >= 20.0, f"{label} capture_fps too low: {m}"
+            min_expected = 0.9 * min(m["capture_fps"], m["preview_fps_limit"])
+            assert m["preview_fps"] >= min_expected, f"{label} preview_fps {m['preview_fps']} < {min_expected:.2f}: {m}"
+            assert 0.0 < m["process_fps"] <= 10.0, f"{label} process_fps not decoupled: {m}"
+            assert m["infer_ms"] >= 140.0, f"{label} infer_ms not real: {m}"
+            assert m["inference_skipped_frames"] > 0, f"{label} expected intentional skipping: {m}"
+            assert m["capture_failures"] == 0, f"{label} unexpected capture failures: {m}"
+            assert m["frame_age_ms"] < 80.0, f"{label} frame_age too high: {m}"
+            assert m["jpeg_encodes"] == m["preview_frames"], f"{label} encode-once violated: {m}"
+    finally:
+        vis.close()
+
+    # Clean worker shutdown verification
+    for sid in ("cam1", "cam2"):
+        slot = vis.slots[sid]
+        assert slot._capture_thread is None
+        assert slot._preview_thread is None
+        assert slot._infer_thread is None
 

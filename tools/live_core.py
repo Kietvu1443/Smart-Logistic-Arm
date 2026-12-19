@@ -4,6 +4,7 @@ import json
 import os
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 
 import cv2
@@ -283,7 +284,10 @@ class FrameSource:
         self._cap = None
         self._files = []
         self._frame, self._seq = None, 0
+        self._captured_ns = 0
+        self._cap_ts_ns = deque(maxlen=120)
         self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
         self._stop = threading.Event()
         self._thread = None
 
@@ -293,6 +297,8 @@ class FrameSource:
         self.frames_captured = 0
         self.read_failures = 0
         self.last_capture_ms = 0.0
+        self._captured_ns = 0
+        self._cap_ts_ns.clear()
         req_fourcc = str(fourcc or "").upper()
         req_backend = str(backend or "").lower()
         self.requested_config = {
@@ -347,11 +353,19 @@ class FrameSource:
         self._thread.start()
         return True
 
-    def _put(self, f, capture_ms=0.0):
+    def _put(self, f, capture_ms=0.0, captured_ns=None):
+        ts_ns = time.monotonic_ns() if captured_ns is None else int(captured_ns)
+        cutoff_ns = ts_ns - 2_000_000_000
         with self._lock:
             self._frame, self._seq = f, self._seq + 1
+            self._captured_ns = ts_ns
             self.frames_captured += 1
             self.last_capture_ms = round(float(capture_ms), 2)
+            self._cap_ts_ns.append(ts_ns)
+            window = [t for t in self._cap_ts_ns if t >= cutoff_ns]
+            if len(window) >= 2 and window[-1] > window[0]:
+                self.fps = (len(window) - 1) / ((window[-1] - window[0]) / 1e9)
+            self._cond.notify_all()
         self.size = (f.shape[1], f.shape[0])
         if self._kind == "folder":
             self.negotiated_config["width"] = f.shape[1]
@@ -372,27 +386,37 @@ class FrameSource:
             }
 
     def _run(self):
-        i, n, t0 = 0, 0, time.monotonic()
+        i = 0
+        req_fps = float(self.requested_config.get("fps") or 0.0)
+        folder_period_ns = int(round(1e9 / min(req_fps, 120.0))) if req_fps > 0 else 0
+        next_folder_ns = time.monotonic_ns()
         while not self._stop.is_set():
             if self._kind == "folder":
                 tc = time.perf_counter()
                 f = cv2.imread(self._files[i % len(self._files)])
                 cap_ms = (time.perf_counter() - tc) * 1000.0
+                captured_ns = time.monotonic_ns()
                 i += 1
                 if f is not None:
-                    self._put(f, cap_ms)
-                    n += 1
+                    self._put(f, cap_ms, captured_ns=captured_ns)
                 else:
                     with self._lock:
                         self.read_failures += 1
-                dt = time.monotonic() - t0
-                if dt >= 1.0:
-                    self.fps, n, t0 = n / dt, 0, time.monotonic()
-                self._stop.wait(0.5)
+                if folder_period_ns > 0:
+                    next_folder_ns += folder_period_ns
+                    now_ns = time.monotonic_ns()
+                    if now_ns - next_folder_ns > 5 * folder_period_ns:
+                        next_folder_ns = now_ns
+                    rem_s = (next_folder_ns - now_ns) / 1e9
+                    if rem_s > 0:
+                        self._stop.wait(rem_s)
+                else:
+                    self._stop.wait(0.5)
                 continue
             tc = time.perf_counter()
             ok, f = self._cap.read()
             cap_ms = (time.perf_counter() - tc) * 1000.0
+            captured_ns = time.monotonic_ns()
             if not ok:
                 with self._lock:
                     self.read_failures += 1
@@ -400,13 +424,16 @@ class FrameSource:
                     self._cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                 self._stop.wait(0.05)
                 continue
-            self._put(f, cap_ms)
-            n += 1
+            self._put(f, cap_ms, captured_ns=captured_ns)
             if self._kind == "video":
                 self._stop.wait(1 / (self._cap.get(cv2.CAP_PROP_FPS) or 30))
-            dt = time.monotonic() - t0
-            if dt >= 1.0:
-                self.fps, n, t0 = n / dt, 0, time.monotonic()
+
+    def wait_latest(self, last_seq, timeout=0.2):
+        """Wait for a newer captured frame without copying it (caller must treat frame as read-only)."""
+        with self._lock:
+            if self._seq == last_seq and not self._stop.is_set():
+                self._cond.wait(timeout=timeout)
+            return self._seq, self._frame, self._captured_ns, self.last_capture_ms
 
     def latest(self):
         with self._lock:
@@ -417,6 +444,8 @@ class FrameSource:
 
     def stop(self):
         self._stop.set()
+        with self._lock:
+            self._cond.notify_all()
         if self._thread:
             self._thread.join(timeout=2)
         if self._cap:

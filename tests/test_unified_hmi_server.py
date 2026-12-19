@@ -690,19 +690,24 @@ def test_mjpeg_auth_cookie_encode_once_bounds_and_ui_safety(tmp_path):
                 cookie_pair = r.headers.get("Set-Cookie", "").split(";", 1)[0]
 
             # 6. 3 concurrent MJPEG clients share pre-encoded JPEG (encode-once)
-            enc_before = srv.vision.slots["cam1"].status()["measured"]["jpeg_encodes"]
+            st_before = srv.vision.slots["cam1"].status()["measured"]
+            enc_before = st_before["jpeg_encodes"]
+            prev_before = st_before["preview_frames"]
+            sent_before = srv.mjpeg_stats()["frames_sent"]["cam1"]
             streams = []
             try:
                 for _ in range(3):
                     req_s = Request(f"http://{srv.host}/api/vision/cam1/stream.mjpg", headers={"Cookie": cookie_pair})
                     streams.append(urlopen(req_s, timeout=3))
-                # Trigger one new frame and verify all 3 clients receive valid JPEG
-                with _post("/api/vision/slots/step", {"slot": "cam1"}) as r:
-                    assert r.status == 200
                 frames = [_read_one_mjpeg_frame(s) for s in streams]
                 assert all(f is not None and f[:2] == b"\xff\xd8" for f in frames)
-                enc_delta = srv.vision.slots["cam1"].status()["measured"]["jpeg_encodes"] - enc_before
-                assert enc_delta >= 1 and enc_delta < 3 * 2  # shared encoding, not per-client re-encode
+                sleep(0.25)
+                st_after = srv.vision.slots["cam1"].status()["measured"]
+                enc_delta = st_after["jpeg_encodes"] - enc_before
+                prev_delta = st_after["preview_frames"] - prev_before
+                sent_delta = srv.mjpeg_stats()["frames_sent"]["cam1"] - sent_before
+                assert enc_delta >= 1 and enc_delta == prev_delta
+                assert sent_delta >= 3
 
                 # 4th client succeeds (per-slot limit = 4); 5th gets HTTP 429
                 req_4 = Request(f"http://{srv.host}/api/vision/cam1/stream.mjpg", headers={"Cookie": cookie_pair})
@@ -720,6 +725,7 @@ def test_mjpeg_auth_cookie_encode_once_bounds_and_ui_safety(tmp_path):
             while monotonic() < deadline and srv.mjpeg_stats()["total_active_clients"] > 0:
                 sleep(0.05)
             assert srv.mjpeg_stats()["active_clients"]["cam1"] == 0
+            assert srv.mjpeg_stats()["delivered_fps"]["cam1"] == 0.0
 
             # 7. Legacy /api/vision/status alias still works and exposes mjpeg + slots
             with _post("/api/vision/status", {}) as r:
@@ -741,7 +747,11 @@ def test_mjpeg_auth_cookie_encode_once_bounds_and_ui_safety(tmp_path):
             assert "visibilitychange" in app_js
             assert "streamSessionExpiresAt" in app_js
             assert "/api/vision/stream-session" in app_js
+            assert "__kiloVisionPresentationFps" in app_js
             assert "?token=" not in app_js and "X-HMI-Token" not in html
+            vis_src = (ROOT / "tools" / "unified_hmi" / "vision_service.py").read_text(encoding="utf-8")
+            assert "wait(0.15)" not in vis_src
+            assert "1000.0 / max(self.infer_ms" not in vis_src
         finally:
             srv.shutdown()
             http_thread.join(timeout=1.0)

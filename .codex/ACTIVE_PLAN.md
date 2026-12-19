@@ -1,8 +1,8 @@
 # Active plan
 
 - Plan: [Dual-Camera Vision Upgrade (Cam 1 Inspection + Cam 2 QR)](plans/2026-12-19-vision-dual-cam-upgrade.md)
-- Execution: **Phase 2 Complete** on `feat/vision-dual-cam-upgrade` (frozen Phase 0–4 roadmap restored). Verified offline/synthetic (`40 passed, 9 warnings in 51.42s`, `node --check` exit 0, 5-min synthetic soak `0` errors / threads `8→8→8`), real local GPU model benchmark (`best_v2.pt` 52.4 ms / `patchcore_shared_v1.pt` 61.1 ms, zero `anomalib`, `0/10` parity label mismatches, VRAM `249.26 MB → 64.0 MB` on close), and native Zig/C++ safety suite **PASSED** (`28 passed in 346.64s`, exit 0, outside sandbox with writable Zig caches). Physical dual-webcam hardware verification pending manual checklist.
-- Approval: Approved on 2026-12-19 for frozen Phase 0–4 roadmap and **Phase 2 ONLY** (YOLO + PatchCore integration). Phases 3–4 require separate explicit approval. Flashing, serial access, and hardware actuation remain unauthorized.
+- Execution: **Phase 2.1 Complete** on `feat/vision-dual-cam-upgrade` (corrective maintenance under frozen Phase 0–4 roadmap; Phase 2 commit `1d5b5bc`). Decoupled capture/preview/inference workers, removed fake FPS & `0.15 s` wait, added monotonic metrics + stale-overlay guards + separate MJPEG/browser presentation FPS instrumentation. Verified offline/synthetic (`209 passed, 30 deselected` in `49.36s`, `node --check` exit 0, 353-frame synthetic benchmark `cam1` ratio `0.9573` / `cam2` ratio `0.9913`, 5-min soak RSS `71.11→76.58 MB` / zero drift / `0` errors / threads `12→2` after close, quiet GPU benchmark with `nvidia-smi` telemetry). Physical dual-webcam hardware verification pending manual checklist.
+- Approval: Approved on 2026-12-19 for frozen Phase 0–4 roadmap, **Phase 2** (`1d5b5bc`), and **Phase 2.1 corrective maintenance commit ONLY**. Phases 3–4 require separate explicit approval. No QR decoder changes, no new packages, no flashing/serial/actuation.
 - Next action: STOP and await explicit user approval before starting Phase 3 (Robust QR + temp-venv decoder benchmark).
 
 ## Prior Unified HMI Camera Scan Timeout, OpenCV Warning Spam & Client Disconnect Fix

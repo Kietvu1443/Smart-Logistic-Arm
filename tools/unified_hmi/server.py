@@ -1,6 +1,7 @@
 """Unified Kilo-Arm Operational HMI HTTP server (pure stdlib, zero-flag startup)."""
 
 import argparse
+from collections import deque
 from copy import deepcopy
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -8,7 +9,7 @@ import json
 from pathlib import Path
 from secrets import compare_digest, token_hex
 from threading import Event, RLock, Thread
-from time import monotonic
+from time import monotonic, monotonic_ns
 from urllib.parse import parse_qs
 
 from tools.unified_hmi.arbiter import HardwareArbiter, OwnerMode, Provenance
@@ -131,6 +132,8 @@ class UnifiedHmiServer(ThreadingHTTPServer):
         self._stream_sessions = {}  # sid -> {"client": str, "expires_at": float}
         self._mjpeg_clients = {"cam1": 0, "cam2": 0}
         self._mjpeg_frames_sent = {"cam1": 0, "cam2": 0}
+        self._mjpeg_client_ts = {"cam1": {}, "cam2": {}}  # cid -> deque(maxlen=120) of monotonic_ns
+        self._mjpeg_next_cid = 0
         self._lock = RLock()
         self._stop_event = Event()
         self._poll_thread = None
@@ -180,31 +183,52 @@ class UnifiedHmiServer(ThreadingHTTPServer):
     def acquire_mjpeg_slot(self, slot_id):
         with self._stream_lock:
             if slot_id not in self._mjpeg_clients:
-                return False
+                return None
             if self._mjpeg_clients[slot_id] >= MAX_MJPEG_CLIENTS_PER_SLOT:
-                return False
+                return None
             if sum(self._mjpeg_clients.values()) >= MAX_MJPEG_CLIENTS_TOTAL:
-                return False
+                return None
             self._mjpeg_clients[slot_id] += 1
-            return True
+            self._mjpeg_next_cid += 1
+            cid = self._mjpeg_next_cid
+            self._mjpeg_client_ts[slot_id][cid] = deque(maxlen=120)
+            return cid
 
-    def release_mjpeg_slot(self, slot_id):
+    def release_mjpeg_slot(self, slot_id, client_id=None):
         with self._stream_lock:
             if slot_id in self._mjpeg_clients and self._mjpeg_clients[slot_id] > 0:
                 self._mjpeg_clients[slot_id] -= 1
+            if client_id is not None and slot_id in self._mjpeg_client_ts:
+                self._mjpeg_client_ts[slot_id].pop(client_id, None)
 
-    def record_mjpeg_frame_sent(self, slot_id):
+    def record_mjpeg_frame_sent(self, slot_id, client_id=None):
+        now_ns = monotonic_ns()
         with self._stream_lock:
             if slot_id in self._mjpeg_frames_sent:
                 self._mjpeg_frames_sent[slot_id] += 1
+            if client_id is not None and slot_id in self._mjpeg_client_ts:
+                dq = self._mjpeg_client_ts[slot_id].get(client_id)
+                if dq is not None:
+                    dq.append(now_ns)
 
     def mjpeg_stats(self):
+        now_ns = monotonic_ns()
+        cutoff_ns = now_ns - 2_000_000_000
         with self._stream_lock:
+            delivered_fps = {}
+            for sid in ("cam1", "cam2"):
+                rates = []
+                for dq in self._mjpeg_client_ts[sid].values():
+                    window = [t for t in dq if t >= cutoff_ns]
+                    if len(window) >= 2 and window[-1] > window[0]:
+                        rates.append((len(window) - 1) / ((window[-1] - window[0]) / 1e9))
+                delivered_fps[sid] = round(sum(rates) / len(rates), 2) if rates else 0.0
             return {
                 "limits": {"per_slot": MAX_MJPEG_CLIENTS_PER_SLOT, "total": MAX_MJPEG_CLIENTS_TOTAL},
                 "active_clients": dict(self._mjpeg_clients),
                 "total_active_clients": int(sum(self._mjpeg_clients.values())),
                 "frames_sent": dict(self._mjpeg_frames_sent),
+                "delivered_fps": delivered_fps,
             }
 
     def _stop_arm_from_arbiter(self, _reason):
@@ -1103,7 +1127,11 @@ class UnifiedHmiServer(ThreadingHTTPServer):
             return self.vision.inspect_patchcore(body.get("slot", "cam1"))
         if path == "/api/vision/slots/config":
             slot_id = body.get("slot")
-            allowed_keys = ("conf", "show_qr", "mirror", "use_yolo", "model_path", "sim_qr_payload", "tracker", "requested", "role", "pipeline", "patchcore")
+            allowed_keys = (
+                "conf", "show_qr", "mirror", "use_yolo", "model_path", "sim_qr_payload",
+                "tracker", "requested", "role", "pipeline", "patchcore",
+                "preview_fps_limit", "result_ttl_ms", "max_result_seq_lag",
+            )
             cfg_kwargs = {k: body[k] for k in allowed_keys if k in body}
             st = self.vision.configure_slot(slot_id, **cfg_kwargs)
             pref_keys = ("mirror", "conf", "model_path", "sim_qr_payload", "tracker")
@@ -1263,7 +1291,8 @@ class UnifiedHandler(BaseHTTPRequestHandler):
         slot = self.server.vision.get_slot(slot_id)
         if not slot.running:
             return self.reply(404, {"error": f"{slot_id} is not running."})
-        if not self.server.acquire_mjpeg_slot(slot_id):
+        client_id = self.server.acquire_mjpeg_slot(slot_id)
+        if client_id is None:
             return self.reply(429, {"error": "MJPEG client limit reached."})
         try:
             self.request.settimeout(2.0)
@@ -1289,14 +1318,14 @@ class UnifiedHandler(BaseHTTPRequestHandler):
                     self.wfile.write(jpeg)
                     self.wfile.write(b"\r\n")
                     self.wfile.flush()
-                    self.server.record_mjpeg_frame_sent(slot_id)
+                    self.server.record_mjpeg_frame_sent(slot_id, client_id=client_id)
                     last_seq = seq
                 if not running:
                     break
         except _CLIENT_DISCONNECT_ERRORS:
             return
         finally:
-            self.server.release_mjpeg_slot(slot_id)
+            self.server.release_mjpeg_slot(slot_id, client_id=client_id)
 
     def log_message(self, *_args):
         pass

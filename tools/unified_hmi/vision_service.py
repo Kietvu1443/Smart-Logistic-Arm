@@ -5,6 +5,8 @@ Roles are intentionally fixed by hardware slot (no generic pipeline config):
 - cam2 (qr_scanner): QR decoding only. Never runs YOLO or PatchCore.
 """
 
+from collections import deque
+from dataclasses import dataclass, field
 import gc
 import json
 from pathlib import Path, PurePosixPath
@@ -43,6 +45,91 @@ VALID_MODEL_STATES = ("UNLOADED", "LOADING", "READY", "ERROR")
 VALID_PC_GATE_MODES = ("stable_once", "every_locked", "manual")
 VALID_PC_THRESHOLD_KEYS = ("max_f1", "fpr_cap_5pct", "youden_j", "custom")
 
+DEFAULT_PREVIEW_FPS_LIMIT = 30.0
+DEFAULT_RESULT_TTL_MS = 500.0
+DEFAULT_MAX_RESULT_SEQ_LAG = 15
+_SYNTHETIC_QR_CACHE = {}
+_SYNTHETIC_QR_CACHE_MAX = 16
+
+
+class _RollingRate:
+    """Thread-caller-locked monotonic sliding-window FPS estimator."""
+
+    def __init__(self, maxlen=120, window_s=2.0):
+        self._window_ns = int(window_s * 1e9)
+        self._ts = deque(maxlen=maxlen)
+
+    def clear(self):
+        self._ts.clear()
+
+    def record(self, ts_ns=None):
+        self._ts.append(time.monotonic_ns() if ts_ns is None else int(ts_ns))
+
+    def fps(self, now_ns=None):
+        if len(self._ts) < 2:
+            return 0.0
+        now = time.monotonic_ns() if now_ns is None else int(now_ns)
+        cutoff = now - self._window_ns
+        window = [t for t in self._ts if t >= cutoff]
+        if len(window) < 2:
+            return 0.0
+        span_ns = window[-1] - window[0]
+        if span_ns <= 0:
+            return 0.0
+        return round((len(window) - 1) / (span_ns / 1e9), 2)
+
+
+class _RollingLatency:
+    """Bounded latency tracker reporting last, mean, p95, and max in ms."""
+
+    def __init__(self, maxlen=300):
+        self._samples = deque(maxlen=maxlen)
+
+    def clear(self):
+        self._samples.clear()
+
+    def record(self, ms):
+        val = max(0.0, float(ms))
+        self._samples.append(val)
+
+    def last(self):
+        return round(float(self._samples[-1]), 2) if self._samples else 0.0
+
+    def summary(self):
+        if not self._samples:
+            return {"last": 0.0, "mean": 0.0, "p95": 0.0, "max": 0.0}
+        arr = np.asarray(self._samples, dtype=np.float64)
+        return {
+            "last": round(float(arr[-1]), 2),
+            "mean": round(float(arr.mean()), 2),
+            "p95": round(float(np.percentile(arr, 95)), 2),
+            "max": round(float(arr.max()), 2),
+        }
+
+
+@dataclass(frozen=True)
+class CapturedFrame:
+    session_id: int
+    frame_seq: int
+    captured_ns: int
+    capture_ms: float
+    frame: np.ndarray
+
+
+@dataclass
+class InferenceResult:
+    camera_id: str
+    camera_session_id: int
+    frame_seq: int
+    captured_ns: int
+    published_ns: int
+    infer_ms: float
+    detections: list = field(default_factory=list)
+    track_id: int | None = None
+    box_id: int | None = None
+    track_state: dict | None = None
+    qr_results: list = field(default_factory=list)
+
 
 def _release_gpu_memory():
     """Collect unused tensors and release cached CUDA memory when torch is loaded."""
@@ -67,22 +154,37 @@ def _safe_rel_model_path(raw, *, exts=(".pt",)):
     return norm
 
 
-def _make_synthetic_parcel_frame(qr_payload="P001|HN"):
-    """Build a deterministic BGR test image with a scannable QR code (Cam 2)."""
-    img = np.full((480, 640, 3), (38, 42, 46), dtype=np.uint8)
-    cv2.rectangle(img, (150, 90), (490, 390), (195, 165, 120), -1)
-    cv2.rectangle(img, (150, 90), (490, 390), (31, 157, 143), 3)
-    cv2.putText(img, "KILO-ARM SIM QR", (190, 125), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (25, 25, 25), 2, cv2.LINE_AA)
-    try:
-        encoder = cv2.QRCodeEncoder_create()
-        qr = encoder.encode(qr_payload)
-        if qr is not None and qr.size:
-            qr_bgr = cv2.cvtColor(qr, cv2.COLOR_GRAY2BGR)
-            qr_big = cv2.resize(qr_bgr, (180, 180), interpolation=cv2.INTER_NEAREST)
-            img[165:345, 230:410] = qr_big
-    except Exception:
-        cv2.putText(img, qr_payload, (220, 260), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (15, 15, 15), 2, cv2.LINE_AA)
-    return img
+def _make_synthetic_parcel_frame(qr_payload="P001|HN", step_idx=0):
+    """Build a deterministic BGR test image with a scannable QR code (Cam 2).
+
+    Caches the QR-rendered base image per payload so capture stays at full 30 FPS
+    without re-encoding the QR matrix every frame; a small marker outside the QR
+    quiet zone advances per frame so preview updates are visually distinct.
+    """
+    base = _SYNTHETIC_QR_CACHE.get(qr_payload)
+    if base is None:
+        img = np.full((480, 640, 3), (38, 42, 46), dtype=np.uint8)
+        cv2.rectangle(img, (150, 90), (490, 390), (195, 165, 120), -1)
+        cv2.rectangle(img, (150, 90), (490, 390), (31, 157, 143), 3)
+        cv2.putText(img, "KILO-ARM SIM QR", (190, 125), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (25, 25, 25), 2, cv2.LINE_AA)
+        try:
+            encoder = cv2.QRCodeEncoder_create()
+            qr = encoder.encode(qr_payload)
+            if qr is not None and qr.size:
+                qr_bgr = cv2.cvtColor(qr, cv2.COLOR_GRAY2BGR)
+                qr_big = cv2.resize(qr_bgr, (180, 180), interpolation=cv2.INTER_NEAREST)
+                img[165:345, 230:410] = qr_big
+        except Exception:
+            cv2.putText(img, qr_payload, (220, 260), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (15, 15, 15), 2, cv2.LINE_AA)
+        if len(_SYNTHETIC_QR_CACHE) >= _SYNTHETIC_QR_CACHE_MAX:
+            _SYNTHETIC_QR_CACHE.pop(next(iter(_SYNTHETIC_QR_CACHE)))
+        _SYNTHETIC_QR_CACHE[qr_payload] = img
+        base = img
+    frame = base.copy()
+    bar_x = 16 + (int(step_idx) * 14) % 100
+    cv2.rectangle(frame, (12, 456), (128, 468), (52, 56, 62), -1)
+    cv2.rectangle(frame, (bar_x, 456), (bar_x + 12, 468), (31, 157, 143), -1)
+    return frame
 
 
 def _make_synthetic_inspection_frame(step_idx=0):
@@ -170,6 +272,7 @@ class CameraSlot:
         cfg,
         detector_factory=None,
         patchcore_factory=None,
+        qr_decoder=None,
         gpu_lock=None,
         on_provenance_change=None,
     ):
@@ -181,13 +284,28 @@ class CameraSlot:
         self._detector_factory = detector_factory if self.role == ROLE_INSPECTION else None
         self._patchcore_factory = patchcore_factory if self.role == ROLE_INSPECTION else None
         self._gpu_lock = (gpu_lock if gpu_lock is not None else Lock()) if self.role == ROLE_INSPECTION else None
+        # Hard guarantee: Cam 1 never receives a QR decoder.
+        self._qr_decoder = (qr_decoder if qr_decoder is not None else decode_qr_with_bounds) if self.role == ROLE_QR else None
         self._on_provenance_change = on_provenance_change
 
+        # Lock hierarchy invariant: NEVER nest _lock and _slot_lock, and NEVER hold either during inference/encode.
         self._lock = RLock()
         self._frame_cond = Condition(self._lock)
+        self._slot_lock = Lock()
+        self._preview_cond = Condition(self._slot_lock)
+        self._infer_cond = Condition(self._slot_lock)
         self._stop_event = Event()
-        self._thread = None
+        self._capture_thread = None
+        self._preview_thread = None
+        self._infer_thread = None
         self._frame_source = FrameSource()
+
+        # Bounded latest-frame slots (capacity 1 each)
+        self._latest_for_preview = None
+        self._latest_for_infer = None
+        self._preview_dropped_slot = 0
+        self._preview_rate_limited_slot = 0
+        self._inference_skipped_slot = 0
 
         self.running = False
         self.provenance = Provenance.DISCONNECTED
@@ -196,6 +314,15 @@ class CameraSlot:
         self.mirror = False
         self.requested_config = {"width": 1280, "height": 720, "fps": 30.0, "fourcc": "", "backend": ""}
         self.negotiated_config = {"width": 0, "height": 0, "fps": 0.0, "fourcc": "", "backend": ""}
+        self.preview_fps_limit = DEFAULT_PREVIEW_FPS_LIMIT
+        self.result_ttl_ms = DEFAULT_RESULT_TTL_MS
+        self.max_result_seq_lag = DEFAULT_MAX_RESULT_SEQ_LAG
+
+        # Session & sequence tags
+        self._session_id = 0
+        self._capture_seq = 0
+        self._latest_result = None
+        self._last_rejected_result_key = None
 
         # Cam 1 inspection state (never used on Cam 2)
         self.use_yolo = False
@@ -248,6 +375,12 @@ class CameraSlot:
                 "verdict": "IDLE",
                 "infer_ms": 0.0,
                 "inspected_track_id": None,
+                "box_id": None,
+                "camera_id": SLOT_CAM1,
+                "camera_session_id": 0,
+                "frame_seq": None,
+                "captured_ns": None,
+                "published_ns": None,
                 "crop_status": "none",
                 "inspections_count": 0,
                 "has_heatmap": False,
@@ -261,6 +394,7 @@ class CameraSlot:
         self.show_qr = self.role == ROLE_QR
         self._sim_qr_payload = "P001|HN"
 
+        # Real monotonic metrics (no fake 1000/infer_ms FPS)
         self.fps = 0.0
         self.infer_ms = 0.0
         self.resolution = None
@@ -269,10 +403,23 @@ class CameraSlot:
         self.last_qr = ""
         self.error = ""
 
+        self._capture_rate = _RollingRate()
+        self._preview_rate = _RollingRate()
+        self._process_rate = _RollingRate()
+        self._capture_latency = _RollingLatency()
+        self._preview_encode_latency = _RollingLatency()
+        self._infer_latency = _RollingLatency()
+        self._frame_age_stats = _RollingLatency()
+
         self._latest_jpeg = None
         self._frame_seq = 0
         self._jpeg_encodes = 0
+        self._preview_frames = 0
+        self._frames_captured = 0
+        self._capture_failures = 0
         self._frames_processed = 0
+        self._stale_results_dropped = 0
+        self._stale_drop_reasons = {"ttl": 0, "session": 0, "frame_seq": 0, "track_id": 0}
         self._synthetic_step = 0
 
     def _set_provenance(self, value):
@@ -527,6 +674,11 @@ class CameraSlot:
             self.patchcore["verdict"] = "IDLE"
             self.patchcore["infer_ms"] = 0.0
             self.patchcore["inspected_track_id"] = None
+            self.patchcore["box_id"] = None
+            self.patchcore["camera_session_id"] = self._session_id
+            self.patchcore["frame_seq"] = None
+            self.patchcore["captured_ns"] = None
+            self.patchcore["published_ns"] = None
             self.patchcore["crop_status"] = "none"
             self.patchcore["has_heatmap"] = False
         if old_inf is not None:
@@ -538,7 +690,28 @@ class CameraSlot:
         self.unload_patchcore()
         self.unload_yolo()
 
-    def _run_patchcore_on_box(self, frame, det, *, crop_status="ok", track_id=None):
+    def _record_stale_drop_locked(self, reason, key=None):
+        """Increment stale drop counters once per distinct (session, frame_seq, reason) key."""
+        if key is not None and key == self._last_rejected_result_key:
+            return
+        if key is not None:
+            self._last_rejected_result_key = key
+        self._stale_results_dropped += 1
+        if reason in self._stale_drop_reasons:
+            self._stale_drop_reasons[reason] += 1
+
+    def _run_patchcore_on_box(
+        self,
+        frame,
+        det,
+        *,
+        crop_status="ok",
+        track_id=None,
+        session_id=None,
+        frame_seq=None,
+        captured_ns=None,
+        check_ttl=True,
+    ):
         """Crop with exact training policy (margin_ratio=0.08, out_size=256) and run PatchCore under _gpu_lock."""
         with self._lock:
             inf = self._pc_inferencer
@@ -547,6 +720,11 @@ class CameraSlot:
             thr_key = self.patchcore["threshold_key"]
             custom_thr = self.patchcore["custom_threshold"]
             thr_val = self._resolve_pc_threshold_value(self.patchcore)
+            ttl_ns = int(self.result_ttl_ms * 1e6)
+            if session_id is None:
+                session_id = self._session_id
+            if captured_ns is None:
+                captured_ns = time.monotonic_ns()
 
         x1 = float(det.cx - det.w / 2.0)
         y1 = float(det.cy - det.h / 2.0)
@@ -575,16 +753,35 @@ class CameraSlot:
             float(thr_val) if thr_val is not None else float(res.threshold)
         )
         is_anom = bool(float(res.score) >= active_thr)
+        pub_ns = time.monotonic_ns()
 
         with self._lock:
             if self.patchcore is None or self.patchcore["state"] != "READY":
                 return
+            if session_id != self._session_id:
+                self._record_stale_drop_locked("session", ("pc_session", session_id, frame_seq))
+                return
+            if check_ttl and (pub_ns - captured_ns) > ttl_ns:
+                self._record_stale_drop_locked("ttl", ("pc_ttl", session_id, frame_seq))
+                return
+            if track_id is not None and self.track_state is not None:
+                cur_active = bool(self.track_state.get("active"))
+                cur_tid = self.track_state.get("track_id") if cur_active else None
+                if cur_tid != track_id:
+                    self._record_stale_drop_locked("track_id", ("pc_track", session_id, frame_seq, track_id, cur_tid))
+                    return
             self.patchcore["score"] = round(float(res.score), 4)
             self.patchcore["threshold_value"] = round(active_thr, 4)
             self.patchcore["is_anomaly"] = is_anom
             self.patchcore["verdict"] = "ANOMALY" if is_anom else "NORMAL"
             self.patchcore["infer_ms"] = round(float(res.infer_ms), 2)
             self.patchcore["inspected_track_id"] = track_id
+            self.patchcore["box_id"] = track_id
+            self.patchcore["camera_id"] = self.slot_id
+            self.patchcore["camera_session_id"] = session_id
+            self.patchcore["frame_seq"] = frame_seq
+            self.patchcore["captured_ns"] = captured_ns
+            self.patchcore["published_ns"] = pub_ns
             self.patchcore["crop_status"] = crop_status
             self.patchcore["inspections_count"] += 1
             self.patchcore["error"] = ""
@@ -630,7 +827,19 @@ class CameraSlot:
         primary = _select_primary_detection(dets, trk)
         crop_status = "ambiguous" if len(dets) > 1 else "ok"
         track_id = trk.get("track_id") if isinstance(trk, dict) else None
-        self._run_patchcore_on_box(frame, primary, crop_status=crop_status, track_id=track_id)
+        with self._lock:
+            session_id = self._session_id
+            frame_seq = self._capture_seq
+        self._run_patchcore_on_box(
+            frame,
+            primary,
+            crop_status=crop_status,
+            track_id=track_id,
+            session_id=session_id,
+            frame_seq=frame_seq,
+            captured_ns=time.monotonic_ns(),
+            check_ttl=False,
+        )
         return self.status()
 
     def latest_patchcore_heatmap(self):
@@ -743,6 +952,21 @@ class CameraSlot:
                     pc_cfg = kwargs["patchcore"]
             if "mirror" in kwargs and kwargs["mirror"] is not None:
                 self.mirror = bool(kwargs["mirror"])
+            if "preview_fps_limit" in kwargs and kwargs["preview_fps_limit"] is not None:
+                lim = float(kwargs["preview_fps_limit"])
+                if not 1.0 <= lim <= 120.0:
+                    raise ProtocolError("preview_fps_limit must be in 1.0..120.0.")
+                self.preview_fps_limit = round(lim, 2)
+            if "result_ttl_ms" in kwargs and kwargs["result_ttl_ms"] is not None:
+                ttl = float(kwargs["result_ttl_ms"])
+                if not 10.0 <= ttl <= 60000.0:
+                    raise ProtocolError("result_ttl_ms must be in 10.0..60000.0.")
+                self.result_ttl_ms = round(ttl, 2)
+            if "max_result_seq_lag" in kwargs and kwargs["max_result_seq_lag"] is not None:
+                lag = int(kwargs["max_result_seq_lag"])
+                if not 1 <= lag <= 1000:
+                    raise ProtocolError("max_result_seq_lag must be an integer in 1..1000.")
+                self.max_result_seq_lag = lag
             if "requested" in kwargs and isinstance(kwargs["requested"], dict):
                 req = kwargs["requested"]
                 if req.get("width"):
@@ -764,16 +988,55 @@ class CameraSlot:
             self._configure_patchcore(pc_cfg)
         return self.status()
 
-    def start(self, kind="synthetic", value=None, width=1280, height=720, fps=30, fourcc=None, backend=None):
+    def _reset_session_metrics_locked(self):
+        self._capture_seq = 0
+        self._latest_result = None
+        self._last_rejected_result_key = None
+        self._capture_rate.clear()
+        self._preview_rate.clear()
+        self._process_rate.clear()
+        self._capture_latency.clear()
+        self._preview_encode_latency.clear()
+        self._infer_latency.clear()
+        self._frame_age_stats.clear()
+        self._frames_captured = 0
+        self._capture_failures = 0
+        self._preview_frames = 0
+        self._frames_processed = 0
+        self._stale_results_dropped = 0
+        self._stale_drop_reasons = {"ttl": 0, "session": 0, "frame_seq": 0, "track_id": 0}
+        self.fps = 0.0
+        self.infer_ms = 0.0
+        self.detections = []
+        self.qr_results = []
+        if self.patchcore is not None:
+            self.patchcore["camera_session_id"] = self._session_id
+            self.patchcore["frame_seq"] = None
+            self.patchcore["captured_ns"] = None
+            self.patchcore["published_ns"] = None
+            self.patchcore["box_id"] = None
+
+    def start(
+        self,
+        kind="synthetic",
+        value=None,
+        width=1280,
+        height=720,
+        fps=30,
+        fourcc=None,
+        backend=None,
+        bootstrap_sync=True,
+    ):
         if kind not in ("synthetic", "folder", "cam"):
             raise ProtocolError("Vision source must be 'synthetic', 'folder', or 'cam'.")
         self.stop()
         with self._lock:
             self.error = ""
+            req_fps = float(fps or 30.0)
             self.requested_config = {
                 "width": int(width or 0),
                 "height": int(height or 0),
-                "fps": float(fps or 0.0),
+                "fps": req_fps,
                 "fourcc": str(fourcc or "").upper(),
                 "backend": str(backend or "").lower(),
             }
@@ -813,11 +1076,12 @@ class CameraSlot:
                 self.negotiated_config = self._frame_source.metrics()["negotiated"]
                 self._set_provenance(Provenance.REAL)
             else:
+                syn_fps = max(1.0, min(req_fps, 120.0))
                 self.source_value = self._sim_qr_payload if self.role == ROLE_QR else "moving_parcel"
                 self.negotiated_config = {
                     "width": 640,
                     "height": 480,
-                    "fps": round(1.0 / 0.15, 2),
+                    "fps": round(syn_fps, 2),
                     "fourcc": "SYN",
                     "backend": "synthetic",
                 }
@@ -827,29 +1091,60 @@ class CameraSlot:
                 self.tracker.reset()
                 self.track_state = self.tracker.snapshot()
 
+            self._session_id += 1
+            session_id = self._session_id
+            self._reset_session_metrics_locked()
             self.source_kind = kind
             self.running = True
             self._stop_event.clear()
-        self.step_frame()
+
+        with self._slot_lock:
+            self._latest_for_preview = None
+            self._latest_for_infer = None
+            self._preview_dropped_slot = 0
+            self._preview_rate_limited_slot = 0
+            self._inference_skipped_slot = 0
+
+        if bootstrap_sync:
+            self.step_frame()
+
+        cap_t = Thread(target=self._capture_loop, args=(session_id,), daemon=True, name=f"vision-cap-{self.slot_id}")
+        prev_t = Thread(target=self._preview_loop, args=(session_id,), daemon=True, name=f"vision-prev-{self.slot_id}")
+        inf_t = Thread(target=self._infer_loop, args=(session_id,), daemon=True, name=f"vision-inf-{self.slot_id}")
         with self._lock:
-            self._thread = Thread(target=self._loop, daemon=True, name=f"vision-{self.slot_id}")
-            self._thread.start()
-            return self.status()
+            self._capture_thread = cap_t
+            self._preview_thread = prev_t
+            self._infer_thread = inf_t
+        cap_t.start()
+        prev_t.start()
+        inf_t.start()
+        return self.status()
 
     def stop(self):
         with self._lock:
+            self._session_id += 1
             self._stop_event.set()
-            thread = self._thread
-            self._thread = None
+            threads = [self._capture_thread, self._preview_thread, self._infer_thread]
+            self._capture_thread = None
+            self._preview_thread = None
+            self._infer_thread = None
             self.running = False
             self._frame_cond.notify_all()
-        if thread is not None:
-            thread.join(timeout=1.5)
+        with self._slot_lock:
+            self._latest_for_preview = None
+            self._latest_for_infer = None
+            self._preview_cond.notify_all()
+            self._infer_cond.notify_all()
+        self._frame_source.stop()
+        for t in threads:
+            if t is not None:
+                t.join(timeout=2.0)
         with self._lock:
-            self._frame_source.stop()
             self.source_kind = None
             self.source_value = None
             self.fps = 0.0
+            self._latest_result = None
+            self._last_raw_frame = None
             self._set_provenance(Provenance.DISCONNECTED)
             self._frame_cond.notify_all()
             return self.status()
@@ -857,22 +1152,377 @@ class CameraSlot:
     def notify_stop(self):
         with self._lock:
             self._frame_cond.notify_all()
+        with self._slot_lock:
+            self._preview_cond.notify_all()
+            self._infer_cond.notify_all()
 
-    def _loop(self):
-        while not self._stop_event.wait(0.15):
+    def _publish_captured_frame(self, frame, capture_ms, captured_ns, session_id):
+        with self._lock:
+            if session_id != self._session_id:
+                return None
+            self._capture_seq += 1
+            frame_seq = self._capture_seq
+            self._frames_captured += 1
+            self._capture_rate.record(captured_ns)
+            self._capture_latency.record(capture_ms)
+            self._last_raw_frame = frame
+            self.resolution = f"{frame.shape[1]}x{frame.shape[0]}"
+        cf = CapturedFrame(
+            session_id=session_id,
+            frame_seq=frame_seq,
+            captured_ns=int(captured_ns),
+            capture_ms=float(capture_ms),
+            frame=frame,
+        )
+        with self._slot_lock:
+            if self._latest_for_preview is not None:
+                self._preview_dropped_slot += 1
+            self._latest_for_preview = cf
+            if self._latest_for_infer is not None:
+                self._inference_skipped_slot += 1
+            self._latest_for_infer = cf
+            self._preview_cond.notify_all()
+            self._infer_cond.notify_all()
+        return cf
+
+    def _capture_loop(self, session_id):
+        with self._lock:
+            kind = self.source_kind
+            target_fps = max(1.0, min(float(self.requested_config.get("fps") or 30.0), 120.0))
+        if kind == "synthetic":
+            period_ns = int(round(1e9 / target_fps))
+            next_ns = time.monotonic_ns()
+            while not self._stop_event.is_set():
+                with self._lock:
+                    if session_id != self._session_id:
+                        break
+                    role = self.role
+                    step_idx = self._synthetic_step
+                    if role == ROLE_INSPECTION:
+                        self._synthetic_step += 1
+                    else:
+                        self._synthetic_step += 1
+                    qr_payload = self._sim_qr_payload
+                try:
+                    t0 = time.perf_counter()
+                    if role == ROLE_INSPECTION:
+                        frame = _make_synthetic_inspection_frame(step_idx)
+                    else:
+                        frame = _make_synthetic_parcel_frame(qr_payload, step_idx=step_idx)
+                    cap_ms = (time.perf_counter() - t0) * 1000.0
+                    captured_ns = time.monotonic_ns()
+                    self._publish_captured_frame(frame, cap_ms, captured_ns, session_id)
+                except Exception as exc:  # noqa: BLE001
+                    with self._lock:
+                        self._capture_failures += 1
+                        self.error = str(exc)
+                next_ns += period_ns
+                now_ns = time.monotonic_ns()
+                if now_ns - next_ns > 5 * period_ns:
+                    next_ns = now_ns
+                rem_s = (next_ns - now_ns) / 1e9
+                if rem_s > 0:
+                    self._stop_event.wait(rem_s)
+            return
+
+        last_src_seq = 0
+        while not self._stop_event.is_set():
+            with self._lock:
+                if session_id != self._session_id:
+                    break
             try:
-                self.step_frame()
+                seq, frame, captured_ns, cap_ms = self._frame_source.wait_latest(last_src_seq, timeout=0.2)
+                if frame is not None and seq != last_src_seq:
+                    last_src_seq = seq
+                    self._publish_captured_frame(frame, cap_ms, captured_ns, session_id)
+            except Exception as exc:  # noqa: BLE001
+                with self._lock:
+                    self._capture_failures += 1
+                    self.error = str(exc)
+
+    def _preview_loop(self, session_id):
+        tokens = 2.0
+        last_refill_ns = time.monotonic_ns()
+        while not self._stop_event.is_set():
+            with self._slot_lock:
+                if self._latest_for_preview is None and not self._stop_event.is_set():
+                    self._preview_cond.wait(timeout=0.2)
+                cf = self._latest_for_preview
+                self._latest_for_preview = None
+            if cf is None or self._stop_event.is_set():
+                continue
+            with self._lock:
+                if session_id != self._session_id or cf.session_id != self._session_id:
+                    continue
+                lim = float(self.preview_fps_limit)
+            if lim > 0:
+                now_ns = time.monotonic_ns()
+                dt_s = max(0.0, (now_ns - last_refill_ns) / 1e9)
+                last_refill_ns = now_ns
+                tokens = min(2.0, tokens + dt_s * lim)
+                if tokens < 1.0:
+                    with self._slot_lock:
+                        self._preview_rate_limited_slot += 1
+                    continue
+                tokens -= 1.0
+            try:
+                self._encode_preview_frame(cf)
             except Exception as exc:  # noqa: BLE001
                 with self._lock:
                     self.error = str(exc)
 
+    def _infer_loop(self, session_id):
+        while not self._stop_event.is_set():
+            with self._slot_lock:
+                if self._latest_for_infer is None and not self._stop_event.is_set():
+                    self._infer_cond.wait(timeout=0.2)
+                cf = self._latest_for_infer
+                self._latest_for_infer = None
+            if cf is None or self._stop_event.is_set():
+                continue
+            with self._lock:
+                if session_id != self._session_id or cf.session_id != self._session_id:
+                    self._record_stale_drop_locked("session", ("inf_session", cf.session_id, cf.frame_seq))
+                    continue
+            try:
+                self._run_inference_on_frame(cf)
+            except Exception as exc:  # noqa: BLE001
+                with self._lock:
+                    self.error = str(exc)
+
+    def _select_valid_overlay_locked(self, cf, now_ns):
+        res = self._latest_result
+        if res is None:
+            return None
+        if res.camera_id != self.slot_id or res.camera_session_id != cf.session_id:
+            self._record_stale_drop_locked("session", ("ov_session", res.camera_session_id, res.frame_seq))
+            return None
+        ttl_ns = int(self.result_ttl_ms * 1e6)
+        if (now_ns - res.captured_ns) > ttl_ns:
+            self._record_stale_drop_locked("ttl", ("ov_ttl", res.camera_session_id, res.frame_seq))
+            return None
+        seq_lag = cf.frame_seq - res.frame_seq
+        if seq_lag < 0 or seq_lag > int(self.max_result_seq_lag):
+            self._record_stale_drop_locked("frame_seq", ("ov_seq", res.camera_session_id, res.frame_seq))
+            return None
+        if self.role == ROLE_INSPECTION and self.track_state is not None:
+            cur_tid = self.track_state.get("track_id") if self.track_state.get("active") else None
+            if res.track_id is not None and cur_tid != res.track_id:
+                self._record_stale_drop_locked("track_id", ("ov_track", res.camera_session_id, res.frame_seq, res.track_id, cur_tid))
+                return None
+        return res
+
+    def _patchcore_overlay_matches_locked(self, cf, active_res, now_ns):
+        pc = self.patchcore
+        if pc is None or pc.get("verdict") not in ("NORMAL", "ANOMALY"):
+            return False
+        if pc.get("camera_id") != self.slot_id or pc.get("camera_session_id") != cf.session_id:
+            return False
+        box_id = pc.get("box_id")
+        if box_id is None or active_res is None or active_res.track_id != box_id:
+            return False
+        pc_cap_ns = pc.get("captured_ns")
+        if pc_cap_ns is not None and (now_ns - int(pc_cap_ns)) > int(self.result_ttl_ms * 1e6):
+            return False
+        return True
+
+    def _encode_preview_frame(self, cf):
+        t_enc_start = time.monotonic_ns()
+        with self._lock:
+            if cf.session_id != self._session_id:
+                return
+            mirror = self.mirror
+            prov = self.provenance
+            show_qr = self.show_qr
+            cap_fps = self._capture_rate.fps(t_enc_start)
+            prev_fps = self._preview_rate.fps(t_enc_start)
+            proc_fps = self._process_rate.fps(t_enc_start)
+            last_infer_ms = self.infer_ms
+            cur_age_ms = max(0.0, (t_enc_start - cf.captured_ns) / 1e6)
+            active_res = self._select_valid_overlay_locked(cf, t_enc_start)
+            dets = list(active_res.detections) if active_res is not None else []
+            parsed_qrs = list(active_res.qr_results) if active_res is not None else []
+            track_snap = dict(active_res.track_state) if (active_res is not None and active_res.track_state) else None
+            pc_badge = ""
+            if self.role == ROLE_INSPECTION and self._patchcore_overlay_matches_locked(cf, active_res, t_enc_start):
+                pc_badge = f" | PC:{self.patchcore['verdict']}"
+
+        if self.role == ROLE_INSPECTION:
+            if track_snap is not None and track_snap.get("track_id") is not None:
+                track_label = (
+                    f"TRK#{track_snap['track_id']} {'LOCK' if track_snap.get('locked') else 'TRACK'} "
+                    f"f={track_snap.get('consecutive_frames')} "
+                    f"iou={track_snap.get('last_iou'):.2f} "
+                    f"d={track_snap.get('last_center_disp_norm'):.2f}"
+                )
+            else:
+                track_label = "TRK: none"
+            hud = (
+                f"CAM1 #{cf.frame_seq} | {prov} | cap {cap_fps:.1f} prev {prev_fps:.1f} "
+                f"proc {proc_fps:.1f} | inf {last_infer_ms:.1f}ms age {cur_age_ms:.1f}ms | {track_label}{pc_badge}"
+            )
+            annotated = draw(cf.frame, dets, [""] * len(dets), mirror=mirror, show_qr=False, hud=hud)
+        else:
+            qr_lbl = "QR OK" if parsed_qrs else ("NO QR" if active_res is not None else "QR STALE/WAIT")
+            hud = (
+                f"CAM2 #{cf.frame_seq} | {prov} | cap {cap_fps:.1f} prev {prev_fps:.1f} "
+                f"proc {proc_fps:.1f} | inf {last_infer_ms:.1f}ms age {cur_age_ms:.1f}ms | {qr_lbl}"
+            )
+            annotated = draw(cf.frame, [], [], mirror=mirror, show_qr=show_qr, hud=hud)
+
+        ok_jpg, buf = cv2.imencode(".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
+        pub_ns = time.monotonic_ns()
+        enc_ms = max(0.0, (pub_ns - t_enc_start) / 1e6)
+        age_ms = max(0.0, (pub_ns - cf.captured_ns) / 1e6)
+        if not ok_jpg:
+            return
+        jpeg_bytes = buf.tobytes()
+        with self._lock:
+            if cf.session_id != self._session_id:
+                return
+            self._latest_jpeg = jpeg_bytes
+            self._jpeg_encodes += 1
+            self._preview_frames += 1
+            self._frame_seq += 1
+            self._preview_rate.record(pub_ns)
+            self._preview_encode_latency.record(enc_ms)
+            self._frame_age_stats.record(age_ms)
+            self.fps = self._preview_rate.fps(pub_ns)
+            self._frame_cond.notify_all()
+
+    def _run_inference_on_frame(self, cf):
+        with self._lock:
+            if cf.session_id != self._session_id:
+                self._record_stale_drop_locked("session", ("inf_session", cf.session_id, cf.frame_seq))
+                return
+            det_obj = self._detector if (self.role == ROLE_INSPECTION and self.yolo_state == "READY") else None
+            conf = self.conf
+            show_qr = self.show_qr
+            pc_ready = bool(self.patchcore and self.patchcore["state"] == "READY" and self._pc_inferencer is not None)
+            pc_gate_mode = self.patchcore["gate_mode"] if self.patchcore is not None else "manual"
+
+        if self.role == ROLE_INSPECTION:
+            if det_obj is None:
+                return
+            t0 = time.perf_counter()
+            with self._gpu_lock:
+                dets = det_obj.detect_all(cf.frame, conf)
+            infer_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            pub_ns = time.monotonic_ns()
+            pc_to_run = None
+
+            with self._lock:
+                if cf.session_id != self._session_id:
+                    self._record_stale_drop_locked("session", ("inf_session", cf.session_id, cf.frame_seq))
+                    return
+                self._last_raw_frame = cf.frame
+                self._last_dets = list(dets)
+                track_snap = self.tracker.update(dets, now_s=cf.captured_ns / 1e9)
+                self.track_state = track_snap
+                track_id = track_snap.get("track_id")
+                res = InferenceResult(
+                    camera_id=self.slot_id,
+                    camera_session_id=cf.session_id,
+                    frame_seq=cf.frame_seq,
+                    captured_ns=cf.captured_ns,
+                    published_ns=pub_ns,
+                    infer_ms=infer_ms,
+                    detections=list(dets),
+                    track_id=track_id,
+                    box_id=track_id,
+                    track_state=dict(track_snap),
+                    qr_results=[],
+                )
+                self._latest_result = res
+                self._frames_processed += 1
+                self._process_rate.record(pub_ns)
+                self._infer_latency.record(infer_ms)
+                self.infer_ms = infer_ms
+                self.detections = [
+                    {"cls": d.cls, "conf": round(float(d.conf), 3), "cx": round(d.cx, 1), "cy": round(d.cy, 1),
+                     "w": round(d.w, 1), "h": round(d.h, 1)}
+                    for d in dets
+                ]
+                if pc_ready and pc_gate_mode != "manual":
+                    should_run = bool(
+                        track_snap.get("trigger_ready") if pc_gate_mode == "stable_once" else track_snap.get("locked")
+                    )
+                    if should_run and dets:
+                        primary = _select_primary_detection(dets, track_snap)
+                        crop_status = "ambiguous" if len(dets) > 1 else "ok"
+                        pc_to_run = (primary, crop_status, track_id, cf.session_id, cf.frame_seq, cf.captured_ns)
+
+            if pc_to_run is not None:
+                try:
+                    self._run_patchcore_on_box(
+                        cf.frame,
+                        pc_to_run[0],
+                        crop_status=pc_to_run[1],
+                        track_id=pc_to_run[2],
+                        session_id=pc_to_run[3],
+                        frame_seq=pc_to_run[4],
+                        captured_ns=pc_to_run[5],
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    with self._lock:
+                        self.patchcore["error"] = str(exc)
+                        self.patchcore["verdict"] = "ERROR"
+            return
+
+        # Cam 2: QR only. Never loads or runs YOLO/PatchCore.
+        if not show_qr:
+            return
+        t0 = time.perf_counter()
+        txt, _ = self._qr_decoder(cf.frame)
+        infer_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        pub_ns = time.monotonic_ns()
+        parsed_qrs = []
+        if txt:
+            origin_map = self.cfg.get("origin_to_zone", {})
+            qr_host = self.cfg.get("inspection", {}).get("qr_hostname", "kiloarm.qd.je")
+            legacy = parse_payload(txt)
+            dyn = classify_payload(txt, qr_host)
+            parsed_qrs.append({
+                "raw": txt,
+                "legacy": (
+                    {"parcel_id": legacy[0], "origin": legacy[1], "zone": zone_for_origin(legacy[1], origin_map)}
+                    if legacy else None
+                ),
+                "dynamic": {"status": dyn.status, "public_id": dyn.public_id},
+            })
+        with self._lock:
+            if cf.session_id != self._session_id:
+                self._record_stale_drop_locked("session", ("inf_session", cf.session_id, cf.frame_seq))
+                return
+            res = InferenceResult(
+                camera_id=self.slot_id,
+                camera_session_id=cf.session_id,
+                frame_seq=cf.frame_seq,
+                captured_ns=cf.captured_ns,
+                published_ns=pub_ns,
+                infer_ms=infer_ms,
+                detections=[],
+                track_id=None,
+                box_id=None,
+                track_state=None,
+                qr_results=parsed_qrs,
+            )
+            self._latest_result = res
+            self._frames_processed += 1
+            self._process_rate.record(pub_ns)
+            self._infer_latency.record(infer_ms)
+            self.infer_ms = infer_ms
+            self.qr_results = parsed_qrs
+            if parsed_qrs:
+                self.last_qr = parsed_qrs[-1]["raw"]
+
     def _read_raw_frame(self):
         if self.source_kind == "synthetic":
+            step_idx = self._synthetic_step
+            self._synthetic_step += 1
             if self.role == ROLE_INSPECTION:
-                frame = _make_synthetic_inspection_frame(self._synthetic_step)
-                self._synthetic_step += 1
-                return frame
-            return _make_synthetic_parcel_frame(self._sim_qr_payload)
+                return _make_synthetic_inspection_frame(step_idx)
+            return _make_synthetic_parcel_frame(self._sim_qr_payload, step_idx=step_idx)
         if self.source_kind in ("folder", "cam"):
             for _ in range(15):
                 _, frame = self._frame_source.latest()
@@ -880,126 +1530,44 @@ class CameraSlot:
                     return frame
                 time.sleep(0.02)
             return None
+        step_idx = self._synthetic_step
+        self._synthetic_step += 1
         if self.role == ROLE_INSPECTION:
-            frame = _make_synthetic_inspection_frame(self._synthetic_step)
-            self._synthetic_step += 1
-            return frame
-        return _make_synthetic_parcel_frame(self._sim_qr_payload)
+            return _make_synthetic_inspection_frame(step_idx)
+        return _make_synthetic_parcel_frame(self._sim_qr_payload, step_idx=step_idx)
 
     def step_frame(self):
+        """Deterministic single-frame capture -> infer -> preview encode step."""
         t0 = time.perf_counter()
         with self._lock:
             if self.source_kind is None:
                 self.source_kind = "synthetic"
                 self.source_value = self._sim_qr_payload if self.role == ROLE_QR else "moving_parcel"
                 self._set_provenance(Provenance.SIMULATED)
+            session_id = self._session_id
             frame = self._read_raw_frame()
             if frame is None:
+                self._capture_failures += 1
                 return self.status()
-            mirror = self.mirror
-            prov = self.provenance
-            show_qr = self.show_qr
-            det_obj = self._detector if (self.role == ROLE_INSPECTION and self.yolo_state == "READY") else None
-            conf = self.conf
-            pc_ready = bool(self.patchcore and self.patchcore["state"] == "READY" and self._pc_inferencer is not None)
-            pc_gate_mode = self.patchcore["gate_mode"] if self.patchcore is not None else "manual"
-
-        dets = []
-        qrs = []
-        parsed_qrs = []
-        track_snap = None
-        pc_to_run = None
-
-        if self.role == ROLE_INSPECTION:
-            # Cam 1: YOLO + StableBoxTracker + advisory PatchCore. Never runs QR.
-            if det_obj is not None:
-                with self._gpu_lock:
-                    dets = det_obj.detect_all(frame, conf)
-                infer_ms = round(float(getattr(det_obj, "infer_ms", (time.perf_counter() - t0) * 1000)), 2)
-            else:
-                infer_ms = round((time.perf_counter() - t0) * 1000, 2)
-
-            with self._lock:
-                self._last_raw_frame = frame
-                self._last_dets = list(dets)
-                track_snap = self.tracker.update(dets)
-                self.track_state = track_snap
-                if pc_ready and pc_gate_mode != "manual":
-                    if det_obj is None:
-                        self.patchcore["verdict"] = "SKIPPED_NO_YOLO"
-                    else:
-                        should_run = bool(
-                            track_snap.get("trigger_ready") if pc_gate_mode == "stable_once" else track_snap.get("locked")
-                        )
-                        if should_run and dets:
-                            primary = _select_primary_detection(dets, track_snap)
-                            crop_status = "ambiguous" if len(dets) > 1 else "ok"
-                            pc_to_run = (primary, crop_status, track_snap.get("track_id"))
-
-            if pc_to_run is not None:
-                try:
-                    self._run_patchcore_on_box(frame, pc_to_run[0], crop_status=pc_to_run[1], track_id=pc_to_run[2])
-                except Exception as exc:  # noqa: BLE001
-                    with self._lock:
-                        self.patchcore["error"] = str(exc)
-                        self.patchcore["verdict"] = "ERROR"
-
-            track_id = track_snap.get("track_id")
-            track_label = (
-                f"TRK#{track_id} {'LOCK' if track_snap.get('locked') else 'TRACK'} "
-                f"f={track_snap.get('consecutive_frames')} "
-                f"iou={track_snap.get('last_iou'):.2f} "
-                f"d={track_snap.get('last_center_disp_norm'):.2f}"
-                if track_id is not None else "TRK: none"
-            )
-            hud = f"CAM1 INSP | {prov} | {infer_ms:.1f} ms | {track_label}"
-            annotated = draw(frame, dets, [""] * len(dets), mirror=mirror, show_qr=False, hud=hud)
-        else:
-            # Cam 2: QR only. Never loads or runs YOLO/PatchCore.
-            if show_qr:
-                txt, _ = decode_qr_with_bounds(frame)
-                if txt:
-                    qrs.append(txt)
-            infer_ms = round((time.perf_counter() - t0) * 1000, 2)
-            origin_map = self.cfg.get("origin_to_zone", {})
-            qr_host = self.cfg.get("inspection", {}).get("qr_hostname", "kiloarm.qd.je")
-            for raw_qr in qrs:
-                if not raw_qr:
-                    continue
-                legacy = parse_payload(raw_qr)
-                dyn = classify_payload(raw_qr, qr_host)
-                parsed_qrs.append({
-                    "raw": raw_qr,
-                    "legacy": (
-                        {"parcel_id": legacy[0], "origin": legacy[1], "zone": zone_for_origin(legacy[1], origin_map)}
-                        if legacy else None
-                    ),
-                    "dynamic": {"status": dyn.status, "public_id": dyn.public_id},
-                })
-            hud = f"CAM2 QR | {prov} | {infer_ms:.1f} ms | {'QR OK' if parsed_qrs else 'NO QR'}"
-            annotated = draw(frame, [], [], mirror=mirror, show_qr=show_qr, hud=hud)
-
-        # Encode JPEG exactly once per processed frame and broadcast to all MJPEG clients.
-        ok_jpg, buf = cv2.imencode(".jpg", annotated, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
-        with self._lock:
-            if ok_jpg:
-                self._latest_jpeg = buf.tobytes()
-                self._jpeg_encodes += 1
-                self._frame_seq += 1
-                self._frame_cond.notify_all()
-            if parsed_qrs:
-                self.last_qr = parsed_qrs[-1]["raw"]
-            self._frames_processed += 1
-            self.infer_ms = infer_ms
+            cap_ms = (time.perf_counter() - t0) * 1000.0
+            captured_ns = time.monotonic_ns()
+            self._capture_seq += 1
+            frame_seq = self._capture_seq
+            self._frames_captured += 1
+            self._capture_rate.record(captured_ns)
+            self._capture_latency.record(cap_ms)
+            self._last_raw_frame = frame
             self.resolution = f"{frame.shape[1]}x{frame.shape[0]}"
-            self.detections = [
-                {"cls": d.cls, "conf": round(float(d.conf), 3), "cx": round(d.cx, 1), "cy": round(d.cy, 1),
-                 "w": round(d.w, 1), "h": round(d.h, 1)}
-                for d in dets
-            ]
-            self.qr_results = parsed_qrs
-            self.fps = round(1000.0 / max(self.infer_ms, 1.0), 1)
-            return self.status()
+        cf = CapturedFrame(
+            session_id=session_id,
+            frame_seq=frame_seq,
+            captured_ns=captured_ns,
+            capture_ms=cap_ms,
+            frame=frame,
+        )
+        self._run_inference_on_frame(cf)
+        self._encode_preview_frame(cf)
+        return self.status()
 
     def latest_jpeg(self):
         with self._lock:
@@ -1013,23 +1581,48 @@ class CameraSlot:
             return self._frame_seq, self._latest_jpeg, self.running
 
     def _measured_metrics(self):
-        src = self._frame_source.metrics()["measured"] if self.source_kind in ("folder", "cam") else {
-            "fps": round(float(self.fps), 2),
-            "capture_ms": 0.0,
-            "frames_captured": int(self._frames_processed),
-            "read_failures": 0,
-            "seq": int(self._frame_seq),
-        }
+        now_ns = time.monotonic_ns()
+        with self._slot_lock:
+            prev_dropped = int(self._preview_dropped_slot)
+            prev_rate_limited = int(self._preview_rate_limited_slot)
+            inf_skipped = int(self._inference_skipped_slot)
+        if self.source_kind in ("folder", "cam"):
+            src = self._frame_source.metrics()["measured"]
+            capture_failures = int(src["read_failures"]) + int(self._capture_failures)
+        else:
+            capture_failures = int(self._capture_failures)
+        age_sum = self._frame_age_stats.summary()
+        inf_sum = self._infer_latency.summary()
+        cap_fps = self._capture_rate.fps(now_ns)
+        prev_fps = self._preview_rate.fps(now_ns)
+        proc_fps = self._process_rate.fps(now_ns)
         return {
-            "capture_fps": src["fps"],
-            "capture_ms": src["capture_ms"],
-            "frames_captured": src["frames_captured"],
-            "read_failures": src["read_failures"],
-            "process_fps": round(float(self.fps), 2),
-            "infer_ms": round(float(self.infer_ms), 2),
-            "frames_processed": int(self._frames_processed),
+            "capture_fps": cap_fps,
+            "capture_ms": self._capture_latency.last(),
+            "frames_captured": int(self._frames_captured),
+            "capture_failures": capture_failures,
+            "read_failures": capture_failures,
+            "preview_fps": prev_fps,
+            "preview_fps_limit": float(self.preview_fps_limit),
+            "preview_encode_ms": self._preview_encode_latency.last(),
+            "preview_frames": int(self._preview_frames),
             "jpeg_encodes": int(self._jpeg_encodes),
-            "frame_seq": int(self._frame_seq),
+            "preview_dropped_frames": prev_dropped,
+            "preview_rate_limited_frames": prev_rate_limited,
+            "preview_seq": int(self._frame_seq),
+            "process_fps": proc_fps,
+            "infer_ms": round(float(self.infer_ms), 2),
+            "infer_latency_ms": inf_sum,
+            "frames_processed": int(self._frames_processed),
+            "inference_runs": int(self._frames_processed),
+            "inference_skipped_frames": inf_skipped,
+            "infer_frame_seq": int(self._latest_result.frame_seq) if self._latest_result is not None else 0,
+            "frame_age_ms": age_sum["last"],
+            "frame_age_stats_ms": age_sum,
+            "stale_results_dropped": int(self._stale_results_dropped),
+            "stale_drop_reasons": dict(self._stale_drop_reasons),
+            "frame_seq": int(self._capture_seq),
+            "camera_session_id": int(self._session_id),
         }
 
     def status(self):
@@ -1059,9 +1652,12 @@ class CameraSlot:
                 "model_label": self.model_label,
                 "show_qr": self.show_qr if self.role == ROLE_QR else False,
                 "sim_qr_payload": self._sim_qr_payload if self.role == ROLE_QR else None,
-                "fps": self.fps,
+                "fps": self._preview_rate.fps(),
                 "infer_ms": self.infer_ms,
                 "resolution": self.resolution,
+                "preview_fps_limit": float(self.preview_fps_limit),
+                "result_ttl_ms": float(self.result_ttl_ms),
+                "max_result_seq_lag": int(self.max_result_seq_lag),
                 "requested": dict(self.requested_config),
                 "negotiated": dict(self.negotiated_config),
                 "measured": self._measured_metrics(),
@@ -1080,12 +1676,13 @@ class CameraSlot:
 class VisionService:
     """Manages fixed-role Cam 1 (inspection) and Cam 2 (QR only) slots plus legacy aliases."""
 
-    def __init__(self, arbiter, root_dir=None, cfg=None, detector_factory=None, patchcore_factory=None):
+    def __init__(self, arbiter, root_dir=None, cfg=None, detector_factory=None, patchcore_factory=None, qr_decoder=None):
         self.arbiter = arbiter
         self.root_dir = Path(root_dir) if root_dir else Path(__file__).resolve().parents[2]
         self.cfg = cfg or load_config(self.root_dir / "config.yaml")
         self._detector_factory = detector_factory
         self._patchcore_factory = patchcore_factory
+        self._qr_decoder = qr_decoder
         self._gpu_lock = Lock()
         self._lock = RLock()
         self._scan_lock = RLock()
@@ -1097,6 +1694,7 @@ class VisionService:
                 cfg=self.cfg,
                 detector_factory=detector_factory,
                 patchcore_factory=patchcore_factory,
+                qr_decoder=None,         # Hard guarantee: Cam 1 never runs QR
                 gpu_lock=self._gpu_lock,
                 on_provenance_change=self._sync_arbiter_provenance,
             ),
@@ -1106,6 +1704,7 @@ class VisionService:
                 cfg=self.cfg,
                 detector_factory=None,   # Hard guarantee: Cam 2 never receives a detector factory
                 patchcore_factory=None,  # Hard guarantee: Cam 2 never receives a PatchCore factory
+                qr_decoder=qr_decoder,
                 gpu_lock=None,           # Hard guarantee: Cam 2 never touches GPU lock
                 on_provenance_change=self._sync_arbiter_provenance,
             ),

@@ -948,6 +948,77 @@ const mjpegRetries = {cam1: 0, cam2: 0};
 let lastHeatmapSeq = 0;
 let discoveredCaps = [];
 
+// Honest browser presentation FPS (measured via offscreen HUD pixel change detection inside rAF)
+const browserPresentationFps = {cam1: 0, cam2: 0};
+window.__kiloVisionPresentationFps = browserPresentationFps;
+const _presSamples = {cam1: [], cam2: []};
+const _presLastHash = {cam1: null, cam2: null};
+let _presRafId = null;
+const _presCanvas = document.createElement('canvas');
+_presCanvas.width = 48;
+_presCanvas.height = 16;
+const _presCtx = _presCanvas.getContext('2d', {willReadFrequently: true});
+
+function _stopPresLoop() {
+    if (_presRafId !== null) {
+        cancelAnimationFrame(_presRafId);
+        _presRafId = null;
+    }
+    for (const sid of ['cam1', 'cam2']) {
+        if (!attachedMjpeg[sid]) {
+            _presSamples[sid].length = 0;
+            _presLastHash[sid] = null;
+            browserPresentationFps[sid] = 0;
+        }
+    }
+}
+
+function _presTick(nowMs) {
+    _presRafId = null;
+    const active = (document.visibilityState === 'visible' && activeWorkspace === 'vision' && (attachedMjpeg.cam1 || attachedMjpeg.cam2));
+    if (!active) {
+        _stopPresLoop();
+        return;
+    }
+    const cutoff = nowMs - 2000;
+    for (const sid of ['cam1', 'cam2']) {
+        if (!attachedMjpeg[sid]) {
+            _presSamples[sid].length = 0;
+            _presLastHash[sid] = null;
+            browserPresentationFps[sid] = 0;
+            continue;
+        }
+        const img = byId(`${sid}Frame`);
+        if (img && img.complete && img.naturalWidth > 0 && _presCtx) {
+            try {
+                _presCtx.drawImage(img, 0, 0, Math.min(240, img.naturalWidth), Math.min(48, img.naturalHeight), 0, 0, 48, 16);
+                const data = _presCtx.getImageData(0, 0, 48, 16).data;
+                let h = 2166136261;
+                for (let i = 0; i < data.length; i += 16) {
+                    h ^= data[i];
+                    h = Math.imul(h, 16777619);
+                }
+                if (_presLastHash[sid] !== null && h !== _presLastHash[sid]) {
+                    _presSamples[sid].push(nowMs);
+                }
+                _presLastHash[sid] = h;
+            } catch (_) {}
+        }
+        const arr = _presSamples[sid];
+        while (arr.length && arr[0] < cutoff) arr.shift();
+        browserPresentationFps[sid] = (arr.length >= 2 && arr[arr.length - 1] > arr[0])
+            ? Math.round(((arr.length - 1) / ((arr[arr.length - 1] - arr[0]) / 1000)) * 100) / 100
+            : 0;
+    }
+    _presRafId = requestAnimationFrame(_presTick);
+}
+
+function _ensurePresLoop() {
+    if (_presRafId === null && document.visibilityState === 'visible' && activeWorkspace === 'vision' && (attachedMjpeg.cam1 || attachedMjpeg.cam2)) {
+        _presRafId = requestAnimationFrame(_presTick);
+    }
+}
+
 function parseModeValue(val) {
     const [resPart, fourccPart] = String(val || '1280x720@30|').split('|');
     const [wh, fpsStr] = resPart.split('@');
@@ -1014,12 +1085,17 @@ function detachMjpegStream(slotId) {
         img.removeAttribute('src');
     }
     attachedMjpeg[slotId] = false;
+    _presSamples[slotId].length = 0;
+    _presLastHash[slotId] = null;
+    browserPresentationFps[slotId] = 0;
+    if (!attachedMjpeg.cam1 && !attachedMjpeg.cam2) _stopPresLoop();
 }
 
 function detachAllMjpegStreams() {
     clearStreamRenewTimer();
     detachMjpegStream('cam1');
     detachMjpegStream('cam2');
+    _stopPresLoop();
 }
 
 function syncVisionStreams() {
@@ -1042,6 +1118,7 @@ function syncVisionStreams() {
                     if (!latest.running || attachedMjpeg[slotId]) return;
                     img.src = `/api/vision/${slotId}/stream.mjpg`;
                     attachedMjpeg[slotId] = true;
+                    _ensurePresLoop();
                 });
             }
         } else {
@@ -1082,7 +1159,9 @@ function renderSlotMetrics(slotId, st) {
     const el = byId(`${slotId}Metrics`);
     if (!el) return;
     const m = st.measured || {};
-    el.textContent = `Req: ${fmtCamConfig(st.requested)} | Neg: ${fmtCamConfig(st.negotiated)} | Meas: cap ${m.capture_fps ?? 0} fps (${m.capture_ms ?? 0} ms), proc ${m.process_fps ?? 0} fps (${m.infer_ms ?? 0} ms), enc=${m.jpeg_encodes ?? 0}`;
+    const mjpegFps = visionStatus.mjpeg?.delivered_fps?.[slotId] ?? 0;
+    const dispFps = browserPresentationFps[slotId] ?? 0;
+    el.textContent = `Req: ${fmtCamConfig(st.requested)} | Neg: ${fmtCamConfig(st.negotiated)} | Cap ${m.capture_fps ?? 0} fps | Prev ${m.preview_fps ?? 0}/${m.preview_fps_limit ?? 30} fps | MJPEG ${mjpegFps} fps | Disp ${dispFps} fps | Proc ${m.process_fps ?? 0} fps (${m.infer_ms ?? 0} ms) | Age ${m.frame_age_ms ?? 0} ms | Drop=${m.preview_dropped_frames ?? 0} RLim=${m.preview_rate_limited_frames ?? 0} Skip=${m.inference_skipped_frames ?? 0} Stale=${m.stale_results_dropped ?? 0} Enc=${m.jpeg_encodes ?? 0}`;
 }
 
 function modelStateBadgeClass(state) {
