@@ -61,3 +61,45 @@ def test_frame_source_folder(tmp_path):
     src.stop()
     assert f is not None and f.shape[:2] == (20, 30)
     assert not lc.FrameSource().start("folder", str(tmp_path / "nope"))
+
+
+def test_probe_cameras_restores_log_level_and_honors_skip_indices(monkeypatch):
+    import cv2
+    import pytest
+
+    logging_mod = cv2.utils.logging
+    original_level = logging_mod.getLogLevel()
+    probed = []
+
+    class _FakeCap:
+        def __init__(self, idx, *_args):
+            self.idx = idx
+            probed.append(idx)
+
+        def isOpened(self):
+            return self.idx == 2
+
+        def get(self, prop):
+            return 640 if prop == cv2.CAP_PROP_FRAME_WIDTH else 480
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(cv2, "VideoCapture", _FakeCap)
+    try:
+        found = lc.probe_cameras(max_index=4, skip_indices=(1,))
+        assert found == [(2, "640x480")]
+        assert 1 not in probed
+        assert probed == [0, 2, 3]
+        assert logging_mod.getLogLevel() == original_level
+
+        def _boom(*_args):
+            raise RuntimeError("boom")
+
+        monkeypatch.setattr(cv2, "VideoCapture", _boom)
+        with pytest.raises(RuntimeError, match="boom"):
+            lc.probe_cameras(max_index=2)
+        assert logging_mod.getLogLevel() == original_level
+    finally:
+        logging_mod.setLogLevel(original_level)
+

@@ -1073,6 +1073,9 @@ class UnifiedHmiServer(ThreadingHTTPServer):
             super().server_close()
 
 
+_CLIENT_DISCONNECT_ERRORS = (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, TimeoutError)
+
+
 class UnifiedHandler(BaseHTTPRequestHandler):
     def setup(self):
         self.request.settimeout(0.25)
@@ -1090,8 +1093,11 @@ class UnifiedHandler(BaseHTTPRequestHandler):
             "Content-Security-Policy",
             "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
         )
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        except _CLIENT_DISCONNECT_ERRORS:
+            return
 
     def log_message(self, *_args):
         pass
@@ -1125,8 +1131,11 @@ class UnifiedHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(csv_bytes)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.end_headers()
-            self.wfile.write(csv_bytes)
+            try:
+                self.end_headers()
+                self.wfile.write(csv_bytes)
+            except _CLIENT_DISCONNECT_ERRORS:
+                return
             return
         self.reply(404, {"error": "Unknown resource."})
 
@@ -1150,13 +1159,17 @@ class UnifiedHandler(BaseHTTPRequestHandler):
                 and self.headers.get_content_type() == "application/json"
             ):
                 raise ProtocolError("Invalid HMI request.")
-            body = json.loads(self.rfile.read(size))
+            try:
+                raw_body = self.rfile.read(size)
+            except _CLIENT_DISCONNECT_ERRORS:
+                return
+            body = json.loads(raw_body)
             if not isinstance(body, dict):
                 raise ProtocolError("Invalid HMI command.")
             result = self.server.dispatch_route(self.path, client, body)
-            return self.reply(200, result)
         except (ValueError, OSError) as error:
-            self.reply(409, {"error": str(error)})
+            return self.reply(409, {"error": str(error)})
+        return self.reply(200, result)
 
 
 def main():

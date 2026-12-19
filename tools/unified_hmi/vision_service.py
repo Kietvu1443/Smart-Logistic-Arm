@@ -42,6 +42,7 @@ class VisionService:
         self.cfg = cfg or load_config(self.root_dir / "config.yaml")
         self._detector_factory = detector_factory
         self._lock = RLock()
+        self._scan_lock = RLock()
 
         self.running = False
         self.source_kind = None   # "folder" | "synthetic" | "cam"
@@ -69,7 +70,16 @@ class VisionService:
         self._sim_qr_payload = "P001|HN"
 
     def scan_cameras(self):
-        return [{"index": idx, "resolution": res} for idx, res in probe_cameras()]
+        with self._scan_lock:
+            active_cam = None
+            with self._lock:
+                if self.running and self.source_kind == "cam" and isinstance(self.source_value, int):
+                    active_cam = (self.source_value, self.resolution or "active")
+            probed = list(probe_cameras(skip_indices=(active_cam[0],) if active_cam is not None else ()))
+            if active_cam is not None:
+                probed.append(active_cam)
+                probed.sort(key=lambda item: item[0])
+            return [{"index": idx, "resolution": res} for idx, res in probed]
 
     def list_models(self):
         models_dir = self.root_dir / "models"

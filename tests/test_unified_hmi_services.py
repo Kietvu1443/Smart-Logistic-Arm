@@ -145,3 +145,27 @@ def test_operations_service_fsm_fuzzy_gating_and_stop():
     assert ops.status()["fsm_state"] == "MANUAL"
     with pytest.raises(ProtocolError, match="E-STOPPED"):
         ops.single_step()
+
+
+def test_vision_scan_cameras_skips_active_camera_and_sorts(monkeypatch):
+    arb = HardwareArbiter()
+    vis = VisionService(arb)
+    captured = {}
+
+    def fake_probe(max_index=6, skip_indices=()):
+        captured["skip_indices"] = tuple(skip_indices)
+        return [(1, "640x480")]
+
+    monkeypatch.setattr("tools.unified_hmi.vision_service.probe_cameras", fake_probe)
+    vis.running = True
+    vis.source_kind = "cam"
+    vis.source_value = 0
+    vis.resolution = "1280x720"
+
+    cams = vis.scan_cameras()
+    assert captured["skip_indices"] == (0,)
+    assert cams == [
+        {"index": 0, "resolution": "1280x720"},
+        {"index": 1, "resolution": "640x480"},
+    ]
+

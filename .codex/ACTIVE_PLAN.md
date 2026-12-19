@@ -1,5 +1,12 @@
 # Active plan
 
+- Plan: [Unified HMI Camera Scan Timeout, OpenCV Warning Spam & Client Disconnect Fix](plans/2026-12-19-unified-hmi-camera-scan-disconnect.md)
+- Execution: Complete — client-disconnect double-fault fixed in `server.py`, OpenCV DSHOW warning spam quieted and active cam skipped in `live_core.py`/`vision_service.py`, `#visionScanCams`/`#visionStart` timeouts raised in `app.js`; verified `node --check` (exit 0) and `pytest` (`27 passed in 11.11s`).
+- Approval: User reported runtime traceback on 2026-12-19; formal plan approval none. Flashing, serial access, and hardware actuation remain unauthorized.
+- Next action: Restart `python.exe -m tools.unified_hmi` and verify physical webcam scan in browser (unverified offline).
+
+## Prior Persistent Hardware Profiles & Automatic Settings Restoration in Unified HMI
+
 - Plan: [Persistent Hardware Profiles & Automatic Settings Restoration in Unified HMI](plans/2026-12-18-unified-hmi-persistent-profiles.md)
 - Execution: Complete — `profile_store.py`, ACK-only persistence, 3-state Saved/Pending/Firmware-Confirmed sync table, "Apply Saved Profile" with readback skip, Export/Import/Reset, Vision/AI model prefs, and safety invariants verified (`17` Unified HMI + `27` frozen commissioning/asset tests + `node --check` + Playwright E2E).
 - Approval: User requested implementation on 2026-12-18; formal plan approval none. Flashing, serial access, and hardware actuation remain unauthorized.

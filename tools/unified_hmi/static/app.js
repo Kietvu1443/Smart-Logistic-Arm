@@ -985,18 +985,33 @@ byId('visionModelSelect').addEventListener('change', async () => {
     } catch (err) { note(err.message); }
 });
 byId('visionScanCams').addEventListener('click', async () => {
+    const btn = byId('visionScanCams');
+    const sel = byId('visionCamIndex');
+    const prevValue = sel.value;
+    btn.disabled = true;
+    note('Scanning cameras...');
     try {
-        const res = await post('/api/vision/cameras', {});
-        const sel = byId('visionCamIndex');
-        sel.replaceChildren(...(res.cameras || []).map(c => new Option(`Cam ${c.index} (${c.resolution})`, String(c.index))));
-        if (!sel.options.length) sel.add(new Option('No webcam found', '0'));
-    } catch (err) { note(err.message); }
+        const res = await post('/api/vision/cameras', {}, 15000);
+        const cams = res.cameras || [];
+        sel.replaceChildren(...cams.map(c => new Option(`Cam ${c.index} (${c.resolution})`, String(c.index))));
+        if (!sel.options.length) {
+            sel.add(new Option('No webcam found', '0'));
+            note('No webcam found.');
+        } else {
+            if (cams.some(c => String(c.index) === prevValue)) sel.value = prevValue;
+            note(`Found ${cams.length} camera(s).`);
+        }
+    } catch (err) {
+        note(err.message);
+    } finally {
+        btn.disabled = false;
+    }
 });
 byId('visionStart').addEventListener('click', async () => {
     try {
         const kind = byId('visionSourceKind').value;
         const value = kind === 'cam' ? Number(byId('visionCamIndex').value) : null;
-        visionStatus = await post('/api/vision/start', {kind, value}, 5000);
+        visionStatus = await post('/api/vision/start', {kind, value}, 10000);
         renderVision();
     } catch (err) { note(err.message); }
 });

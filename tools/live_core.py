@@ -73,14 +73,26 @@ def save_raw(frame, root, now=None):
     return path
 
 
-def probe_cameras(max_index=6):
+def probe_cameras(max_index=6, skip_indices=()):
     """[(index, 'WxH')] của các camera mở được (CAP_DSHOW trên Windows)."""
+    skip = set(skip_indices)
     found = []
-    for i in range(max_index):
-        cap = cv2.VideoCapture(i, cv2.CAP_DSHOW) if os.name == "nt" else cv2.VideoCapture(i)
-        if cap.isOpened():
-            found.append((i, "%dx%d" % (cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT))))
-        cap.release()
+    logging_mod = getattr(getattr(cv2, "utils", None), "logging", None)
+    prev_level = None
+    if logging_mod is not None and hasattr(logging_mod, "getLogLevel") and hasattr(logging_mod, "setLogLevel"):
+        prev_level = logging_mod.getLogLevel()
+        logging_mod.setLogLevel(logging_mod.LOG_LEVEL_ERROR)
+    try:
+        for i in range(max_index):
+            if i in skip:
+                continue
+            cap = cv2.VideoCapture(i, cv2.CAP_DSHOW) if os.name == "nt" else cv2.VideoCapture(i)
+            if cap.isOpened():
+                found.append((i, "%dx%d" % (cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT))))
+            cap.release()
+    finally:
+        if prev_level is not None:
+            logging_mod.setLogLevel(prev_level)
     return found
 
 

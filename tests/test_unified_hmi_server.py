@@ -474,3 +474,97 @@ def test_unified_j5_direct_gripper_mode_gating_non_actuating_and_ui(tmp_path):
     assert "j5MotionModeBadge" in app_js and "j5MotionModeHint" in app_js
     assert "teach_j5_mode" in i18n_js and "teach_j5_scurve" in i18n_js and "teach_j5_direct" in i18n_js
 
+
+def test_client_disconnect_during_slow_post_does_not_raise_or_double_reply(tmp_path, monkeypatch):
+    import socket
+    import struct
+    from threading import Event
+
+    client = str(uuid4())
+    errors = []
+    scan_started = Event()
+    scan_done = Event()
+    with UnifiedHmiServer(
+        0,
+        scenarios_dir=tmp_path / "scenarios",
+        state_dir=tmp_path / "state",
+    ) as srv:
+        orig_handle_error = srv.handle_error
+
+        def spy_handle_error(request, client_address):
+            errors.append((request, client_address))
+            orig_handle_error(request, client_address)
+
+        srv.handle_error = spy_handle_error
+
+        def slow_scan():
+            scan_started.set()
+            sleep(0.15)
+            scan_done.set()
+            return [{"index": 0, "resolution": "640x480"}]
+
+        monkeypatch.setattr(srv.vision, "scan_cameras", slow_scan)
+        http_thread = Thread(target=srv.serve_forever, daemon=True)
+        http_thread.start()
+        try:
+            body = b"{}"
+            req_bytes = (
+                f"POST /api/vision/cameras HTTP/1.1\r\n"
+                f"Host: {srv.host}\r\n"
+                f"Origin: http://{srv.host}\r\n"
+                f"Content-Type: application/json\r\n"
+                f"Content-Length: {len(body)}\r\n"
+                f"X-HMI-Token: {srv.token}\r\n"
+                f"X-HMI-Client: {client}\r\n"
+                f"Connection: close\r\n"
+                f"\r\n"
+            ).encode("ascii") + body
+
+            sock = socket.create_connection(("127.0.0.1", srv.server_port), timeout=2.0)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            sock.sendall(req_bytes)
+            assert scan_started.wait(timeout=2.0)
+            sock.close()
+            assert scan_done.wait(timeout=2.0)
+
+            sleep(0.15)
+            assert errors == []
+
+            # Normal POST still returns 200
+            req_ok = Request(
+                f"http://{srv.host}/api/system/status",
+                data=b"{}",
+                headers={
+                    "Host": srv.host,
+                    "Origin": f"http://{srv.host}",
+                    "Content-Type": "application/json",
+                    "X-HMI-Token": srv.token,
+                    "X-HMI-Client": client,
+                },
+                method="POST",
+            )
+            with urlopen(req_ok, timeout=2) as resp:
+                assert resp.status == 200
+
+            # Domain/unknown route error still returns 409 JSON
+            req_bad = Request(
+                f"http://{srv.host}/api/does-not-exist",
+                data=b"{}",
+                headers={
+                    "Host": srv.host,
+                    "Origin": f"http://{srv.host}",
+                    "Content-Type": "application/json",
+                    "X-HMI-Token": srv.token,
+                    "X-HMI-Client": client,
+                },
+                method="POST",
+            )
+            with pytest.raises(HTTPError) as exc:
+                urlopen(req_bad, timeout=2)
+            assert exc.value.code == 409
+            assert "error" in json.loads(exc.value.read().decode("utf-8"))
+        finally:
+            srv.shutdown()
+            http_thread.join(timeout=1.0)
+
+
