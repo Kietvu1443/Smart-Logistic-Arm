@@ -131,27 +131,6 @@
                     </div>
                 </div>
             </div>
-            <div class="card">
-                <div class="card-header">
-                    <h3 class="card-title" data-i18n="hw_profile_title">Hardware Profile &amp; Sync (.kilo-hmi/hardware.json)</h3>
-                    <div class="row">
-                        <button id="applySavedProfileBtn" class="btn btn-sm btn-primary" type="button" disabled data-i18n="hw_apply_profile">Apply Saved Profile</button>
-                        <button id="exportProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_export_profile">Export Profile</button>
-                        <button id="importProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_import_profile">Import Profile</button>
-                        <input id="importProfileFile" type="file" accept=".json,application/json" hidden>
-                        <button id="resetProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_reset_profile">Reset to Defaults</button>
-                    </div>
-                </div>
-                <div id="profileApplySummary" class="note mono">Saved profile loaded. Connect and verify safety prerequisites before applying.</div>
-                <div style="overflow:auto;margin-top:6px;">
-                    <table class="data-table">
-                        <thead>
-                            <tr><th>Parameter</th><th>Saved</th><th>Pending</th><th>Firmware-Confirmed</th><th>State</th></tr>
-                        </thead>
-                        <tbody id="profileStateTable"></tbody>
-                    </table>
-                </div>
-            </div>
         </section>
 
         <!-- WORKSPACE 2: ROBOT TEACHING (IDE 3-PANEL) -->
@@ -348,109 +327,131 @@
                     </div>
                 </aside>
             </div>
-            <div class="card">
-                <div class="card-header">
-                    <h3 class="card-title" data-i18n="hw_profile_title">Hardware Profile &amp; Sync (.kilo-hmi/hardware.json)</h3>
-                    <div class="row">
-                        <button id="applySavedProfileBtn" class="btn btn-sm btn-primary" type="button" disabled data-i18n="hw_apply_profile">Apply Saved Profile</button>
-                        <button id="exportProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_export_profile">Export Profile</button>
-                        <button id="importProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_import_profile">Import Profile</button>
-                        <input id="importProfileFile" type="file" accept=".json,application/json" hidden>
-                        <button id="resetProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_reset_profile">Reset to Defaults</button>
-                    </div>
-                </div>
-                <div id="profileApplySummary" class="note mono">Saved profile loaded. Connect and verify safety prerequisites before applying.</div>
-                <div style="overflow:auto;margin-top:6px;">
-                    <table class="data-table">
-                        <thead>
-                            <tr><th>Parameter</th><th>Saved</th><th>Pending</th><th>Firmware-Confirmed</th><th>State</th></tr>
-                        </thead>
-                        <tbody id="profileStateTable"></tbody>
-                    </table>
-                </div>
-            </div>
         </section>
 
         <!-- WORKSPACE 3: VISION & QR (DUAL FIXED-ROLE CAMERAS) -->
         <section id="ws-vision" class="workspace">
-            <div class="card">
-                <div class="card-header">
-                    <h2 class="card-title" data-i18n="vis_title">Dual-Camera Vision &amp; QR Inspection</h2>
-                    <div class="row">
+            <div class="card vision-toolbar-card">
+                <div class="vision-toolbar">
+                    <div class="row" style="gap:8px;flex-wrap:wrap;">
+                        <h2 class="card-title" data-i18n="vis_title">Dual-Camera Vision &amp; QR Inspection</h2>
+                        <button id="visionScanCams" class="btn btn-sm" type="button" data-i18n="vis_scan_cams">Scan Cameras</button>
+                        <button id="visionStopAll" class="btn btn-sm" type="button" data-i18n="vis_stop_all">Stop Both</button>
+                        <button id="visionCapToggle" class="btn btn-sm" type="button" aria-expanded="false" aria-controls="visionCapDrawer">
+                            <span data-i18n="vis_caps_toggle">Camera Capabilities</span> <span id="visionCapCount">(0)</span> <span id="visionCapCaret">▸</span>
+                        </button>
+                    </div>
+                    <div class="row" style="gap:8px;flex-wrap:wrap;">
                         <span id="visionMjpegStats" class="note mono">MJPEG: 0/6</span>
                         <span id="visionProvenance" class="badge badge-disconnected">DISCONNECTED</span>
                     </div>
                 </div>
-                <div class="row">
-                    <button id="visionScanCams" class="btn btn-sm" type="button">Scan Camera Capabilities</button>
-                    <button id="visionStopAll" class="btn btn-sm" type="button">Stop Both</button>
-                    <span class="note">Fixed roles: Cam 1 = Parcel Inspection (YOLO + Tracker + Advisory PatchCore, No QR) · Cam 2 = QR Only (No YOLO/PatchCore)</span>
-                </div>
-                <div style="overflow:auto;margin-top:6px;">
-                    <table class="data-table">
-                        <thead><tr><th>Index</th><th>Backend</th><th>Default</th><th>Supported Modes (W×H @ FPS / FourCC)</th><th>Active Slot</th></tr></thead>
-                        <tbody id="visionCapBody"><tr><td colspan="5" class="note">Click "Scan Camera Capabilities" to enumerate real device modes.</td></tr></tbody>
-                    </table>
+                <div id="visionCapDrawer" class="vision-cap-drawer" hidden>
+                    <div class="note" style="margin-bottom:4px;">Fixed roles: Cam 1 = Parcel Inspection (YOLO + Tracker + Advisory PatchCore, No QR) · Cam 2 = QR Only (No YOLO/PatchCore)</div>
+                    <div style="overflow:auto;">
+                        <table class="data-table">
+                            <thead><tr><th>Index</th><th>Backend</th><th>Default</th><th>Supported Modes (W×H @ FPS / FourCC)</th><th>Active Slot</th></tr></thead>
+                            <tbody id="visionCapBody"><tr><td colspan="5" class="note">Click "Scan Cameras" to enumerate real device modes.</td></tr></tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
 
-            <div class="grid-2">
+            <div class="vision-grid">
                 <!-- CAM 1: PARCEL INSPECTION -->
-                <div class="card" id="cam1Card">
-                    <div class="card-header">
+                <div class="card vision-card" id="cam1Card">
+                    <div class="card-header vision-card-header">
                         <h3 class="card-title" data-i18n="vis_cam1_title">Cam 1 · Parcel Inspection</h3>
-                        <div class="row">
+                        <div class="row" style="gap:6px;">
                             <span class="badge badge-disconnected">NO QR</span>
                             <span id="cam1Provenance" class="badge badge-disconnected">DISCONNECTED</span>
                         </div>
                     </div>
-                    <div class="row">
-                        <select id="cam1SourceKind">
+
+                    <div id="cam1FaultBanner" class="fault-banner" role="alert" hidden></div>
+
+                    <div class="row vision-ctrl-row">
+                        <select id="cam1SourceKind" aria-label="Cam 1 source">
                             <option value="synthetic">Synthetic Moving Parcel</option>
                             <option value="folder">Image Folder (dataset/raw/box)</option>
                             <option value="cam">Real Webcam</option>
                         </select>
-                        <select id="cam1CamIndex" style="display:none;"><option value="0">Camera 0</option></select>
-                        <select id="cam1ModeSelect" aria-label="Cam 1 mode">
-                            <option value="1280x720@30|">1280×720 @ 30</option>
-                            <option value="640x480@30|">640×480 @ 30</option>
-                            <option value="1920x1080@30|">1920×1080 @ 30</option>
-                        </select>
+                        <select id="cam1CamIndex" style="display:none;" aria-label="Cam 1 webcam index"><option value="0">Camera 0</option></select>
                         <button id="cam1Start" class="btn btn-sm btn-primary" type="button">Start</button>
                         <button id="cam1Stop" class="btn btn-sm" type="button">Stop</button>
-                        <button id="cam1Step" class="btn btn-sm" type="button">Single Frame</button>
+                        <span class="vision-inline-stat note mono"><span data-i18n="vis_stream_fps">Stream FPS</span>: <strong id="cam1StreamFps">—</strong> · <span data-i18n="vis_frame_age">Frame Age</span>: <strong id="cam1FrameAge">—</strong></span>
                     </div>
-                    <div class="row" style="flex-wrap:wrap;">
-                        <label class="row"><input id="cam1UseYolo" type="checkbox"> Load YOLO</label>
+
+                    <div class="row vision-ai-row">
+                        <label class="row" style="gap:4px;"><input id="cam1UseYolo" type="checkbox"> YOLO</label>
                         <span id="cam1YoloState" class="badge badge-disconnected">UNLOADED</span>
-                        <label class="row"><span data-i18n="vis_model_label">AI Model</span> <select id="cam1ModelSelect" class="hmi-input" aria-label="Cam 1 AI Model"><option value="models/best_v2.pt">models/best_v2.pt</option></select></label>
-                        <label class="row">Conf <input id="cam1Conf" type="range" min="0.05" max="0.95" step="0.05" value="0.25"><span id="cam1ConfVal" class="mono">0.25</span></label>
-                        <label class="row"><input id="cam1Mirror" type="checkbox"> Mirror</label>
+                        <label class="row" style="gap:4px;"><input id="cam1PatchcoreEnable" type="checkbox"> <span data-i18n="vis_pc_load">Load PatchCore</span></label>
+                        <span id="cam1PatchcoreState" class="badge badge-disconnected">UNLOADED</span>
+                        <span id="cam1TrackChip" class="badge badge-neutral mono">TRK: none</span>
+                        <button id="cam1AdvToggle" class="btn btn-sm vision-adv-btn" type="button" aria-expanded="false" aria-controls="cam1AdvDrawer">
+                            <span data-i18n="vis_advanced">Advanced</span> <span id="cam1AdvCaret">▸</span>
+                        </button>
                     </div>
                     <div id="cam1YoloError" class="note mono" style="display:none;color:#ff8080;"></div>
-                    <div class="row note mono" style="flex-wrap:wrap;">
-                        <label class="row">Mode <select id="cam1MatchMode" class="hmi-input">
-                            <option value="iou_or_disp">IoU or Disp</option>
-                            <option value="iou_and_disp">IoU and Disp</option>
-                            <option value="iou_only">IoU only</option>
-                        </select></label>
-                        <label class="row">Frames <input id="cam1MinFrames" class="hmi-input" type="number" min="1" max="30" value="3" style="width:52px;"></label>
-                        <label class="row">Elapsed(s) <input id="cam1MinElapsed" class="hmi-input" type="number" min="0" max="10" step="0.05" value="0.15" style="width:62px;"></label>
-                        <label class="row">IoU <input id="cam1MinIou" class="hmi-input" type="number" min="0" max="1" step="0.05" value="0.35" style="width:60px;"></label>
-                        <label class="row">Disp <input id="cam1MaxDisp" class="hmi-input" type="number" min="0" max="2" step="0.05" value="0.25" style="width:60px;"></label>
-                        <button id="cam1ApplyTracker" class="btn btn-sm" type="button">Apply Tracker</button>
-                    </div>
-                    <div class="notice-box" style="padding:6px 8px;display:flex;flex-direction:column;gap:6px;">
-                        <div class="row" style="flex-wrap:wrap;justify-content:space-between;">
-                            <div class="row" style="flex-wrap:wrap;">
-                                <span class="badge badge-warn">EXPERIMENTAL / PROVISIONAL</span>
-                                <span id="cam1PatchcoreState" class="badge badge-disconnected">UNLOADED</span>
-                                <span id="cam1PatchcoreVerdict" class="badge badge-disconnected">IDLE</span>
+
+                    <div class="vision-preview"><img id="cam1Frame" alt="Cam 1 parcel inspection stream"></div>
+
+                    <div class="vision-result-panel">
+                        <div class="current-status-row">
+                            <div class="row" style="gap:6px;flex-wrap:wrap;min-width:0;">
+                                <span class="status-label" data-i18n="vis_current_status">Current</span>
+                                <span id="cam1PatchcoreVerdict" class="badge badge-neutral">NO PARCEL</span>
+                                <span id="cam1CurrentMeta" class="note mono">—</span>
                             </div>
-                            <span class="note" data-i18n="vis_pc_advisory">Advisory-only visual inspection; not wired to Brain, Operations, or actuation.</span>
+                            <div class="row" style="gap:6px;flex-wrap:wrap;">
+                                <button id="cam1PatchcoreInspect" class="btn btn-sm" type="button" data-i18n="vis_pc_inspect">Inspect Now</button>
+                                <span class="badge badge-warn">EXPERIMENTAL / PROVISIONAL</span>
+                            </div>
                         </div>
-                        <div class="row" style="flex-wrap:wrap;">
-                            <label class="row"><input id="cam1PatchcoreEnable" type="checkbox"> <span data-i18n="vis_pc_load">Load PatchCore</span></label>
+                        <div id="cam1LastPanel" class="last-panel">
+                            <div class="patchcore-heatmap">
+                                <img id="cam1PatchcoreHeatmap" alt="PatchCore anomaly heatmap (Cam 1 advisory)" style="display:none;">
+                                <span id="cam1PatchcoreHeatmapEmpty" class="note">—</span>
+                            </div>
+                            <div class="last-panel-text">
+                                <div class="row" style="gap:6px;justify-content:space-between;flex-wrap:wrap;">
+                                    <span class="status-label" data-i18n="vis_last_inspection">Last Inspection</span>
+                                    <span class="note" style="font-size:11px;" data-i18n="vis_pc_advisory">Advisory-only visual inspection; not wired to Brain, Operations, or actuation.</span>
+                                </div>
+                                <div id="cam1LastSummary" class="note mono" data-i18n="vis_last_none">No inspection recorded yet.</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="cam1AdvDrawer" class="vision-adv-drawer" hidden>
+                        <div class="row" style="flex-wrap:wrap;gap:6px;">
+                            <select id="cam1ModeSelect" aria-label="Cam 1 mode">
+                                <option value="1280x720@30|">1280×720 @ 30</option>
+                                <option value="640x480@30|">640×480 @ 30</option>
+                                <option value="1920x1080@30|">1920×1080 @ 30</option>
+                            </select>
+                            <button id="cam1Step" class="btn btn-sm" type="button">Single Frame</button>
+                            <label class="row"><input id="cam1Mirror" type="checkbox"> Mirror</label>
+                            <span class="note mono"><span data-i18n="vis_display_fps">Estimated Display FPS</span>: <strong id="cam1EstDispFps">—</strong></span>
+                        </div>
+                        <div class="row" style="flex-wrap:wrap;gap:6px;">
+                            <label class="row"><span data-i18n="vis_model_label">AI Model</span> <select id="cam1ModelSelect" class="hmi-input" aria-label="Cam 1 AI Model"><option value="models/best_v2.pt">models/best_v2.pt</option></select></label>
+                            <label class="row">Conf <input id="cam1Conf" type="range" min="0.05" max="0.95" step="0.05" value="0.25"><span id="cam1ConfVal" class="mono">0.25</span></label>
+                        </div>
+                        <div class="row note mono" style="flex-wrap:wrap;gap:6px;">
+                            <label class="row">Mode <select id="cam1MatchMode" class="hmi-input">
+                                <option value="iou_or_disp">IoU or Disp</option>
+                                <option value="iou_and_disp">IoU and Disp</option>
+                                <option value="iou_only">IoU only</option>
+                            </select></label>
+                            <label class="row">Frames <input id="cam1MinFrames" class="hmi-input" type="number" min="1" max="30" value="3" style="width:52px;"></label>
+                            <label class="row">Elapsed(s) <input id="cam1MinElapsed" class="hmi-input" type="number" min="0" max="10" step="0.05" value="0.15" style="width:62px;"></label>
+                            <label class="row">IoU <input id="cam1MinIou" class="hmi-input" type="number" min="0" max="1" step="0.05" value="0.35" style="width:60px;"></label>
+                            <label class="row">Disp <input id="cam1MaxDisp" class="hmi-input" type="number" min="0" max="2" step="0.05" value="0.25" style="width:60px;"></label>
+                            <label class="row"><span data-i18n="vis_grace_ms">Track-Loss Grace (ms)</span> <input id="cam1TrackLossGraceMs" class="hmi-input" type="number" min="0" max="10000" step="100" value="1000" style="width:72px;"></label>
+                            <button id="cam1ApplyTracker" class="btn btn-sm" type="button">Apply Tracker</button>
+                        </div>
+                        <div class="row" style="flex-wrap:wrap;gap:6px;">
                             <select id="cam1PatchcoreModel" class="hmi-input" aria-label="Cam 1 PatchCore Model">
                                 <option value="models/patchcore/patchcore_shared_v1.pt">patchcore_shared_v1</option>
                             </select>
@@ -470,97 +471,94 @@
                                     <option value="manual">manual</option>
                                 </select>
                             </label>
-                            <button id="cam1PatchcoreInspect" class="btn btn-sm" type="button" data-i18n="vis_pc_inspect">Inspect Now</button>
                         </div>
-                        <div class="row" style="align-items:flex-start;gap:8px;flex-wrap:wrap;">
-                            <div class="patchcore-heatmap">
-                                <img id="cam1PatchcoreHeatmap" alt="PatchCore anomaly heatmap (Cam 1 advisory)" style="display:none;">
-                                <span id="cam1PatchcoreHeatmapEmpty" class="note">No heatmap yet</span>
-                            </div>
-                            <div id="cam1PatchcoreMetrics" class="note mono" style="flex:1;min-width:180px;">Score: — | Thr: — | Policy: margin=0.08, 256px</div>
-                        </div>
+                        <div id="cam1PatchcoreMetrics" class="note mono">Score: — | Thr: — | Policy: margin=0.08, 256px</div>
+                        <div id="cam1Metrics" class="note mono vision-metrics">Req: — | Neg: — | Meas: —</div>
+                        <div id="cam1TrackStatus" class="note mono">Track: inactive</div>
+                        <table class="data-table">
+                            <thead><tr><th>Class</th><th>Conf</th><th>Center (cx, cy)</th><th>Size</th></tr></thead>
+                            <tbody id="cam1DetBody"></tbody>
+                        </table>
                     </div>
-                    <div class="vision-preview"><img id="cam1Frame" alt="Cam 1 parcel inspection stream"></div>
-                    <div id="cam1Metrics" class="note mono vision-metrics">Req: — | Neg: — | Meas: —</div>
-                    <div id="cam1TrackStatus" class="note mono">Track: inactive</div>
-                    <table class="data-table">
-                        <thead><tr><th>Class</th><th>Conf</th><th>Center (cx, cy)</th><th>Size</th></tr></thead>
-                        <tbody id="cam1DetBody"></tbody>
-                    </table>
                 </div>
 
                 <!-- CAM 2: QR SCANNER ONLY -->
-                <div class="card" id="cam2Card">
-                    <div class="card-header">
+                <div class="card vision-card" id="cam2Card">
+                    <div class="card-header vision-card-header">
                         <h3 class="card-title" data-i18n="vis_cam2_title">Cam 2 · QR Scanner Only</h3>
-                        <div class="row">
+                        <div class="row" style="gap:6px;">
                             <span class="badge badge-sim">QR ONLY · NO YOLO/PATCHCORE</span>
                             <span id="cam2Provenance" class="badge badge-disconnected">DISCONNECTED</span>
                         </div>
                     </div>
-                    <div class="row">
-                        <select id="cam2SourceKind">
+
+                    <div id="cam2FaultBanner" class="fault-banner" role="alert" hidden></div>
+
+                    <div class="row vision-ctrl-row">
+                        <select id="cam2SourceKind" aria-label="Cam 2 source">
                             <option value="synthetic">Synthetic QR Parcel</option>
                             <option value="folder">Image Folder (dataset/raw/box)</option>
                             <option value="cam">Real Webcam</option>
                         </select>
-                        <select id="cam2CamIndex" style="display:none;"><option value="1">Camera 1</option></select>
-                        <select id="cam2ModeSelect" aria-label="Cam 2 mode">
-                            <option value="1280x720@30|">1280×720 @ 30</option>
-                            <option value="640x480@30|">640×480 @ 30</option>
-                            <option value="1920x1080@30|">1920×1080 @ 30</option>
-                        </select>
+                        <select id="cam2CamIndex" style="display:none;" aria-label="Cam 2 webcam index"><option value="1">Camera 1</option></select>
                         <button id="cam2Start" class="btn btn-sm btn-primary" type="button">Start</button>
                         <button id="cam2Stop" class="btn btn-sm" type="button">Stop</button>
-                        <button id="cam2Step" class="btn btn-sm" type="button">Single Frame</button>
+                        <span class="vision-inline-stat note mono"><span data-i18n="vis_stream_fps">Stream FPS</span>: <strong id="cam2StreamFps">—</strong> · <span data-i18n="vis_frame_age">Frame Age</span>: <strong id="cam2FrameAge">—</strong></span>
                     </div>
-                    <div class="row">
-                        <label class="row"><input id="cam2Mirror" type="checkbox"> Mirror</label>
-                        <span>Sim QR: <input id="cam2SimQr" class="hmi-input" type="text" value="P001|HN"></span>
-                        <button id="cam2ApplySimQr" class="btn btn-sm" type="button">Set Sim QR</button>
+
+                    <div class="row vision-ai-row">
+                        <span class="note" data-i18n="vis_qr_diag_label">QR Decoder Status</span>
+                        <span id="cam2QrQuality" class="badge badge-neutral">GOOD</span>
+                        <button id="cam2AdvToggle" class="btn btn-sm vision-adv-btn" type="button" aria-expanded="false" aria-controls="cam2AdvDrawer">
+                            <span data-i18n="vis_advanced">Advanced</span> <span id="cam2AdvCaret">▸</span>
+                        </button>
                     </div>
-                    <div class="row" style="gap:8px;flex-wrap:wrap;">
-                        <label class="row" style="font-size:12px;"><span data-i18n="vis_qr_rate_cap">QR Cap (Hz)</span>:
-                            <input id="cam2QrFpsLimit" class="hmi-input" type="number" min="1" max="30" step="1" value="10" style="width:62px;">
-                        </label>
-                        <label class="row" style="font-size:12px;"><span data-i18n="vis_qr_budget">Budget (ms)</span>:
-                            <input id="cam2QrBudgetMs" class="hmi-input" type="number" min="10" max="250" step="5" value="80" style="width:68px;">
-                        </label>
-                        <button id="cam2ApplyQrCfg" class="btn btn-sm" type="button" data-i18n="vis_qr_apply">Apply QR</button>
-                    </div>
+
                     <div class="vision-preview"><img id="cam2Frame" alt="Cam 2 QR scanner stream"></div>
-                    <div id="cam2Metrics" class="note mono vision-metrics">Req: — | Neg: — | Meas: —</div>
-                    <div class="row" style="justify-content:space-between;margin-top:4px;">
-                        <span class="note" style="font-size:12px;" data-i18n="vis_qr_diag_label">QR Decoder Status</span>
-                        <div class="row" style="gap:6px;">
-                            <span id="cam2QrStatus" class="badge badge-disconnected">QR_NOT_FOUND</span>
-                            <span id="cam2QrQuality" class="badge badge-disconnected">GOOD</span>
+
+                    <div class="vision-result-panel">
+                        <div class="current-status-row">
+                            <div class="row" style="gap:6px;flex-wrap:wrap;min-width:0;">
+                                <span class="status-label" data-i18n="vis_qr_current">Current QR</span>
+                                <span id="cam2QrStatus" class="badge badge-neutral">NO QR IN VIEW</span>
+                            </div>
+                        </div>
+                        <div id="cam2QrList" class="mono qr-payload-box">—</div>
+                        <div id="cam2QrLastPanel" class="last-panel qr-last-panel">
+                            <div class="last-panel-text">
+                                <span class="status-label" data-i18n="vis_qr_last_decoded">Last Decoded</span>
+                                <div id="cam2QrLast" class="note mono" data-i18n="vis_qr_last_none">No QR decoded yet.</div>
+                            </div>
                         </div>
                     </div>
-                    <div id="cam2QrDiag" class="note mono" style="font-size:11px;">method=— | lat=— | overruns=0 | cooldown=0 | backlog=0</div>
-                    <div class="card-header" style="padding:4px 0;"><h4 class="card-title" style="font-size:12px;">Decoded QR Payloads</h4></div>
-                    <div id="cam2QrList" class="mono" style="font-size:12px;">No QR decoded yet.</div>
-                </div>
-            </div>
-            <div class="card">
-                <div class="card-header">
-                    <h3 class="card-title" data-i18n="hw_profile_title">Hardware Profile &amp; Sync (.kilo-hmi/hardware.json)</h3>
-                    <div class="row">
-                        <button id="applySavedProfileBtn" class="btn btn-sm btn-primary" type="button" disabled data-i18n="hw_apply_profile">Apply Saved Profile</button>
-                        <button id="exportProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_export_profile">Export Profile</button>
-                        <button id="importProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_import_profile">Import Profile</button>
-                        <input id="importProfileFile" type="file" accept=".json,application/json" hidden>
-                        <button id="resetProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_reset_profile">Reset to Defaults</button>
+
+                    <div id="cam2AdvDrawer" class="vision-adv-drawer" hidden>
+                        <div class="row" style="flex-wrap:wrap;gap:6px;">
+                            <select id="cam2ModeSelect" aria-label="Cam 2 mode">
+                                <option value="1280x720@30|">1280×720 @ 30</option>
+                                <option value="640x480@30|">640×480 @ 30</option>
+                                <option value="1920x1080@30|">1920×1080 @ 30</option>
+                            </select>
+                            <button id="cam2Step" class="btn btn-sm" type="button">Single Frame</button>
+                            <label class="row"><input id="cam2Mirror" type="checkbox"> Mirror</label>
+                            <span class="note mono"><span data-i18n="vis_display_fps">Estimated Display FPS</span>: <strong id="cam2EstDispFps">—</strong></span>
+                        </div>
+                        <div class="row" style="flex-wrap:wrap;gap:6px;">
+                            <span>Sim QR: <input id="cam2SimQr" class="hmi-input" type="text" value="P001|HN"></span>
+                            <button id="cam2ApplySimQr" class="btn btn-sm" type="button">Set Sim QR</button>
+                        </div>
+                        <div class="row" style="gap:8px;flex-wrap:wrap;">
+                            <label class="row" style="font-size:12px;"><span data-i18n="vis_qr_rate_cap">QR Cap (Hz)</span>:
+                                <input id="cam2QrFpsLimit" class="hmi-input" type="number" min="1" max="30" step="1" value="10" style="width:62px;">
+                            </label>
+                            <label class="row" style="font-size:12px;"><span data-i18n="vis_qr_budget">Budget (ms)</span>:
+                                <input id="cam2QrBudgetMs" class="hmi-input" type="number" min="10" max="250" step="5" value="80" style="width:68px;">
+                            </label>
+                            <button id="cam2ApplyQrCfg" class="btn btn-sm" type="button" data-i18n="vis_qr_apply">Apply QR</button>
+                        </div>
+                        <div id="cam2Metrics" class="note mono vision-metrics">Req: — | Neg: — | Meas: —</div>
+                        <div id="cam2QrDiag" class="note mono" style="font-size:11px;">method=— | lat=— | overruns=0 | cooldown=0 | backlog=0</div>
                     </div>
-                </div>
-                <div id="profileApplySummary" class="note mono">Saved profile loaded. Connect and verify safety prerequisites before applying.</div>
-                <div style="overflow:auto;margin-top:6px;">
-                    <table class="data-table">
-                        <thead>
-                            <tr><th>Parameter</th><th>Saved</th><th>Pending</th><th>Firmware-Confirmed</th><th>State</th></tr>
-                        </thead>
-                        <tbody id="profileStateTable"></tbody>
-                    </table>
                 </div>
             </div>
         </section>
@@ -609,27 +607,6 @@
                     <div class="card-header"><h3 class="card-title">60s Rolling Window Stats</h3></div>
                     <div id="scaleStats" class="mono" style="font-size:13px;">No samples yet.</div>
                     <div id="scaleLastMsg" class="note mono"></div>
-                </div>
-            </div>
-            <div class="card">
-                <div class="card-header">
-                    <h3 class="card-title" data-i18n="hw_profile_title">Hardware Profile &amp; Sync (.kilo-hmi/hardware.json)</h3>
-                    <div class="row">
-                        <button id="applySavedProfileBtn" class="btn btn-sm btn-primary" type="button" disabled data-i18n="hw_apply_profile">Apply Saved Profile</button>
-                        <button id="exportProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_export_profile">Export Profile</button>
-                        <button id="importProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_import_profile">Import Profile</button>
-                        <input id="importProfileFile" type="file" accept=".json,application/json" hidden>
-                        <button id="resetProfileBtn" class="btn btn-sm" type="button" data-i18n="hw_reset_profile">Reset to Defaults</button>
-                    </div>
-                </div>
-                <div id="profileApplySummary" class="note mono">Saved profile loaded. Connect and verify safety prerequisites before applying.</div>
-                <div style="overflow:auto;margin-top:6px;">
-                    <table class="data-table">
-                        <thead>
-                            <tr><th>Parameter</th><th>Saved</th><th>Pending</th><th>Firmware-Confirmed</th><th>State</th></tr>
-                        </thead>
-                        <tbody id="profileStateTable"></tbody>
-                    </table>
                 </div>
             </div>
         </section>
@@ -772,12 +749,12 @@
     </div>
 
     <!-- BOTTOM RESIZABLE SERIAL / EVENT MONITOR DOCK -->
-    <section id="monitorDock" class="monitor-dock">
+    <section id="monitorDock" class="monitor-dock collapsed">
         <div class="resizer-h" id="monitorResizeHandle" title="Resize monitor dock"></div>
         <div class="monitor-head">
             <div class="row">
                 <strong data-i18n="dock_title">Serial &amp; Event Monitor</strong>
-                <span id="monitorSummary" class="note mono">TX 0 · RX 0 · ERR 0</span>
+                <span id="monitorSummary" class="note mono">TX <span id="monTxCount">0</span> · RX <span id="monRxCount">0</span> · <span id="monErrBadge" class="mon-err-pill">ERR 0</span></span>
             </div>
             <div class="row">
                 <select id="logFilter" aria-label="Log filter">
@@ -790,7 +767,7 @@
                 <button id="logPause" class="btn btn-sm" type="button">Pause</button>
                 <button id="logClear" class="btn btn-sm" type="button">Clear</button>
                 <button id="logExport" class="btn btn-sm" type="button">Export</button>
-                <button id="dockCollapseBtn" class="btn btn-sm" type="button">▼</button>
+                <button id="dockCollapseBtn" class="btn btn-sm" type="button" aria-label="Toggle monitor dock">▲</button>
             </div>
         </div>
         <div class="monitor-body">

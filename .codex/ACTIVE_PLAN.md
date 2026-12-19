@@ -1,9 +1,9 @@
 # Active plan
 
 - Plan: [Unified HMI Vision Tab Layout Redesign & Read-Only Status Fields](plans/2026-12-19-vision-tab-layout-redesign.md)
-- Execution: **In Progress** — Phase 1 (Commit 1) complete (`41 passed` on HMI/QR tests; `live_core.py` and `stable_tracker.py` untouched); starting Phase 2 (Commit 2: frontend redesign, duplicate Hardware Profile removal, i18n, Chrome CDP verification).
+- Execution: **Complete** — Phase 1 (Commit 1 `4e61a6b`) and Phase 2 (Commit 2) complete (`node --check` exit `0`, offline `pytest` `41 passed`, headless Chrome CDP `ALL_CDP_CHECKS_PASSED` with 4 screenshots inspected; `live_core.py` and `stable_tracker.py` untouched). **SYNTHETIC** verified; **HARDWARE** unverified.
 - Approval: Approved on 2026-12-19 for addendum, Option B Cam 2 read-only fields, removal of all 4 duplicate Hardware Profile cards (canonical card in `ws-hardware`), strict 500 ms continuous TTL, and final adjustments. Separate from Phase 4A/4B; no new packages; no hardware actuation/flashing/serial.
-- Next action: Implement and verify Commit 1 (`tools/unified_hmi/vision_service.py` + `tests/test_unified_hmi_services.py`), then Commit 2 (frontend + Chrome CDP verification + screenshots), report `SYNTHETIC` vs `HARDWARE`, and STOP for review.
+- Next action: STOP for review. Do not push or run hardware actions without explicit authorization.
 
 ## Prior Dual-Camera Vision Upgrade (Cam 1 Inspection + Cam 2 QR)
 

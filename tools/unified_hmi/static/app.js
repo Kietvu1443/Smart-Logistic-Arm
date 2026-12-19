@@ -1,4 +1,4 @@
-import {applyLanguage} from '/i18n.js';
+import {applyLanguage, t} from '/i18n.js';
 
 const byId = id => document.getElementById(id);
 const token = document.querySelector('meta[name="hmi-token"]').content;
@@ -27,6 +27,9 @@ let serialLogs = [];
 let lastLogId = 0;
 let lastArbiterId = 0;
 let logPaused = false;
+let lastErrCount = 0;
+let ackErrCount = 0;
+let unreadErr = false;
 let heartbeatWorker = null;
 let activeWorkspace = 'operations';
 let discoveredPorts = [];
@@ -66,11 +69,57 @@ function setBadge(id, text, cls) {
 }
 
 // ---- Layout, Theme, Language Persistence ----
+function applyDisclosure(toggleId, drawerId, caretId, open) {
+    const btn = byId(toggleId);
+    const drawer = byId(drawerId);
+    const caret = byId(caretId);
+    if (drawer) drawer.hidden = !open;
+    if (btn) btn.setAttribute('aria-expanded', String(Boolean(open)));
+    if (caret) caret.textContent = open ? '▾' : '▸';
+}
+
+function updateDockToggleLabel() {
+    const btn = byId('dockCollapseBtn');
+    const dock = byId('monitorDock');
+    if (btn && dock) btn.textContent = dock.classList.contains('collapsed') ? '▲' : '▼';
+}
+
 function loadLayout() {
-    let cfg = {theme: 'dark', lang: 'en', leftW: 270, rightW: 360, dockH: 190, leftCollapsed: false, rightCollapsed: false, dockCollapsed: false};
+    const defaults = {
+        schemaVersion: 2,
+        theme: 'dark',
+        lang: 'en',
+        leftW: 270,
+        rightW: 360,
+        dockH: 190,
+        leftCollapsed: false,
+        rightCollapsed: false,
+        dockCollapsed: true,
+        dockUserSet: false,
+        visionCapOpen: false,
+        cam1AdvOpen: false,
+        cam2AdvOpen: false,
+        trackLossGraceMs: 1000,
+    };
+    let cfg = {...defaults};
+    let migrated = false;
     try {
         const raw = localStorage.getItem(LAYOUT_KEY);
-        if (raw) cfg = {...cfg, ...JSON.parse(raw)};
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (!parsed.schemaVersion || Number(parsed.schemaVersion) < 2) {
+                cfg = {
+                    ...defaults,
+                    ...parsed,
+                    schemaVersion: 2,
+                    dockCollapsed: true,
+                    dockUserSet: false,
+                };
+                migrated = true;
+            } else {
+                cfg = {...defaults, ...parsed};
+            }
+        }
     } catch (_) {}
     document.documentElement.dataset.theme = cfg.theme;
     document.documentElement.lang = cfg.lang;
@@ -81,6 +130,15 @@ function loadLayout() {
     byId('paneLeft').classList.toggle('collapsed', Boolean(cfg.leftCollapsed));
     byId('paneRight').classList.toggle('collapsed', Boolean(cfg.rightCollapsed));
     byId('monitorDock').classList.toggle('collapsed', Boolean(cfg.dockCollapsed));
+    updateDockToggleLabel();
+    applyDisclosure('visionCapToggle', 'visionCapDrawer', 'visionCapCaret', Boolean(cfg.visionCapOpen));
+    applyDisclosure('cam1AdvToggle', 'cam1AdvDrawer', 'cam1AdvCaret', Boolean(cfg.cam1AdvOpen));
+    applyDisclosure('cam2AdvToggle', 'cam2AdvDrawer', 'cam2AdvCaret', Boolean(cfg.cam2AdvOpen));
+    const graceIn = byId('cam1TrackLossGraceMs');
+    if (graceIn) graceIn.value = String(cfg.trackLossGraceMs ?? 1000);
+    if (migrated) {
+        try { localStorage.setItem(LAYOUT_KEY, JSON.stringify(cfg)); } catch (_) {}
+    }
     return cfg;
 }
 
@@ -102,6 +160,7 @@ byId('langToggle').addEventListener('click', () => {
     applyLanguage(layoutCfg.lang);
     saveLayout();
     savePreferences({ui: {lang: layoutCfg.lang}});
+    if (typeof renderVision === 'function') renderVision();
 });
 
 for (const btn of document.querySelectorAll('.collapse-btn')) {
@@ -116,9 +175,49 @@ for (const btn of document.querySelectorAll('.collapse-btn')) {
 }
 
 byId('dockCollapseBtn').addEventListener('click', () => {
-    layoutCfg.dockCollapsed = byId('monitorDock').classList.toggle('collapsed');
+    const collapsed = byId('monitorDock').classList.toggle('collapsed');
+    layoutCfg.dockCollapsed = collapsed;
+    layoutCfg.dockUserSet = true;
+    updateDockToggleLabel();
+    if (!collapsed) {
+        unreadErr = false;
+        ackErrCount = lastErrCount;
+        renderLogs();
+    }
     saveLayout();
 });
+
+const visionCapToggle = byId('visionCapToggle');
+if (visionCapToggle) {
+    visionCapToggle.addEventListener('click', () => {
+        layoutCfg.visionCapOpen = !layoutCfg.visionCapOpen;
+        applyDisclosure('visionCapToggle', 'visionCapDrawer', 'visionCapCaret', layoutCfg.visionCapOpen);
+        saveLayout();
+    });
+}
+for (const [key, toggleId, drawerId, caretId] of [
+    ['cam1AdvOpen', 'cam1AdvToggle', 'cam1AdvDrawer', 'cam1AdvCaret'],
+    ['cam2AdvOpen', 'cam2AdvToggle', 'cam2AdvDrawer', 'cam2AdvCaret'],
+]) {
+    const btn = byId(toggleId);
+    if (btn) {
+        btn.addEventListener('click', () => {
+            layoutCfg[key] = !layoutCfg[key];
+            applyDisclosure(toggleId, drawerId, caretId, layoutCfg[key]);
+            saveLayout();
+        });
+    }
+}
+const cam1GraceInput = byId('cam1TrackLossGraceMs');
+if (cam1GraceInput) {
+    cam1GraceInput.addEventListener('change', () => {
+        const val = Math.max(0, Math.min(10000, Math.round(Number(cam1GraceInput.value) || 0)));
+        cam1GraceInput.value = String(val);
+        layoutCfg.trackLossGraceMs = val;
+        saveLayout();
+        if (typeof renderVision === 'function') renderVision();
+    });
+}
 
 function setupResizer(handleId, onDrag) {
     const el = byId(handleId);
@@ -157,7 +256,12 @@ setupResizer('monitorResizeHandle', ev => {
     const h = Math.max(80, Math.min(420, window.innerHeight - ev.clientY));
     layoutCfg.dockH = h;
     layoutCfg.dockCollapsed = false;
+    layoutCfg.dockUserSet = true;
     byId('monitorDock').classList.remove('collapsed');
+    updateDockToggleLabel();
+    unreadErr = false;
+    ackErrCount = lastErrCount;
+    renderLogs();
     document.documentElement.style.setProperty('--dock-h', `${h}px`);
 });
 
@@ -174,6 +278,7 @@ function switchWorkspace(ws, persist = true) {
         savePreferences({ui: {active_workspace: ws}});
     }
     if (typeof syncVisionStreams === 'function') syncVisionStreams();
+    if (ws === 'vision' && typeof refreshVision === 'function') refreshVision(true);
 }
 
 for (const pill of document.querySelectorAll('.ws-pill')) {
@@ -948,15 +1053,15 @@ const mjpegRetries = {cam1: 0, cam2: 0};
 let lastHeatmapSeq = 0;
 let discoveredCaps = [];
 
-// Honest browser presentation FPS (measured via offscreen HUD pixel change detection inside rAF)
-const browserPresentationFps = {cam1: 0, cam2: 0};
+// Honest Estimated Display FPS (full-frame downscaled RGB pixel-change estimate inside rAF; null => "—")
+const browserPresentationFps = {cam1: null, cam2: null};
 window.__kiloVisionPresentationFps = browserPresentationFps;
 const _presSamples = {cam1: [], cam2: []};
 const _presLastHash = {cam1: null, cam2: null};
 let _presRafId = null;
 const _presCanvas = document.createElement('canvas');
-_presCanvas.width = 48;
-_presCanvas.height = 16;
+_presCanvas.width = 32;
+_presCanvas.height = 24;
 const _presCtx = _presCanvas.getContext('2d', {willReadFrequently: true});
 
 function _stopPresLoop() {
@@ -968,7 +1073,7 @@ function _stopPresLoop() {
         if (!attachedMjpeg[sid]) {
             _presSamples[sid].length = 0;
             _presLastHash[sid] = null;
-            browserPresentationFps[sid] = 0;
+            browserPresentationFps[sid] = null;
         }
     }
 }
@@ -985,30 +1090,44 @@ function _presTick(nowMs) {
         if (!attachedMjpeg[sid]) {
             _presSamples[sid].length = 0;
             _presLastHash[sid] = null;
-            browserPresentationFps[sid] = 0;
+            browserPresentationFps[sid] = null;
             continue;
         }
         const img = byId(`${sid}Frame`);
+        let readable = false;
         if (img && img.complete && img.naturalWidth > 0 && _presCtx) {
             try {
-                _presCtx.drawImage(img, 0, 0, Math.min(240, img.naturalWidth), Math.min(48, img.naturalHeight), 0, 0, 48, 16);
-                const data = _presCtx.getImageData(0, 0, 48, 16).data;
+                _presCtx.drawImage(img, 0, 0, 32, 24);
+                const data = _presCtx.getImageData(0, 0, 32, 24).data;
                 let h = 2166136261;
-                for (let i = 0; i < data.length; i += 16) {
+                for (let i = 0; i < data.length; i += 8) {
                     h ^= data[i];
                     h = Math.imul(h, 16777619);
+                    h ^= data[i + 1];
+                    h = Math.imul(h, 16777619);
+                    h ^= data[i + 2];
+                    h = Math.imul(h, 16777619);
                 }
+                readable = true;
                 if (_presLastHash[sid] !== null && h !== _presLastHash[sid]) {
                     _presSamples[sid].push(nowMs);
                 }
                 _presLastHash[sid] = h;
-            } catch (_) {}
+            } catch (_) {
+                readable = false;
+            }
+        }
+        if (!readable) {
+            _presSamples[sid].length = 0;
+            _presLastHash[sid] = null;
+            browserPresentationFps[sid] = null;
+            continue;
         }
         const arr = _presSamples[sid];
         while (arr.length && arr[0] < cutoff) arr.shift();
         browserPresentationFps[sid] = (arr.length >= 2 && arr[arr.length - 1] > arr[0])
             ? Math.round(((arr.length - 1) / ((arr[arr.length - 1] - arr[0]) / 1000)) * 100) / 100
-            : 0;
+            : null;
     }
     _presRafId = requestAnimationFrame(_presTick);
 }
@@ -1087,7 +1206,7 @@ function detachMjpegStream(slotId) {
     attachedMjpeg[slotId] = false;
     _presSamples[slotId].length = 0;
     _presLastHash[slotId] = null;
-    browserPresentationFps[slotId] = 0;
+    browserPresentationFps[slotId] = null;
     if (!attachedMjpeg.cam1 && !attachedMjpeg.cam2) _stopPresLoop();
 }
 
@@ -1155,13 +1274,281 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('beforeunload', () => detachAllMjpegStreams());
 
+// ---- Vision Freshness, Fault Banners & Non-overlapping Polling ----
+let visionReqSeq = 0;
+let visionAppliedSeq = 0;
+let visionInFlightCount = 0;
+let cam1LastConfirmedMatch = null; // {sessionId, trackId, atMs}
+let cam1LastInspection = null;     // {sessionId, trackId, verdict, score, thresholdValue, thresholdKey, inferMs, cropStatus, ageMs}
+let cam1SeenSessionId = null;
+const slotUiFault = {cam1: null, cam2: null}; // {kind: 'conflict'|'failed', msg: string}
+const slotStartedAtMs = {cam1: null, cam2: null};
+const slotLastProgress = {cam1: {seq: -1, atMs: null}, cam2: {seq: -1, atMs: null}};
+
+function formatAgeMs(ageMs) {
+    if (ageMs == null || Number.isNaN(Number(ageMs))) return '—';
+    const ms = Math.max(0, Number(ageMs));
+    if (ms < 1000) return `${Math.round(ms)} ms`;
+    return `${(ms / 1000).toFixed(1)} s`;
+}
+
+function setSlotUiFault(slotId, msg) {
+    if (!msg) {
+        slotUiFault[slotId] = null;
+        return;
+    }
+    const kind = /already in use|conflict/i.test(String(msg)) ? 'conflict' : 'failed';
+    slotUiFault[slotId] = {kind, msg: String(msg)};
+}
+
+function evaluateCam1State(c1, nowMs = performance.now(), graceMs = Number(layoutCfg.trackLossGraceMs ?? 1000)) {
+    const pc = c1?.patchcore || {};
+    const trk = c1?.tracker || {};
+    const m = c1?.measured || {};
+    const sessionId = m.camera_session_id ?? pc.camera_session_id ?? 0;
+    const running = Boolean(c1?.running);
+    const gateMode = pc.gate_mode || 'stable_once';
+    const strictTtlMs = Number(c1?.result_ttl_ms ?? 500);
+
+    if (cam1SeenSessionId !== null && sessionId !== cam1SeenSessionId) {
+        cam1LastConfirmedMatch = null;
+        cam1LastInspection = null;
+    }
+    cam1SeenSessionId = sessionId;
+
+    const hasResult = (pc.verdict === 'NORMAL' || pc.verdict === 'ANOMALY');
+    const sameSession = hasResult && pc.camera_session_id === sessionId;
+    const activeTrack = Boolean(trk.active && trk.track_id != null);
+    const missedFrames = Number(trk.missed_frames ?? 0);
+    const exactTrackMatch = sameSession && pc.inspected_track_id != null && activeTrack && trk.track_id === pc.inspected_track_id;
+
+    if (hasResult) {
+        cam1LastInspection = {
+            sessionId: pc.camera_session_id ?? sessionId,
+            trackId: pc.inspected_track_id ?? null,
+            verdict: pc.verdict,
+            score: pc.score,
+            thresholdValue: pc.threshold_value,
+            thresholdKey: pc.threshold_key || 'max_f1',
+            inferMs: pc.infer_ms,
+            cropStatus: pc.crop_status || 'none',
+            ageMs: pc.result_age_ms ?? null,
+        };
+    }
+
+    const ttlOk = gateMode === 'every_locked'
+        ? (pc.result_age_ms != null && Number(pc.result_age_ms) <= strictTtlMs)
+        : true;
+
+    // Track change immediately demotes prior confirmed match to Last Inspection.
+    if (activeTrack && cam1LastConfirmedMatch && (cam1LastConfirmedMatch.sessionId !== sessionId || cam1LastConfirmedMatch.trackId !== trk.track_id)) {
+        cam1LastConfirmedMatch = null;
+    }
+    if (gateMode === 'every_locked') {
+        cam1LastConfirmedMatch = null;
+    } else if (running && exactTrackMatch && missedFrames === 0 && ttlOk) {
+        cam1LastConfirmedMatch = {sessionId, trackId: trk.track_id, atMs: nowMs};
+    }
+
+    // 1. Active inspection (session + track verified by backend)
+    if (pc.inspecting === true) {
+        return {mode: 'inspecting', badge: t('vis_inspecting'), cls: 'badge badge-inspecting', isCurrentVerdict: false, last: cam1LastInspection};
+    }
+    // 2. PatchCore error
+    if (pc.state === 'ERROR' || pc.verdict === 'ERROR') {
+        return {mode: 'error', badge: 'ERROR', cls: 'badge badge-danger', isCurrentVerdict: false, last: cam1LastInspection};
+    }
+    // 3. Explicit SKIPPED_* status
+    if (typeof pc.verdict === 'string' && pc.verdict.startsWith('SKIPPED')) {
+        return {mode: 'skipped', badge: pc.verdict, cls: 'badge badge-warn', isCurrentVerdict: false, last: cam1LastInspection};
+    }
+
+    // 4. Current valid verdict
+    if (running && exactTrackMatch && missedFrames === 0 && ttlOk) {
+        const text = pc.verdict === 'NORMAL' ? 'NORMAL (ADVISORY)' : 'ANOMALY (ADVISORY)';
+        return {mode: 'current', badge: text, cls: verdictBadgeClass(pc.verdict), isCurrentVerdict: true, last: cam1LastInspection};
+    }
+
+    // 5. Track-loss grace (neutral styling, NEVER NORMAL/ANOMALY); disabled for strict every_locked TTL mode
+    const matchRef = cam1LastConfirmedMatch;
+    if (running && gateMode !== 'every_locked' && matchRef && matchRef.sessionId === sessionId) {
+        const withinGrace = (nowMs - matchRef.atMs) <= graceMs;
+        const sameMissed = activeTrack && trk.track_id === matchRef.trackId && missedFrames > 0;
+        const lostWithinGrace = !activeTrack;
+        if (withinGrace && (sameMissed || lostWithinGrace)) {
+            return {mode: 'track_lost', badge: t('vis_track_lost'), cls: 'badge badge-neutral', isCurrentVerdict: false, last: cam1LastInspection};
+        }
+        cam1LastConfirmedMatch = null;
+    }
+
+    // 6. Active uninspected (or TTL-expired) track
+    if (running && activeTrack) {
+        const label = trk.locked ? t('vis_locked') : t('vis_tracking');
+        return {mode: trk.locked ? 'locked' : 'tracking', badge: label, cls: 'badge badge-neutral', isCurrentVerdict: false, last: cam1LastInspection};
+    }
+
+    // 7. No parcel (exact screenshot scenario: old #280 result with TRK: none)
+    return {mode: 'no_parcel', badge: t('vis_no_parcel'), cls: 'badge badge-neutral', isCurrentVerdict: false, last: cam1LastInspection};
+}
+
+function evaluateCam2State(c2) {
+    const qm = c2?.qr_meta || {};
+    const m = c2?.measured || {};
+    const sessionId = m.camera_session_id ?? qm.camera_session_id ?? 0;
+    const running = Boolean(c2?.running);
+    const ttlMs = Number(c2?.result_ttl_ms ?? 500);
+    const maxLag = Number(c2?.max_result_seq_lag ?? 15);
+    const ageMs = c2?.qr_result_age_ms;
+    const seqLag = (m.frame_seq != null && qm.frame_seq != null) ? (Number(m.frame_seq) - Number(qm.frame_seq)) : 0;
+    const fresh = running
+        && qm.camera_session_id === sessionId
+        && ageMs != null && Number(ageMs) <= ttlMs
+        && seqLag >= 0 && seqLag <= maxLag;
+
+    const isCurrentValid = fresh
+        && qm.status === 'VALID_QR'
+        && qm.decoded_on_current_frame === true
+        && !qm.recovered_from_prior_frame
+        && Array.isArray(c2?.qr_results) && c2.qr_results.length > 0;
+
+    if (isCurrentValid) {
+        return {
+            mode: 'current_valid',
+            badge: qm.cooldown_suppressed ? `VALID_QR · ${t('vis_qr_cooldown')}` : 'VALID_QR',
+            cls: 'badge badge-real',
+            currentQr: c2.qr_results[c2.qr_results.length - 1],
+            currentAgeMs: ageMs,
+            lastQr: c2.last_valid_qr || null,
+        };
+    }
+    if (fresh && (qm.status === 'INVALID_PAYLOAD' || qm.status === 'QR_DETECTED_UNREADABLE')) {
+        return {
+            mode: qm.status.toLowerCase(),
+            badge: qm.status,
+            cls: qm.status === 'INVALID_PAYLOAD' ? 'badge badge-danger' : 'badge badge-warn',
+            currentQr: null,
+            currentAgeMs: ageMs,
+            lastQr: c2.last_valid_qr || null,
+        };
+    }
+    return {
+        mode: 'none',
+        badge: t('vis_qr_none_in_view'),
+        cls: 'badge badge-neutral',
+        currentQr: null,
+        currentAgeMs: null,
+        lastQr: c2?.last_valid_qr || null,
+    };
+}
+
+function formatQrContractText(qrObj, ageMs) {
+    if (!qrObj) return '';
+    const parts = [`${t('vis_qr_field_raw')}: ${qrObj.raw}`];
+    if (qrObj.legacy) {
+        if (qrObj.legacy.parcel_id != null) parts.push(`${t('vis_qr_field_parcel')}: ${qrObj.legacy.parcel_id}`);
+        if (qrObj.legacy.origin != null) parts.push(`${t('vis_qr_field_origin')}: ${qrObj.legacy.origin}`);
+        if (qrObj.legacy.zone != null) parts.push(`${t('vis_qr_field_zone')}: ${qrObj.legacy.zone}`);
+    }
+    if (qrObj.dynamic?.public_id != null) {
+        const dynStatus = qrObj.dynamic.status ? ` (${qrObj.dynamic.status})` : '';
+        parts.push(`${t('vis_qr_field_public_id')}: ${qrObj.dynamic.public_id}${dynStatus}`);
+    }
+    if (ageMs != null) {
+        parts.push(`${formatAgeMs(ageMs)} ${t('vis_age_ago')}`);
+    }
+    return parts.join(' · ');
+}
+
+function computeSlotFaults(slotId, st, nowMs = performance.now()) {
+    const faults = [];
+    const m = st?.measured || {};
+    const running = Boolean(st?.running);
+
+    if (running) {
+        if (slotStartedAtMs[slotId] === null) slotStartedAtMs[slotId] = nowMs;
+        const progressSeq = Number(m.preview_seq ?? 0) + Number(m.frames_captured ?? 0);
+        if (progressSeq !== slotLastProgress[slotId].seq) {
+            slotLastProgress[slotId] = {seq: progressSeq, atMs: nowMs};
+        }
+    } else {
+        slotStartedAtMs[slotId] = null;
+        slotLastProgress[slotId] = {seq: -1, atMs: null};
+    }
+
+    const uiFault = slotUiFault[slotId];
+    if (uiFault) {
+        const prefix = uiFault.kind === 'conflict' ? t('vis_fault_cam_conflict') : t('vis_fault_cam_lost');
+        faults.push({sev: 'danger', text: `${prefix}: ${uiFault.msg}`});
+    }
+    if (st?.error) {
+        faults.push({sev: 'danger', text: `${t('vis_fault_cam_lost')}: ${st.error}`});
+    }
+    if (running && st?.source_kind === 'cam' && Number(m.capture_failures ?? 0) > 0 && Number(m.capture_fps ?? 0) === 0) {
+        faults.push({sev: 'danger', text: `${t('vis_fault_cam_lost')}: capture_failures=${m.capture_failures}`});
+    }
+    if (slotId === 'cam1') {
+        if (st?.yolo_state === 'ERROR') {
+            faults.push({sev: 'danger', text: `${t('vis_fault_model_err')} (YOLO): ${st.yolo_error || 'ERROR'}`});
+        }
+        const pc = st?.patchcore || {};
+        if (pc.state === 'ERROR' || pc.verdict === 'ERROR') {
+            faults.push({sev: 'danger', text: `${t('vis_fault_model_err')} (PatchCore): ${pc.error || 'ERROR'}`});
+        }
+    }
+    const warmedUp = running && slotStartedAtMs[slotId] !== null && (nowMs - slotStartedAtMs[slotId]) >= 2500;
+    if (warmedUp) {
+        const target = Math.min(
+            Number(st?.negotiated?.fps || st?.requested?.fps || 30),
+            Number(st?.preview_fps_limit || 30),
+        );
+        const prevFps = Number(m.preview_fps ?? 0);
+        const delivFps = Number(visionStatus.mjpeg?.delivered_fps?.[slotId] ?? 0);
+        if (target > 0 && (prevFps < 0.5 * target || (attachedMjpeg[slotId] && delivFps < 0.5 * target))) {
+            faults.push({sev: 'warn', text: `${t('vis_fault_low_fps')}: ${prevFps.toFixed(1)}/${target.toFixed(0)} fps`});
+        }
+        if (Number(m.frame_age_ms ?? 0) > 500) {
+            faults.push({sev: 'warn', text: `${t('vis_fault_stale')}: ${formatAgeMs(m.frame_age_ms)}`});
+        }
+        if (slotLastProgress[slotId].atMs !== null && (nowMs - slotLastProgress[slotId].atMs) >= 2000) {
+            faults.push({sev: 'danger', text: `${t('vis_fault_stale')}: stream frozen >= 2.0 s`});
+        }
+    }
+    return faults;
+}
+
+function renderFaultBanner(slotId, st) {
+    const el = byId(`${slotId}FaultBanner`);
+    if (!el) return;
+    const faults = computeSlotFaults(slotId, st);
+    if (!faults.length) {
+        el.hidden = true;
+        el.replaceChildren();
+        return;
+    }
+    const hasDanger = faults.some(f => f.sev === 'danger');
+    el.className = hasDanger ? 'fault-banner' : 'fault-banner fault-warn';
+    el.hidden = false;
+    el.replaceChildren(...faults.map(f => {
+        const div = document.createElement('div');
+        div.textContent = `⚠ ${f.text}`;
+        return div;
+    }));
+}
+
 function renderSlotMetrics(slotId, st) {
     const el = byId(`${slotId}Metrics`);
-    if (!el) return;
     const m = st.measured || {};
-    const mjpegFps = visionStatus.mjpeg?.delivered_fps?.[slotId] ?? 0;
-    const dispFps = browserPresentationFps[slotId] ?? 0;
-    el.textContent = `Req: ${fmtCamConfig(st.requested)} | Neg: ${fmtCamConfig(st.negotiated)} | Cap ${m.capture_fps ?? 0} fps | Prev ${m.preview_fps ?? 0}/${m.preview_fps_limit ?? 30} fps | MJPEG ${mjpegFps} fps | Disp ${dispFps} fps | Proc ${m.process_fps ?? 0} fps (${m.infer_ms ?? 0} ms) | Age ${m.frame_age_ms ?? 0} ms | Drop=${m.preview_dropped_frames ?? 0} RLim=${m.preview_rate_limited_frames ?? 0} Skip=${m.inference_skipped_frames ?? 0} Stale=${m.stale_results_dropped ?? 0} Enc=${m.jpeg_encodes ?? 0}`;
+    const mjpegFps = st.running ? (visionStatus.mjpeg?.delivered_fps?.[slotId] ?? m.preview_fps ?? 0) : null;
+    const dispFps = browserPresentationFps[slotId];
+    const dispStr = dispFps == null ? '—' : `${dispFps}`;
+    const streamEl = byId(`${slotId}StreamFps`);
+    if (streamEl) streamEl.textContent = mjpegFps == null ? '—' : `${Number(mjpegFps).toFixed(1)}`;
+    const ageEl = byId(`${slotId}FrameAge`);
+    if (ageEl) ageEl.textContent = st.running ? formatAgeMs(m.frame_age_ms) : '—';
+    const estEl = byId(`${slotId}EstDispFps`);
+    if (estEl) estEl.textContent = dispStr;
+    if (!el) return;
+    el.textContent = `Req: ${fmtCamConfig(st.requested)} | Neg: ${fmtCamConfig(st.negotiated)} | Cap ${m.capture_fps ?? 0} fps | Prev ${m.preview_fps ?? 0}/${m.preview_fps_limit ?? 30} fps | Stream ${mjpegFps ?? '—'} fps | Est Disp ${dispStr} fps | Proc ${m.process_fps ?? 0} fps (${m.infer_ms ?? 0} ms) | Age ${m.frame_age_ms ?? 0} ms | Drop=${m.preview_dropped_frames ?? 0} RLim=${m.preview_rate_limited_frames ?? 0} Skip=${m.inference_skipped_frames ?? 0} Stale=${m.stale_results_dropped ?? 0} Enc=${m.jpeg_encodes ?? 0}`;
 }
 
 function modelStateBadgeClass(state) {
@@ -1176,7 +1563,7 @@ function verdictBadgeClass(verdict) {
     if (verdict === 'ANOMALY') return 'badge badge-danger';
     if (verdict === 'ERROR') return 'badge badge-danger';
     if (verdict && verdict.startsWith('SKIPPED')) return 'badge badge-warn';
-    return 'badge badge-disconnected';
+    return 'badge badge-neutral';
 }
 
 function renderVision() {
@@ -1198,20 +1585,16 @@ function renderVision() {
     setBadge('cam1Provenance', c1.provenance || 'DISCONNECTED', badgeClass(c1.provenance));
     setBadge('cam2Provenance', c2.provenance || 'DISCONNECTED', badgeClass(c2.provenance));
 
+    renderFaultBanner('cam1', c1);
+    renderFaultBanner('cam2', c2);
+
     // Cam 1 YOLO honest live state sync (never trust stale saved checkbox)
     const yoloState = c1.yolo_state || 'UNLOADED';
     setBadge('cam1YoloState', yoloState, modelStateBadgeClass(yoloState));
     const yoloChk = byId('cam1UseYolo');
     if (yoloChk) yoloChk.checked = Boolean(c1.use_yolo);
     const yoloErr = byId('cam1YoloError');
-    if (yoloErr) {
-        if (yoloState === 'ERROR' && c1.yolo_error) {
-            yoloErr.textContent = c1.yolo_error;
-            yoloErr.style.display = 'block';
-        } else {
-            yoloErr.style.display = 'none';
-        }
-    }
+    if (yoloErr) yoloErr.style.display = 'none';
 
     const modelSel = byId('cam1ModelSelect');
     if (modelSel && document.activeElement !== modelSel && Array.isArray(v.available_models) && v.available_models.length) {
@@ -1220,13 +1603,43 @@ function renderVision() {
         if (Array.from(modelSel.options).some(o => o.value === cur)) modelSel.value = cur;
     }
 
-    // Cam 1 PatchCore advisory-only UI sync
+    // Cam 1 PatchCore advisory-only UI sync + honest freshness state machine
     const pc = c1.patchcore || {};
     const pcState = pc.state || 'UNLOADED';
     setBadge('cam1PatchcoreState', pcState, modelStateBadgeClass(pcState));
-    const verdict = pc.verdict || 'IDLE';
-    const verdictText = verdict === 'NORMAL' ? 'NORMAL (ADVISORY)' : verdict === 'ANOMALY' ? 'ANOMALY (ADVISORY)' : verdict;
-    setBadge('cam1PatchcoreVerdict', verdictText, verdictBadgeClass(verdict));
+    const c1Eval = evaluateCam1State(c1);
+    setBadge('cam1PatchcoreVerdict', c1Eval.badge, c1Eval.cls);
+
+    const curMetaEl = byId('cam1CurrentMeta');
+    if (curMetaEl) {
+        if (c1Eval.isCurrentVerdict) {
+            const sStr = pc.score != null ? Number(pc.score).toFixed(4) : '—';
+            const tStr = pc.threshold_value != null ? Number(pc.threshold_value).toFixed(4) : '—';
+            const trkStr = pc.inspected_track_id != null ? `#${pc.inspected_track_id}` : '—';
+            curMetaEl.textContent = `${trkStr} · ${sStr} / ${tStr} · ${formatAgeMs(pc.result_age_ms)} ${t('vis_age_ago')}`;
+        } else if (c1.tracker?.active && c1.tracker?.track_id != null) {
+            curMetaEl.textContent = `#${c1.tracker.track_id} · f=${c1.tracker.consecutive_frames ?? 0}`;
+        } else {
+            curMetaEl.textContent = '—';
+        }
+    }
+
+    const lastPanel = byId('cam1LastPanel');
+    const lastSummary = byId('cam1LastSummary');
+    if (lastPanel) lastPanel.classList.toggle('is-dimmed', !c1Eval.isCurrentVerdict && Boolean(c1Eval.last));
+    if (lastSummary) {
+        const last = c1Eval.last;
+        if (last) {
+            const trkPart = last.trackId != null ? `#${last.trackId}` : '—';
+            const scorePart = last.score != null ? Number(last.score).toFixed(4) : '—';
+            const thrPart = last.thresholdValue != null ? Number(last.thresholdValue).toFixed(4) : '—';
+            const agePart = `${formatAgeMs(last.ageMs)} ${t('vis_age_ago')}`;
+            lastSummary.textContent = `${trkPart} · ${last.verdict} · ${scorePart}/${thrPart} · ${agePart}`;
+        } else {
+            lastSummary.textContent = t('vis_last_none');
+        }
+    }
+
     const pcChk = byId('cam1PatchcoreEnable');
     if (pcChk) pcChk.checked = Boolean(pc.enabled);
     const pcModelSel = byId('cam1PatchcoreModel');
@@ -1256,8 +1669,9 @@ function renderVision() {
         const thrStr = pc.threshold_value != null ? Number(pc.threshold_value).toFixed(4) : '—';
         const msStr = pc.infer_ms ? `${pc.infer_ms} ms` : '—';
         const trkStr = pc.inspected_track_id != null ? `#${pc.inspected_track_id}` : '—';
+        const ageStr = formatAgeMs(pc.result_age_ms);
         const errPart = pc.error ? ` | ERR: ${pc.error}` : '';
-        pcMetrics.textContent = `Score: ${scoreStr} | Thr (${pc.threshold_key || 'max_f1'}): ${thrStr} | ${msStr} | trk=${trkStr} | crop=${pc.crop_status || 'none'} | n=${pc.inspections_count ?? 0} | margin=0.08, 256px${errPart}`;
+        pcMetrics.textContent = `Score: ${scoreStr} | Thr (${pc.threshold_key || 'max_f1'}): ${thrStr} | ${msStr} | age=${ageStr} | trk=${trkStr} | crop=${pc.crop_status || 'none'} | n=${pc.inspections_count ?? 0} | margin=0.08, 256px${errPart}`;
     }
     const heatImg = byId('cam1PatchcoreHeatmap');
     const heatEmpty = byId('cam1PatchcoreHeatmapEmpty');
@@ -1285,6 +1699,12 @@ function renderVision() {
     renderSlotMetrics('cam2', c2);
 
     const trk = c1.tracker || {};
+    const trkChip = byId('cam1TrackChip');
+    if (trkChip) {
+        trkChip.textContent = trk.active
+            ? `TRK#${trk.track_id} ${trk.locked ? 'LOCK' : 'TRK'}${trk.missed_frames > 0 ? ` m=${trk.missed_frames}` : ''}`
+            : 'TRK: none';
+    }
     const trkEl = byId('cam1TrackStatus');
     if (trkEl) {
         if (trk.active) {
@@ -1303,14 +1723,12 @@ function renderVision() {
         }));
     }
 
+    // Cam 2 QR current vs dimmed last decoded (contract fields only)
     const qrMeta = c2.qr_meta || {};
-    const qStatus = qrMeta.status || 'QR_NOT_FOUND';
-    const qStatusCls = qStatus === 'VALID_QR' ? 'badge badge-real'
-        : (qStatus === 'INVALID_PAYLOAD' ? 'badge badge-stop'
-            : (qStatus === 'QR_DETECTED_UNREADABLE' ? 'badge badge-sim' : 'badge badge-disconnected'));
-    setBadge('cam2QrStatus', qStatus, qStatusCls);
+    const c2Eval = evaluateCam2State(c2);
+    setBadge('cam2QrStatus', c2Eval.badge, c2Eval.cls);
     const qQual = qrMeta.quality || 'GOOD';
-    const qQualCls = qQual === 'GOOD' ? 'badge badge-real' : 'badge badge-sim';
+    const qQualCls = qQual === 'GOOD' ? 'badge badge-real' : 'badge badge-warn';
     setBadge('cam2QrQuality', qQual, qQualCls);
     const qrDiag = byId('cam2QrDiag');
     if (qrDiag) {
@@ -1319,7 +1737,8 @@ function renderVision() {
         const bud = qrMeta.budget_ms != null ? `${Number(qrMeta.budget_ms).toFixed(0)}ms` : '—';
         const exc = qrMeta.budget_exceeded ? ' (BUDGET!)' : '';
         const cool = qrMeta.cooldown_suppressed ? ' [CD]' : '';
-        qrDiag.textContent = `method=${qrMeta.method || '—'} | lat=${lat}/${bud}${exc}${cool} | overruns=${m.qr_budget_overruns ?? 0} | cd=${m.qr_cooldown_suppressed ?? 0} | backlog=${m.qr_backlog_depth ?? 0} | cap=${c2.qr_process_fps_limit ?? 10}Hz`;
+        const curFlag = qrMeta.decoded_on_current_frame ? 'cur=1' : 'cur=0';
+        qrDiag.textContent = `method=${qrMeta.method || '—'} | ${curFlag} | lat=${lat}/${bud}${exc}${cool} | overruns=${m.qr_budget_overruns ?? 0} | cd=${m.qr_cooldown_suppressed ?? 0} | backlog=${m.qr_backlog_depth ?? 0} | cap=${c2.qr_process_fps_limit ?? 10}Hz`;
     }
     const qrFpsIn = byId('cam2QrFpsLimit');
     if (qrFpsIn && document.activeElement !== qrFpsIn && c2.qr_process_fps_limit != null) {
@@ -1332,17 +1751,66 @@ function renderVision() {
 
     const qrEl = byId('cam2QrList');
     if (qrEl) {
-        const qrs = c2.qr_results || [];
-        qrEl.textContent = qrs.length
-            ? qrs.map(q => `${q.raw} -> ${q.status || ''} ${q.legacy ? `Zone ${q.legacy.zone || '?'} (${q.legacy.parcel_id})` : q.dynamic?.status || 'raw'}`).join(' | ')
-            : 'No QR decoded yet.';
+        qrEl.textContent = c2Eval.currentQr
+            ? formatQrContractText(c2Eval.currentQr, c2Eval.currentAgeMs)
+            : '—';
+    }
+    const qrLastPanel = byId('cam2QrLastPanel');
+    const qrLastEl = byId('cam2QrLast');
+    if (qrLastPanel) qrLastPanel.classList.toggle('is-dimmed', c2Eval.mode !== 'current_valid' && Boolean(c2Eval.lastQr));
+    if (qrLastEl) {
+        qrLastEl.textContent = c2Eval.lastQr
+            ? formatQrContractText(c2Eval.lastQr, c2Eval.lastQr.age_ms)
+            : t('vis_qr_last_none');
     }
 
     syncVisionStreams();
 }
 
-async function refreshVision() {
-    try { visionStatus = await post('/api/vision/slots/status', {}); renderVision(); } catch (_) {}
+window.__kiloVisionHelpers = {
+    evaluateCam1State,
+    evaluateCam2State,
+    formatQrContractText,
+    applyStatusForTest(status) {
+        visionStatus = status;
+        renderVision();
+    },
+    setSlotFaultForTest(slotId, msg) {
+        setSlotUiFault(slotId, msg);
+        renderVision();
+    },
+    resetStateForTest() {
+        cam1LastConfirmedMatch = null;
+        cam1LastInspection = null;
+        cam1SeenSessionId = null;
+        slotUiFault.cam1 = null;
+        slotUiFault.cam2 = null;
+        slotStartedAtMs.cam1 = null;
+        slotStartedAtMs.cam2 = null;
+        slotLastProgress.cam1 = {seq: -1, atMs: null};
+        slotLastProgress.cam2 = {seq: -1, atMs: null};
+    },
+    pushLogForTest(entry) {
+        serialLogs.push(entry);
+        renderLogs();
+    },
+};
+
+async function refreshVision(force = false) {
+    if (!force && visionInFlightCount > 0) return;
+    const reqId = ++visionReqSeq;
+    visionInFlightCount += 1;
+    try {
+        const res = await post('/api/vision/slots/status', {});
+        if (reqId > visionAppliedSeq) {
+            visionAppliedSeq = reqId;
+            visionStatus = res;
+            renderVision();
+        }
+    } catch (_) {
+    } finally {
+        visionInFlightCount = Math.max(0, visionInFlightCount - 1);
+    }
 }
 
 function populateModeOptions(slotId, camIndex) {
@@ -1390,6 +1858,11 @@ byId('visionScanCams').addEventListener('click', async () => {
             else if (discoveredCaps.some(c => String(c.index) === prev)) sel.value = prev;
             populateModeOptions(slotId, sel.value);
         }
+        const capCount = byId('visionCapCount');
+        if (capCount) capCount.textContent = `(${discoveredCaps.length})`;
+        layoutCfg.visionCapOpen = true;
+        applyDisclosure('visionCapToggle', 'visionCapDrawer', 'visionCapCaret', true);
+        saveLayout();
         note(discoveredCaps.length ? `Enumerated ${discoveredCaps.length} camera(s).` : 'No webcam found.');
     } catch (err) {
         note(err.message);
@@ -1400,7 +1873,9 @@ byId('visionScanCams').addEventListener('click', async () => {
 
 byId('visionStopAll').addEventListener('click', async () => {
     detachAllMjpegStreams();
-    try { await post('/api/vision/slots/stop', {}); await refreshVision(); } catch (err) { note(err.message); }
+    setSlotUiFault('cam1', null);
+    setSlotUiFault('cam2', null);
+    try { await post('/api/vision/slots/stop', {}); await refreshVision(true); } catch (err) { note(err.message); }
 });
 
 function wireSlotCommonControls(slotId) {
@@ -1409,8 +1884,10 @@ function wireSlotCommonControls(slotId) {
     if (srcSel) {
         srcSel.addEventListener('change', () => {
             const kind = srcSel.value;
+            setSlotUiFault(slotId, null);
             if (camSel) camSel.style.display = kind === 'cam' ? 'inline-block' : 'none';
             if (profileHydrated) savePreferences({vision: {[slotId]: {source_kind: kind}}});
+            renderVision();
         });
     }
     if (camSel) {
@@ -1421,29 +1898,40 @@ function wireSlotCommonControls(slotId) {
     }
     byId(`${slotId}Start`).addEventListener('click', async () => {
         try {
+            setSlotUiFault(slotId, null);
             const kind = byId(`${slotId}SourceKind`).value;
             const value = kind === 'cam' ? Number(byId(`${slotId}CamIndex`).value) : null;
             const mode = parseModeValue(byId(`${slotId}ModeSelect`).value);
             const cap = discoveredCaps.find(c => Number(c.index) === value);
             await ensureStreamSession();
             await post('/api/vision/slots/start', {slot: slotId, kind, value, ...mode, backend: kind === 'cam' ? (cap?.backend || null) : null}, 10000);
-            await refreshVision();
-        } catch (err) { note(err.message); }
+            await refreshVision(true);
+        } catch (err) {
+            setSlotUiFault(slotId, err.message);
+            renderVision();
+            note(err.message);
+        }
     });
     byId(`${slotId}Stop`).addEventListener('click', async () => {
         detachMjpegStream(slotId);
-        try { await post('/api/vision/slots/stop', {slot: slotId}); await refreshVision(); } catch (err) { note(err.message); }
+        setSlotUiFault(slotId, null);
+        try { await post('/api/vision/slots/stop', {slot: slotId}); await refreshVision(true); } catch (err) { note(err.message); }
     });
     byId(`${slotId}Step`).addEventListener('click', async () => {
         try {
+            setSlotUiFault(slotId, null);
             await ensureStreamSession();
             await post('/api/vision/slots/step', {slot: slotId}, 5000);
-            await refreshVision();
+            await refreshVision(true);
             const img = byId(`${slotId}Frame`);
             if (img && !attachedMjpeg[slotId]) {
                 img.src = `/api/vision/${slotId}/frame.jpg?t=${Date.now()}`;
             }
-        } catch (err) { note(err.message); }
+        } catch (err) {
+            setSlotUiFault(slotId, err.message);
+            renderVision();
+            note(err.message);
+        }
     });
     byId(`${slotId}Mirror`).addEventListener('change', () => {
         post('/api/vision/slots/config', {slot: slotId, mirror: byId(`${slotId}Mirror`).checked})
@@ -1621,7 +2109,35 @@ function renderLogs() {
         else if (e.dir === 'RX') rx++;
         if (e.level === 'ERROR') err++;
     }
-    byId('monitorSummary').textContent = `TX ${tx} · RX ${rx} · ERR ${err}`;
+    const dock = byId('monitorDock');
+    const isCollapsed = dock ? dock.classList.contains('collapsed') : true;
+    if (err > lastErrCount) {
+        if (isCollapsed) unreadErr = true;
+    } else if (err < lastErrCount) {
+        ackErrCount = err;
+        unreadErr = false;
+    }
+    lastErrCount = err;
+    if (!isCollapsed) {
+        unreadErr = false;
+        ackErrCount = err;
+    }
+
+    const txEl = byId('monTxCount');
+    const rxEl = byId('monRxCount');
+    const errEl = byId('monErrBadge');
+    if (txEl && rxEl && errEl) {
+        txEl.textContent = String(tx);
+        rxEl.textContent = String(rx);
+        errEl.textContent = `ERR ${err}`;
+        errEl.classList.toggle('mon-err-nonzero', err > 0);
+        errEl.classList.toggle('mon-err-alert', unreadErr && err > ackErrCount);
+    } else if (byId('monitorSummary')) {
+        byId('monitorSummary').textContent = `TX ${tx} · RX ${rx} · ERR ${err}`;
+    }
+    if (dock) {
+        dock.classList.toggle('dock-has-err', unreadErr && err > ackErrCount);
+    }
     const filter = byId('logFilter').value;
     const q = byId('logSearch').value.trim().toLowerCase();
     const hideNoisy = byId('logHideNoisy').checked;
@@ -1977,8 +2493,13 @@ setInterval(() => {
     refreshSystem();
     fetchLogs();
     if (activeWorkspace === 'weighing') refreshScale();
-    const c1 = visionStatus.slots?.cam1 || {};
-    const anyLoading = c1.yolo_state === 'LOADING' || c1.patchcore?.state === 'LOADING';
-    if (activeWorkspace === 'vision' && (c1.running || visionStatus.slots?.cam2?.running || anyLoading)) refreshVision();
     if (activeWorkspace === 'operations') refreshOperations();
 }, 400);
+
+setInterval(() => {
+    if (document.visibilityState !== 'visible' || activeWorkspace !== 'vision') return;
+    const c1 = visionStatus.slots?.cam1 || {};
+    const c2 = visionStatus.slots?.cam2 || {};
+    const anyLoading = c1.yolo_state === 'LOADING' || c1.patchcore?.state === 'LOADING';
+    if (c1.running || c2.running || anyLoading) refreshVision();
+}, 200);

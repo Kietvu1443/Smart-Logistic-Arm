@@ -742,8 +742,28 @@ def test_mjpeg_auth_cookie_encode_once_bounds_and_ui_safety(tmp_path):
             assert 'id="cam1PatchcoreHeatmap"' in html
             assert "EXPERIMENTAL / PROVISIONAL" in html
             assert "QR ONLY" in html
-            cam2_section = html.split('id="cam2Card"', 1)[1].split('id="applySavedProfileBtn"', 1)[0]
+            cam2_section = html.split('id="cam2Card"', 1)[1].split('id="ws-weighing"', 1)[0]
             assert "Patchcore" not in cam2_section and "cam2UseYolo" not in cam2_section
+            # Fault banners sit outside collapsible Advanced drawers so collapsing never hides faults
+            for slot in ("cam1", "cam2"):
+                card_html = html.split(f'id="{slot}Card"', 1)[1].split(f'id="{slot}AdvDrawer"', 1)[0]
+                assert f'id="{slot}FaultBanner"' in card_html
+            # Canonical Hardware Profile card exists exactly once, inside ws-hardware
+            hw_section = html.split('id="ws-hardware"', 1)[1].split('id="monitorDock"', 1)[0]
+            for pid in (
+                "applySavedProfileBtn",
+                "exportProfileBtn",
+                "importProfileBtn",
+                "importProfileFile",
+                "resetProfileBtn",
+                "profileApplySummary",
+                "profileStateTable",
+            ):
+                assert html.count(f'id="{pid}"') == 1, f"Expected single id={pid}"
+                assert f'id="{pid}"' in hw_section, f"Expected id={pid} inside ws-hardware"
+            # Honest Display FPS naming & no invented QR Destination field
+            assert "Estimated Display FPS" in html
+            assert "Destination" not in html.split('id="ws-vision"', 1)[1].split('id="ws-weighing"', 1)[0]
             assert "visibilitychange" in app_js
             assert "streamSessionExpiresAt" in app_js
             assert "/api/vision/stream-session" in app_js
