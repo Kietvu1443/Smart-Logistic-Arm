@@ -14,8 +14,8 @@
 * { box-sizing: border-box; margin: 0; }
 body { background: var(--bg); color: var(--text); font: 17px/1.45 "Segoe UI", system-ui, sans-serif; padding-top: 72px; }
 button, select, input { font: inherit; color: inherit; }
-button, select, input[type=text], input[type=number] { min-height: 44px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--raised); padding: 0 18px; }
-select, input[type=text], input[type=number] { background: var(--input); padding: 0 10px; }
+button, select, input[type=text], input[type=password], input[type=number] { min-height: 44px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--raised); padding: 0 18px; }
+select, input[type=text], input[type=password], input[type=number] { background: var(--input); padding: 0 10px; }
 button { cursor: pointer; }
 button:hover { border-color: var(--accent); }
 button:disabled { opacity: .4; cursor: default; border-color: var(--border-strong); }
@@ -72,9 +72,9 @@ p { max-width: 62ch; }
 
 .seq { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; width: min(640px, 100%); }
 .seq select { min-height: 68px; font-size: 20px; }
-#tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; width: 100%; }
+#tiles { display: flex; justify-content: center; gap: 14px; width: 100%; }
 #tiles:empty { display: none; }
-#tiles button { min-height: 130px; font-size: 21px; font-weight: 600; background: var(--surface); }
+#tiles button { flex: 0 1 calc(25% - 11px); min-height: 130px; font-size: 21px; font-weight: 600; background: var(--surface); }
 
 .teach { display: grid; grid-template-columns: 1fr 340px; gap: 22px; align-items: start; }
 .joint { display: grid; grid-template-columns: 78px 50px 50px minmax(90px, 1fr) 54px 50px 50px; gap: 8px; align-items: center; min-height: 54px; }
@@ -97,13 +97,26 @@ input[type=range] { accent-color: var(--accent); }
 pre { height: 220px; overflow: auto; background: var(--input); border-radius: 8px; padding: 10px; font: 13px/1.5 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; }
 progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
 
+.view { position: relative; aspect-ratio: 16 / 9; width: 100%; background: var(--input); border: 1px solid var(--border-strong); border-radius: 12px; overflow: hidden; display: grid; place-items: center; }
+.view canvas { position: absolute; width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); }
+#scan { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 32px; align-items: center; }
+#orderCard { width: min(640px, 100%); border-width: 2px; text-align: left; display: grid; gap: 14px; }
+#orderCard[data-kind=ok] { border-color: var(--green); }
+#orderCard[data-kind=warn] { border-color: var(--amber); }
+#orderCard[data-kind=error] { border-color: var(--red); }
+#orderRows { display: grid; grid-template-columns: max-content 1fr; gap: 8px 22px; font-size: 20px; }
+#orderRows dt { color: var(--muted); }
+#orderRows dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.field { display: grid; gap: 6px; width: min(460px, 100%); text-align: left; }
+.field input { min-height: 56px; font-size: 20px; }
+
 /* Hộp hỏi nằm dưới thanh trên cùng, nên nút cắt xung luôn bấm được. */
 #overlay { position: fixed; inset: 72px 0 0; z-index: 10; background: rgba(4, 7, 12, .82); display: grid; place-items: center; overflow: auto; }
 #overlay > div { width: min(560px, 94vw); background: var(--raised); border: 1px solid var(--border-strong); border-radius: 14px; padding: 24px; }
 #overlay p { margin: 6px 0 18px; }
 #overlay .row { justify-content: flex-end; }
 #overlay .main { min-height: 54px; padding: 0 24px; font-size: 18px; }
-@media (max-width: 900px) { .split, .teach { grid-template-columns: 1fr; } .split .arm { max-width: 300px; } .nudge { grid-template-columns: 58px 58px 84px 58px 58px; } }
+@media (max-width: 900px) { .split, .teach, #scan { grid-template-columns: 1fr; } .split .arm { max-width: 300px; } .nudge { grid-template-columns: 58px 58px 84px 58px 58px; } }
 </style>
 </head>
 <body>
@@ -120,6 +133,7 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
 <section id="start" class="center">
   <h1 id="startTitle"></h1>
   <button class="main" id="startGo"></button>
+  <div class="row" id="startTiles"></div>
 </section>
 
 <section id="intro" class="split">
@@ -211,6 +225,28 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
   </div>
 </section>
 
+<section id="scan">
+  <div class="view"><span class="muted" id="cameraWait"></span><canvas id="camera" width="960" height="540" role="img" aria-label="Hình từ camera" hidden></canvas></div>
+  <div class="stack">
+    <h1 id="scanTitle"></h1>
+    <p id="scanHint"></p>
+    <button class="main" id="scanRetry">Thử lại</button>
+    <div class="row"><button id="scanType">Nhập mã bằng tay</button><button id="scanBack">Quay lại</button></div>
+  </div>
+</section>
+
+<section id="order" class="center">
+  <h1 id="orderTitle"></h1>
+  <div class="card" id="orderCard"><dl id="orderRows"></dl><p id="orderNote"></p></div>
+  <label class="field" id="codeField">Mã trên nhãn<input type="text" id="orderCode" maxlength="200" autocomplete="off" spellcheck="false" placeholder="P001|HN hoặc PKG-0123456789AB"></label>
+  <div id="loginFields" class="field">
+    <label class="field">Tên đăng nhập<input type="text" id="loginName" autocomplete="username" spellcheck="false"></label>
+    <label class="field">Mật khẩu<input type="password" id="loginPass" autocomplete="current-password"></label>
+  </div>
+  <button class="main" id="orderGo"></button>
+  <div class="row"><button id="orderType">Nhập mã khác</button><button id="orderBack">Quay lại</button></div>
+</section>
+
 <section id="belt" class="center">
   <h1 id="beltTitle"></h1>
   <button class="main" id="beltGo"></button>
@@ -265,7 +301,7 @@ const NAMES = ["Đế", "Vai", "Khuỷu", "Cổ tay", "Xoay", "Kẹp"];
 const CAL_KEYS = ["min", "max", "home", "pmin", "pmax", "inv"];
 const FIX = { start: "Thử lại", flash: "Cài phần mềm", off: "Cắt lại" };
 // Ô lớn ở màn Sẵn sàng (Quét QR, Tra đơn, Cân, Kiểm tra hộp). Chỉ thêm vào đây khi chức năng đã chạy được: {name, open}.
-const TILES = [];
+const TILES = [{ name: "Quét QR", open: () => openScan() }, { name: "Tra đơn", open: () => openOrder() }];
 let state = null, busy = false, offline = false, view = "ready", again = false, current = "";
 
 const make = (tag, props = {}, ...children) => {
@@ -423,7 +459,7 @@ function screenName() {
   if (offline || !state) return "start";
   if (state.flash.running) return "flash";
   if (state.fix === "off") return "start";  // chưa cắt được: chỉ còn một việc để làm
-  if (view === "adv" && !state.setup) return "adv";
+  if (["scan", "order", "adv"].includes(view) && !state.setup) return view;
   if (!state.fw || !state.status) return "start";
   if (state.setup) return "setup";
   if (!state.cal.done.every(Boolean)) return "intro";
@@ -432,6 +468,7 @@ function screenName() {
   return view === "adv" ? "ready" : view;
 }
 function render() {
+  if (view === "scan" && state && state.order) view = "order";  // vừa đọc được nhãn
   const name = screenName(), s = state && state.status, moving = !!(s && s.busy && !holding && !busy);
   for (const section of $("screen").children) section.hidden = section.id !== name;
   if (name !== "ask") again = again && name === "off";
@@ -447,7 +484,7 @@ function render() {
   if (error) { kind = "error"; line = name === "start" ? "Có lỗi" : error; }
   else if (name === "start") line = !state ? "Đang mở…" : state.step === "find" ? "Đang tìm bo mạch…" : state.step ? "Đang kết nối…" : "Chưa kết nối";
   else if (name === "flash") line = `Đang cài phần mềm ${state.flash.pct}%`;
-  else if (name === "adv" && !state.fw) line = "Chưa kết nối";
+  else if (!s) line = "Tay máy chưa kết nối";
   else if (name === "intro") line = "Tay máy chưa cài đặt xong";
   else if (name === "off" || state.cut && !s.on) line = state.cut === "parked" ? "Tay máy đã tắt" : "Đã cắt xung, tay máy đang thả lỏng";
   else if (name === "setup") line = "Đang cài đặt lần đầu";
@@ -463,6 +500,7 @@ function render() {
     show("startGo", !offline && !!state);
     text("startGo", busy ? "Đang tìm…" : error ? (FIX[state.fix] || "Đóng") : "BẮT ĐẦU");
     $("startGo").disabled = busy;
+    show("startTiles", !offline && !!state && state.fix !== "off");
     return;
   }
   if (name === "flash") { $("flashBar").value = state.flash.pct; return; }
@@ -522,7 +560,63 @@ function render() {
     text("beltPct", $("beltSpeed").value + "%");
     text("beltInfo", b.run ? `Tốc độ đo được ${b.rpm} vòng/phút, công suất ${Math.round(b.duty / 2.55)}%` : "Đổi chiều được khi băng tải dừng.");
   }
+  if (name === "scan") renderScan();
+  if (name === "order") renderOrder();
   if (name === "adv") renderAdvanced(s);
+}
+
+// ---------- quét QR và tra đơn ----------
+let scanSince = 0, filming = false;
+async function openScan() {
+  if (!await post("scan_start")) return;
+  view = "scan"; scanSince = Date.now(); render();
+}
+async function openOrder() {
+  if (!await post("order_clear")) return;
+  view = "order"; $("orderCode").value = ""; render(); $("orderCode").focus();
+}
+async function film() {
+  if (filming) return;
+  filming = true;
+  const canvas = $("camera"), img = new Image();  // vẽ khi hình đã tải xong, nên không bị nháy
+  while (view === "scan" && state.scan.on && !offline) {
+    const ok = await new Promise(done => { img.onload = () => done(true); img.onerror = () => done(false); img.src = "/api/frame.jpg?" + Date.now(); });
+    if (ok) { canvas.width = img.naturalWidth; canvas.height = img.naturalHeight; canvas.getContext("2d").drawImage(img, 0, 0); }
+    canvas.hidden = !ok;
+    await new Promise(done => setTimeout(done, ok ? 30 : 200));
+  }
+  canvas.hidden = true;
+  filming = false;
+}
+function renderScan() {
+  const { on, ready, error, seen } = state.scan, slow = Date.now() - scanSince > 8000;
+  if (on) film();
+  const stopped = !on && !busy;
+  text("scanTitle", error || (stopped ? "Camera đã tắt" : "Đưa mã QR vào khung hình"));
+  text("scanHint", stopped ? "" : seen === "foreign" ? "Mã này không phải nhãn Kilo-Arm. Thử nhãn khác."
+    : seen === "dark" ? "Hình quá tối. Mở nắp che camera hoặc bật đèn."
+    : seen === "valid" ? "Đã đọc được, đang tra đơn…"
+    : slow ? "Chưa đọc được. Đưa nhãn gần hơn, giữ yên và tránh lóa." : "Giữ nhãn cách camera khoảng 15 đến 30 cm.");
+  $("scanHint").className = ["foreign", "dark"].includes(seen) ? "warn" : "";
+  text("cameraWait", ready || stopped ? "" : "Đang mở camera…");
+  show("scanRetry", stopped);
+}
+function renderOrder() {
+  const order = state.order, action = order ? order.action : "type";
+  text("orderTitle", order ? order.title : "Tra đơn");
+  show("orderCard", !!order && (order.rows.length > 0 || !!order.note));
+  $("orderCard").dataset.kind = order ? order.kind : "";
+  const key = JSON.stringify(order);
+  if ($("orderRows").dataset.key !== key) {
+    $("orderRows").dataset.key = key;
+    $("orderRows").replaceChildren(...(order ? order.rows : []).flatMap(([name, value]) => [make("dt", { textContent: name }), make("dd", { textContent: value })]));
+    $("orderNote").className = order && order.kind === "warn" ? "warn" : "muted";
+  }
+  text("orderNote", order ? order.note : "");
+  show("orderRows", !!order && order.rows.length > 0); show("orderNote", !!order && !!order.note);
+  show("codeField", !order); show("loginFields", action === "login"); show("orderType", !!order);
+  text("orderGo", busy ? "Đang tra…" : { type: "Tra đơn", scan: "Quét mã khác", retry: "Thử lại", login: "Đăng nhập" }[action]);
+  $("orderGo").disabled = busy;
 }
 
 function renderSetup(s) {
@@ -644,7 +738,22 @@ $("goTeach").onclick = $("firstTeach").onclick = async () => {
   if (state.sequences.length || await post("seq_new")) { view = "teach"; render(); }
 };
 document.querySelectorAll(".back").forEach(b => { b.onclick = () => { view = "ready"; render(); }; });
-$("tiles").append(...TILES.map(t => make("button", { textContent: t.name, onclick: t.open })));
+for (const id of ["tiles", "startTiles"]) $(id).append(...TILES.map(t => make("button", { textContent: t.name, onclick: t.open })));
+
+$("scanRetry").onclick = openScan;
+$("scanType").onclick = async () => { await post("scan_stop"); openOrder(); };
+$("scanBack").onclick = async () => { await post("scan_stop"); view = "ready"; render(); };
+$("orderType").onclick = openOrder;
+$("orderBack").onclick = () => { view = "ready"; render(); };
+$("orderGo").onclick = async () => {
+  const { action, code } = state.order || { action: "type" };
+  if (action === "scan") return openScan();
+  if (action === "retry") return post("order_lookup", { code });
+  if (action === "type") return post("order_lookup", { code: $("orderCode").value });
+  await post("order_login", { code, username: $("loginName").value.trim().toLowerCase(), password: $("loginPass").value });
+  $("loginPass").value = "";
+};
+for (const id of ["orderCode", "loginName", "loginPass"]) $(id).onkeydown = e => { if (e.key === "Enter") $("orderGo").click(); };
 
 $("seqPick").onchange = $("teachPick").onchange = e => { current = e.target.value; render(); };
 $("seqNew").onclick = async () => { if (await post("seq_new")) { current = state.sequences[state.sequences.length - 1].name; render(); } };

@@ -1,0 +1,150 @@
+"""Quét QR và tra đơn của HMI 2.0, dùng tiến trình camera thật với hình vẽ sẵn."""
+import http.client
+import json
+import socket
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hmi2"))
+import scan
+import server as hmi2
+
+PKG = "PKG-0123456789AB"
+FAKE = [sys.executable, str(Path(__file__).with_name("hmi2_fake_camera.py"))]
+
+
+def wait(condition, timeout=12):
+    end = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < end, "hết thời gian chờ"
+        time.sleep(0.02)
+
+
+@pytest.fixture
+def offline(tmp_path):
+    """Cấu hình trỏ tới một cổng không có gì nghe."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    return config(tmp_path, port)
+
+
+def config(folder, port):
+    path = folder / "config.yaml"
+    path.write_text(f'origin_to_zone: {{HN: A, HCM: B}}\ninspection: {{api_base_url: "http://127.0.0.1:{port}/api/v1", '
+                    f'qr_hostname: kiloarm.qd.je}}\n', encoding="utf-8")
+    return path
+
+
+@pytest.fixture
+def camera(offline):
+    made = []
+
+    def make(*shows):
+        made.append(scan.Scanner(FAKE + list(shows), offline))
+        made[-1].start()
+        return made[-1]
+    yield make
+    for scanner in made:
+        scanner.stop()
+
+
+def watch(scanner, condition):
+    """Như trang web: vừa xin hình vừa chờ."""
+    wait(lambda: scanner.picture() is None or condition())
+
+
+def test_label_is_read_through_the_camera_process(camera):
+    scanner = camera("P001|HN")
+    watch(scanner, lambda: scanner.order)
+    assert scanner.order["title"] == "Kiện P001" and scanner.order["rows"][1] == ["Vùng thả", "A"]
+    assert scanner.frame.startswith(b"\xff\xd8")
+
+
+def test_same_label_still_in_view_is_not_read_again(camera):
+    scanner = camera("P001|HN", "P002|HCM")
+    watch(scanner, lambda: scanner.order)
+    scanner.act("scan_start", {})  # bấm "Quét mã khác" khi nhãn cũ còn trong khung hình
+    assert scanner.order is None
+    watch(scanner, lambda: scanner.order)
+    assert scanner.order["title"] == "Kiện P002"
+
+
+def test_foreign_and_dark_pictures_only_give_hints(camera):
+    foreign, dark = camera("https://example.com/khac"), camera("dark")
+    watch(foreign, lambda: foreign.seen == "foreign")
+    watch(dark, lambda: dark.seen == "dark")
+    assert foreign.order is None and dark.order is None
+
+
+@pytest.mark.parametrize("mode, text", [("none", "Không tìm thấy camera"), ("busy", "Không mở được camera"), ("crash", "dừng đột ngột")])
+def test_camera_problems_are_said_plainly(camera, mode, text):
+    scanner = camera(mode)
+    watch(scanner, lambda: scanner.error)
+    assert text in scanner.error and not scanner.snapshot()["scan"]["on"]
+
+
+def test_frozen_camera_is_killed(camera, monkeypatch):
+    monkeypatch.setattr(scan, "FROZEN_S", 4)
+    scanner = camera("freeze")
+    process = scanner.process
+    watch(scanner, lambda: scanner.error)
+    assert "không phản hồi" in scanner.error
+    wait(lambda: process.poll() is not None)
+
+
+def test_camera_turns_off_when_nobody_watches(camera, monkeypatch):
+    monkeypatch.setattr(scan, "UNWATCHED_S", 1)
+    scanner = camera("P001|HN")
+    process = scanner.process
+    wait(lambda: process.poll() is not None)
+    assert scanner.process is None and scanner.error == ""
+
+
+def test_labels_work_without_the_database(offline):
+    scanner = scan.Scanner(config=offline)
+    assert scanner.lookup(" P001|HN ")["kind"] == "ok"
+    unknown = scanner.lookup("P001|XX")
+    assert unknown["kind"] == "warn" and "chưa được gán" in unknown["note"]
+    for code in (PKG, PKG.lower(), f"https://kiloarm.qd.je/p/{PKG}"):
+        order = scanner.lookup(code)
+        assert (order["title"], order["code"], order["action"]) == (scan.OFFLINE, PKG, "retry")
+    for code in ("", "P001", "P001|HN|x", f"https://khac.vn/p/{PKG}", "PKG-123"):
+        assert scanner.lookup(code)["title"] == scan.BAD_CODE
+
+
+def test_password_never_goes_to_a_plain_http_server_elsewhere(offline, monkeypatch):
+    offline.write_text(offline.read_text(encoding="utf-8").replace("127.0.0.1", "10.0.0.5"), encoding="utf-8")
+    monkeypatch.setattr(scan.requests, "post", lambda *a, **k: pytest.fail("đã gửi mật khẩu"))
+    assert scan.Scanner(config=offline).login("a", "b", PKG)["title"] == scan.OFFLINE
+
+
+def test_web_routes_do_not_touch_the_arm(offline, tmp_path):
+    app = hmi2.Hmi(tmp_path, list_ports=lambda: [])
+    scanner = scan.Scanner(FAKE + ["P001|HN"], offline)
+    web = hmi2.make_server(app, 0, scanner)
+    threading.Thread(target=web.serve_forever, daemon=True).start()
+    port = web.server_address[1]
+
+    def request(method, path, body=None):
+        link = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        link.request(method, path, body, {"Content-Type": "application/json"})
+        reply = link.getresponse()
+        return reply.status, reply.read()
+    try:
+        assert request("GET", "/api/frame.jpg?1")[0] == 204
+        with app.cmd_lock:  # tay máy đang bận một lệnh dài: quét vẫn phải chạy
+            assert request("POST", "/api/scan_start", "{}")[0] == 200
+            wait(lambda: request("GET", "/api/frame.jpg?1")[0] == 200)
+            wait(lambda: request("GET", "/api/frame.jpg?1") and json.loads(request("GET", "/api/state")[1])["order"])
+        assert json.loads(request("POST", "/api/order_lookup", '{"code": 5}')[1])["ok"] is False
+        assert app.error == "" and app.link is None
+    finally:
+        web.shutdown()
+        web.server_close()
+        scanner.stop()
+        app.close()

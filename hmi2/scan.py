@@ -1,0 +1,228 @@
+"""Quét QR bằng camera và tra đơn. Không dùng chung khóa hay lỗi với phần điều khiển tay máy."""
+import json
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import requests
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from config import load_config
+
+WORKER = [sys.executable, str(Path(__file__).with_name("camera_worker.py"))]
+UNWATCHED_S = 5   # trang không xin hình nữa thì tắt camera
+FROZEN_S = 15     # camera không ra hình mới thì coi là treo
+GONE_S = 1        # nhãn vừa đọc phải rời khung hình chừng này mới được đọc lại
+
+CAMERA_ERRORS = {
+    "none": "Không tìm thấy camera. Cắm camera USB vào máy tính rồi thử lại.",
+    "busy": "Không mở được camera. Đóng ứng dụng khác đang dùng camera (Zoom, Teams, OBS) rồi thử lại.",
+    "lost": "Mất hình từ camera. Kiểm tra cáp rồi thử lại.",
+    "frozen": "Camera không phản hồi. Rút camera ra, cắm lại rồi thử lại.",
+    "crash": "Camera dừng đột ngột. Thử lại.",
+}
+STATUSES = {"ACTIVE": "Đang hoạt động", "INACTIVE": "Tạm ngưng", "RETIRED": "Đã hủy"}
+BAD_CODE = "Mã không đúng dạng. Ví dụ: PKG-0123456789AB hoặc P001|HN."
+OFFLINE = "Chưa tra được vì cơ sở dữ liệu đang tắt."
+
+
+def problem(title, code="", note="", action="scan"):
+    """action là nút chính trên trang: scan (quét mã khác), retry (thử lại), login (đăng nhập)."""
+    return {"kind": "error", "title": title, "code": code, "rows": [], "note": note, "action": action}
+
+
+def grams(value):
+    return f"{float(value):g} g"
+
+
+class Scanner:
+    def __init__(self, worker=WORKER, config=ROOT / "config.yaml"):
+        self.worker, self.config = worker, config
+        self.lock = threading.RLock()
+        self.process = None
+        self.frame = b""
+        self.error, self.seen, self.order = "", "none", None
+        self.paused = False
+        self.asked = self.heard = 0.0
+        self.last_text, self.last_seen = "", 0.0
+        self.token = ""  # phiên đăng nhập, chỉ giữ trong bộ nhớ
+
+    # ---------- camera ----------
+    def start(self):
+        with self.lock:
+            self.error, self.order, self.seen, self.paused = "", None, "none", False
+            self.asked = self.heard = time.monotonic()
+            if self.process:
+                return
+            self.frame = b""
+            self.process = subprocess.Popen(self.worker, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            for job in (self._read, self._watch):
+                threading.Thread(target=job, args=(self.process,), daemon=True).start()
+
+    def stop(self, error="", process=None):
+        """process: chỉ dừng nếu vẫn là tiến trình này."""
+        with self.lock:
+            if not self.process or process not in (None, self.process):
+                return
+            process, self.process = self.process, None
+            self.error, self.frame = error and CAMERA_ERRORS[error], b""
+        process.kill()
+        process.wait()
+
+    def _watch(self, process):
+        while self.process is process:
+            now = time.monotonic()
+            if now - self.asked > UNWATCHED_S:
+                self.stop(process=process)
+            elif now - self.heard > FROZEN_S:
+                self.stop("frozen", process)
+            time.sleep(0.2)
+
+    def _read(self, process):
+        with process.stdout as pipe:
+            while line := pipe.readline():
+                info = json.loads(line)
+                if "error" in info:
+                    return self.stop(info["error"], process)
+                frame = pipe.read(info["jpeg"])
+                if len(frame) < info["jpeg"]:
+                    break
+                if self._take(process, info, frame):
+                    order = self.lookup(info["text"])
+                    with self.lock:
+                        if self.process is process and self.paused:
+                            self.order = order
+        self.stop("crash", process)
+
+    def _take(self, process, info, frame):
+        """Nhận một khung hình. True nếu vừa đọc được một nhãn mới."""
+        with self.lock:
+            if self.process is not process:
+                return False
+            now = self.heard = time.monotonic()
+            self.frame, self.seen = frame, info["seen"]
+            if info["seen"] != "valid":
+                return False
+            repeated = info["text"] == self.last_text and now - self.last_seen < GONE_S
+            self.last_text, self.last_seen = info["text"], now
+            if repeated or self.paused:
+                return False
+            self.paused = True
+            return True
+
+    # ---------- tra đơn ----------
+    def lookup(self, text):
+        from qr.staged_decoder import STATUS_VALID, validate_payload  # nạp OpenCV, chỉ khi cần
+        from backend.app.qr_contract import PUBLIC_ID
+        config = load_config(self.config)
+        code = text.strip()
+        if PUBLIC_ID.fullmatch(code.upper()):  # gõ tay thì không có phần địa chỉ web
+            return self._from_database(code.upper(), config)
+        status, public_id, legacy = validate_payload(code, hostname=config["inspection"]["qr_hostname"])
+        if status != STATUS_VALID:
+            return problem(BAD_CODE, code[:60])
+        if public_id:
+            return self._from_database(public_id, config)
+        zone = config["origin_to_zone"].get(legacy["origin"])
+        return {
+            "kind": "ok" if zone else "warn", "code": code, "action": "scan",
+            "title": f"Kiện {legacy['parcel_id']}",
+            "rows": [["Nơi gửi", legacy["origin"]], ["Vùng thả", zone or "Chưa có"]],
+            "note": "Đọc từ nhãn, không cần cơ sở dữ liệu." if zone else
+                    f"Nơi gửi {legacy['origin']} chưa được gán vùng thả. Đừng cho tay máy gắp kiện này.",
+        }
+
+    @staticmethod
+    def _api(config):
+        base = config["inspection"]["api_base_url"].rstrip("/")
+        url = urlsplit(base)
+        if url.scheme != "https" and url.hostname not in ("127.0.0.1", "localhost"):
+            raise ValueError("api_base_url phải là https hoặc chính máy này")  # mật khẩu đi qua đây
+        return base
+
+    def _from_database(self, public_id, config):
+        if not self.token:
+            return self._ask_login(public_id, config)
+        try:
+            reply = requests.get(f"{self._api(config)}/parcels/{public_id}/lookup", timeout=2, allow_redirects=False,
+                                 headers={"Authorization": f"Bearer {self.token}"})
+            if reply.status_code == 401:
+                self.token = ""
+                return self._ask_login(public_id, config, "Phiên đăng nhập đã hết hạn.")
+            if reply.status_code == 404:
+                return problem("Không có đơn này trong cơ sở dữ liệu.", public_id)
+            reply.raise_for_status()
+            found = reply.json()
+            good = found["status"] == "ACTIVE" and found["product_active"]
+            weight = found["expected_weight_g"]
+            return {
+                "kind": "ok" if good else "warn", "code": public_id, "action": "scan", "title": found["product_name"],
+                "rows": [["Mã kiện", public_id], ["Trạng thái", STATUSES[found["status"]]],
+                         ["Khối lượng", "Chưa có quy cách" if weight is None else
+                          f"{grams(weight)} ± {grams(found['tolerance_g'])}"]],
+                "note": "" if good else "Đơn hoặc sản phẩm này không còn hoạt động.",
+            }
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            return self._offline(public_id)
+
+    @staticmethod
+    def _offline(code):
+        return problem(OFFLINE, code, "Nhãn dạng P001|HN vẫn dùng được khi không có cơ sở dữ liệu.", "retry")
+
+    def _ask_login(self, public_id, config, why="Cần đăng nhập để tra đơn này."):
+        """Chỉ hỏi mật khẩu khi cơ sở dữ liệu đang chạy."""
+        try:
+            requests.get(f"{self._api(config)}/health/ready", timeout=2, allow_redirects=False).raise_for_status()
+        except (requests.RequestException, ValueError):
+            return self._offline(public_id)
+        return problem(why, public_id, action="login")
+
+    def login(self, username, password, code):
+        config = load_config(self.config)
+        try:
+            reply = requests.post(f"{self._api(config)}/auth/login", timeout=5, allow_redirects=False,
+                                  json={"username": username, "password": password})
+            if reply.status_code in (401, 422):
+                return problem("Sai tên hoặc mật khẩu.", code, action="login")
+            if reply.status_code == 429:
+                return problem("Đăng nhập sai nhiều lần. Chờ một phút rồi thử lại.", code, action="login")
+            reply.raise_for_status()
+            self.token = reply.json()["access_token"]
+        except (requests.RequestException, ValueError, KeyError):
+            return self._offline(code)
+        return self.lookup(code)
+
+    # ---------- trang web ----------
+    def act(self, name, body):
+        if name == "scan_start":
+            self.start()
+        elif name == "scan_stop":
+            self.stop()
+            self.error = ""
+        elif name == "order_clear":
+            self.order = None
+        else:
+            texts = [body.get(k, "") for k in ("code", "username", "password")]
+            if not all(isinstance(t, str) and len(t) <= 300 for t in texts):
+                return False
+            code, username, password = texts
+            self.order = self.login(username, password, code) if name == "order_login" else self.lookup(code)
+        return True
+
+    def picture(self):
+        self.asked = time.monotonic()
+        return self.frame
+
+    def snapshot(self):
+        with self.lock:
+            return {"scan": {"on": self.process is not None, "ready": bool(self.frame), "error": self.error,
+                             "seen": self.seen}, "order": self.order}
+
+
+ACTIONS = ("scan_start", "scan_stop", "order_clear", "order_lookup", "order_login")

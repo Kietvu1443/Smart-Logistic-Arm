@@ -15,6 +15,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import scan
 from serial_link import SerialLink, list_serial_ports, open_serial
 
 HERE = Path(__file__).resolve().parent
@@ -840,7 +841,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/":
             return self._reply(200, (HERE / "index.html").read_bytes(), "text/html")
         if self.path in ("/api/state", "/api/state?log=1"):
-            return self._reply(200, hmi.snapshot(self.path.endswith("log=1")))
+            return self._reply(200, hmi.snapshot(self.path.endswith("log=1")) | self.server.scan.snapshot())
+        if self.path.startswith("/api/frame.jpg"):
+            frame = self.server.scan.picture()
+            return self._reply(200 if frame else 204, frame, "image/jpeg")
         self._reply(404, {"error": "not found"})
 
     def do_POST(self):
@@ -862,18 +866,20 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(400, {"error": "bad request"})
         if not self.path.startswith("/api/"):
             return self._reply(404, {"error": "not found"})
-        ok = self.server.hmi.act(self.path[5:], body)
-        self._reply(200, {"ok": ok, "state": self.server.hmi.snapshot()})
+        name, scanner = self.path[5:], self.server.scan
+        ok = scanner.act(name, body) if name in scan.ACTIONS else self.server.hmi.act(name, body)
+        self._reply(200, {"ok": ok, "state": self.server.hmi.snapshot() | scanner.snapshot()})
 
 
 class Server(ThreadingHTTPServer):
     allow_reuse_address = False  # trên Windows, bật cờ này cho phép hai HMI cùng giữ một cổng
 
 
-def make_server(hmi, port=8020):
+def make_server(hmi, port=8020, scanner=None):
     server = Server(("127.0.0.1", port), Handler)
     server.daemon_threads = True
     server.hmi = hmi
+    server.scan = scanner or scan.Scanner()
     return server
 
 
@@ -893,6 +899,7 @@ def serve(hmi, port=8020):
     except KeyboardInterrupt:
         pass
     finally:
+        server.scan.stop()
         hmi.close()
 
 

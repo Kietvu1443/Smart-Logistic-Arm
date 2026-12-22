@@ -22,6 +22,16 @@ Sau khi bấm **BẮT ĐẦU**, trang tự dẫn qua 6 khớp. Với mỗi khớ
 - Khớp khác động: bấm **Sai khớp**. Không khớp nào động: bấm **Không có gì chuyển động**.
 - Mệt thì bấm **Để sau**. Khớp đã xong được lưu trên bo mạch, lần sau làm tiếp.
 
+## Quét QR và tra đơn
+Dùng được cả khi chưa cắm tay máy.
+1. Bấm **Quét QR**, đưa nhãn vào khung hình, cách camera khoảng 15 đến 30 cm.
+2. Trang tự hiện đơn. Bấm **Quét mã khác** để quét tiếp. Nhãn hỏng thì bấm **Nhập mã bằng tay**.
+
+- Nhãn `P001|HN`: vùng thả lấy từ `config.yaml`, không cần cơ sở dữ liệu.
+- Nhãn `PKG-...`: cần cơ sở dữ liệu đang chạy (xem `backend/README.md`) và đăng nhập một lần. Phiên đăng nhập mất khi đóng chương trình.
+- Trang dùng camera USB đầu tiên của máy, bỏ qua camera ảo. Camera tự tắt sau 5 giây khi rời màn quét.
+- Đo tỉ lệ đọc: xem đầu tệp `tests/hmi2_qr_webcam.py`.
+
 ## Cần biết
 - **DỪNG** giữ tay máy tại chỗ. **CẮT XUNG SERVO** làm tay máy thả lỏng và dừng băng tải.
 - Đóng cửa sổ khi chưa **Tắt tay máy**: chuyển động và băng tải tự dừng sau khoảng 2 giây, nhưng servo vẫn giữ.
@@ -44,5 +54,6 @@ Trang luôn nói một câu và đưa một nút để sửa. Nếu vẫn chưa 
 | Cài phần mềm đứng ở `Connecting...` | Giữ BOOT, bấm rồi thả RESET, thả BOOT, cài lại. |
 | Không thấy mạch servo (PCA9685) | Kiểm tra SDA 10, SCL 11, GND chung và nguồn mạch. |
 | Chưa tắt được servo | Ngắt công tắc nguồn servo ngay. |
+| Không tìm thấy hoặc không mở được camera | Cắm lại camera, đóng Zoom, Teams, OBS, và cho phép ứng dụng dùng camera trong Cài đặt Windows. |
 | Kẹp không chạy dù đã thử ổ khác | Kiểm tra servo, giắc cắm và dây. Phần mềm không sửa được lỗi này. |
 | Băng tải bị kẹt nhưng vẫn quay | Kiểm tra dây encoder ở chân 5 và 6. |
