@@ -57,6 +57,7 @@ inline bool validCal(const Cal &c) {
 struct Hal {
   virtual bool pwmStart() = 0;                        // tắt 16 kênh, đặt 50 Hz, đọc lại
   virtual bool allOff() = 0;                          // tắt 16 kênh rồi đọc lại thanh ghi
+  virtual bool readChannels(uint16_t &on) = 0;        // chỉ đọc thanh ghi: bit = 1 là kênh chưa tắt
   virtual bool pulse(uint8_t channel, uint16_t ticks) = 0;
   virtual bool save(const Cal &cal) = 0;              // ghi NVS rồi đọc lại
   virtual void beltDuty(uint8_t forward, uint8_t reverse) = 0;
@@ -354,8 +355,9 @@ class Arm {
       return "OK";
     }
     if (!strcmp(c, "STATUS")) return status();
-    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.1.0";
+    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.1.1";
     if (!strcmp(c, "GETCAL")) return calText();
+    if (!strcmp(c, "CHANNELS")) return channels();
     if (!strcmp(c, "ENABLE")) {
       if (on_) return "OK";
       if (!hal_.pwmStart()) return "ERR:PCA";
@@ -557,6 +559,15 @@ class Arm {
     n = add(n, "\"%s\":[", key);
     for (int i = 0; i < kJoints; i++) n = add(n, "%s%d", i ? "," : "", (int)values[i]);
     return add(n, "]");
+  }
+
+  // CHANNELS:<16 chữ số>, kênh 0 trước; 0 là tắt, 1 là chưa tắt. Đọc từ PCA9685, không đổi gì.
+  const char *channels() {
+    uint16_t on = 0;
+    if (!hal_.readChannels(on)) return "ERR:PCA";
+    size_t n = add(0, "CHANNELS:");
+    for (int i = 0; i < 16; i++) n = add(n, "%d", on >> i & 1);
+    return reply_;
   }
 
   const char *status() {

@@ -37,6 +37,17 @@ struct BoardHal : Hal {
     return pwm.readPrescale() == 131 && allOff();  // 27 MHz / 4096 / 50 Hz
   }
 
+  bool readChannels(uint16_t &on) override {
+    on = 0;
+    for (uint8_t channel = 0; channel < 16; channel++) {
+      Wire.beginTransmission(kPca);
+      Wire.write((uint8_t)(kLed0 + 4 * channel + 3));  // LEDn_OFF_H
+      if (Wire.endTransmission() != 0 || Wire.requestFrom(kPca, (uint8_t)1) != 1) return false;
+      if (!(Wire.read() & kFullOff)) on |= 1 << channel;
+    }
+    return true;
+  }
+
   bool pulse(uint8_t channel, uint16_t ticks) override { return pwm.setPWM(channel, 0, ticks) == 0; }
 
   bool save(const Cal &cal) override {
@@ -68,13 +79,8 @@ struct BoardHal : Hal {
 
  private:
   bool channelsAreOff() {
-    for (uint8_t channel = 0; channel < 16; channel++) {
-      Wire.beginTransmission(kPca);
-      Wire.write((uint8_t)(kLed0 + 4 * channel + 3));  // LEDn_OFF_H
-      if (Wire.endTransmission() != 0 || Wire.requestFrom(kPca, (uint8_t)1) != 1) return false;
-      if (!(Wire.read() & kFullOff)) return false;
-    }
-    return true;
+    uint16_t on;
+    return readChannels(on) && !on;
   }
 } hal;
 

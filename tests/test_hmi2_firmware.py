@@ -95,6 +95,21 @@ def test_boot_and_enable_send_no_pulse_and_belt_stays_off(board):
     assert board.status["j"] == [0] * 6
 
 
+def test_channels_reads_the_chip_and_changes_nothing(board):
+    assert board.send("CHANNELS") == "CHANNELS:" + "0" * 16
+    board.send("ENABLE")
+    assert board.send("CHANNELS") == "CHANNELS:" + "0" * 16
+    assert board.send("SERVO:2:180:ON") == "OK"
+    before = board.status
+    assert board.do("> CHANNELS") == ["< CHANNELS:0010000000000000"]  # không ghi gì ra phần cứng
+    assert board.status == before
+    board.do("boot")  # máy giả bỏ qua bước tắt kênh của main.cpp: CHANNELS phải tố cáo kênh còn bật
+    assert board.status["on"] == 0 and board.send("CHANNELS") == "CHANNELS:0010000000000000"
+    assert board.send("OFF") == "OK" and board.send("CHANNELS") == "CHANNELS:" + "0" * 16
+    board.do("fail read 1")
+    assert board.send("CHANNELS") == "ERR:PCA"
+
+
 def test_boot_turns_pwm_off_before_anything_else():
     code = (FIRMWARE / "src" / "main.cpp").read_text(encoding="utf-8")
     setup = code[code.index("void setup()"):]
@@ -380,7 +395,7 @@ def test_fake_board_answers_like_the_firmware(board):
     board.do("t 100")
     for command in ["STATUS", "GETCAL", "SERVO:0:90", "ENABLE", "SERVO:0:90", "TEST:1", "HOME", "SERVO:0:181:ON",
                     "SERVO:0:90:ON", "BELT:START", "BELT:DIR:REV", "BELT:SPEED:55", "STATUS", "OFF", "STATUS", "BELT:DIR:REV",
-                    "SETMAP:0,0,2,3,4,5", "SETMAP:7,1,2,3,4,5", "SETCAL:5:75:110:90:1000:2000:1:1", "SETCAL:5:75:110:95:1000:2000:1:2",
+                    "SETMAP:0,0,2,3,4,5", "SETMAP:7,1,2,3,4,5", "ENABLE", "CHANNELS", "SERVO:0:90:ON", "CHANNELS", "OFF", "CHANNELS", "SETCAL:5:75:110:90:1000:2000:1:1", "SETCAL:5:75:110:95:1000:2000:1:2",
                     "SETCAL:5:75:110:120:1000:2000:1:2", "SPEED:50", "SPEED:20", "PAUSE:100", "PAUSE:9999", "GETCAL", "STATUS",
                     "STOP", "XYZ", "SERVO:9:1", "BELT:GO"]:
         fake.write(b"@7 " + command.encode() + b"\n")
@@ -440,7 +455,7 @@ def test_server_drives_the_real_firmware_logic(board, tmp_path, monkeypatch):
         assert app.act(action, body), (action, body, app.error)
     try:
         do("start")
-        assert app.fw == "2.1.0" and app.cal["done"] == [0] * 6
+        assert app.fw == "2.1.1" and app.cal["done"] == [0] * 6
         do("setup_begin")
         for joint in range(6):
             do("setup_on")

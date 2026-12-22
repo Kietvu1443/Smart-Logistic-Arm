@@ -178,7 +178,7 @@ class FakeBoard:
     def _command(self, command):
         name, *args = command.split(":")
         if command == "HELLO":
-            return "HELLO:HMI2:2.1-gia"
+            return "HELLO:HMI2:2.1.1-gia"
         if command == "STATUS":
             moving = [bool(self.move) and abs(self.move[1][i] - self.move[0][i]) >= 0.5 for i in range(6)]
             joints = [0 if not live else 2 if m else 1 for live, m in zip(self.live, moving)]
@@ -188,6 +188,9 @@ class FakeBoard:
                 "run": [step, self.total if self.move else 0], "belt": self.belt, "obj": int(self.object)})
         if command == "GETCAL":
             return "CAL:" + json.dumps(self.cal)
+        if command == "CHANNELS":
+            on = {self.cal["map"][j] for j in range(6) if self.live[j]}
+            return "CHANNELS:" + "".join(str(int(c in on)) for c in range(16))
         if command == "OFF":
             self._halt()
             self._stop_belt()

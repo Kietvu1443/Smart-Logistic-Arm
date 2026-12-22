@@ -1,5 +1,5 @@
 // Chạy arm_logic.h thật trên PC. Đọc lệnh từ stdin, in kết quả, kết thúc mỗi lượt bằng ".".
-//   > dòng UART | t mili giây | fail off|start|pulse|save 0|1 | jam 0|1 | obj 0|1 | boot
+//   > dòng UART | t mili giây | fail off|start|pulse|save|read 0|1 | jam 0|1 | obj 0|1 | boot
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -9,18 +9,25 @@
 
 struct SimHal : Hal {
   uint32_t now = 0, encoderAt = 0;
-  bool failOff = false, failStart = false, failPulse = false, failSave = false;
+  bool failOff = false, failStart = false, failPulse = false, failSave = false, failRead = false;
+  uint16_t channels = 0;  // thanh ghi PCA9685: giữ nguyên khi chỉ ESP32 khởi động lại
   bool object = false;
   bool jam = false;  // băng tải kẹt: có công suất nhưng không quay
   Cal nvs = {};
   int forward = -1, reverse = -1;
   bool allOff() override {
     puts(failOff ? "OFF-FAIL" : "ALLOFF");
+    if (!failOff) channels = 0;
     return !failOff;
   }
   bool pwmStart() override { return !failStart && allOff(); }
+  bool readChannels(uint16_t &on) override {
+    on = channels;
+    return !failRead;
+  }
   bool pulse(uint8_t channel, uint16_t ticks) override {
     printf("P %d %d\n", channel, ticks);
+    if (!failPulse) channels |= 1 << channel;
     return !failPulse;
   }
   bool save(const Cal &cal) override {
@@ -69,7 +76,7 @@ int main() {
     } else if (op == "fail") {
       bool on;
       in >> what >> on;
-      (what == "off" ? hal.failOff : what == "start" ? hal.failStart : what == "pulse" ? hal.failPulse : hal.failSave) = on;
+      (what == "off" ? hal.failOff : what == "start" ? hal.failStart : what == "pulse" ? hal.failPulse : what == "read" ? hal.failRead : hal.failSave) = on;
     } else if (op == "jam") {
       in >> hal.jam;
     } else if (op == "obj") {
