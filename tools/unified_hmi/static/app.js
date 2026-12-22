@@ -341,6 +341,8 @@ async function controlAction(op, data = {}) {
     }
 }
 
+let calJ5Angle = null;
+
 function renderArm() {
     if (!armStatus.fresh) syncedOnce = false;
     else if (!syncedOnce && Array.isArray(armStatus.angles)) {
@@ -356,6 +358,7 @@ function renderArm() {
     const phys = Boolean(armStatus.allow_physical);
     const singleJ = activeSingleJoint();
     const calJ5 = isCalibrateJ5();
+    if (!calJ5) calJ5Angle = null;
 
     const owner = armStatus.arbiter?.owner || 'OFFLINE';
     setBadge('topOwnerBadge', `OWNER: ${owner}`, owner === 'FAULT_STOP' ? 'badge badge-danger' : owner === 'OFFLINE' ? 'badge badge-disconnected' : 'badge badge-sim');
@@ -391,8 +394,12 @@ function renderArm() {
 
     sliders.forEach((sl, idx) => {
         const locked = (singleJ !== null && idx !== singleJ) || (calJ5 && idx !== 5) || (calJ5 && idx === 5);
-        sl.disabled = locked;
-        if (locked && Array.isArray(armStatus.angles)) {
+        sl.disabled = locked && !(calJ5 && idx === 5);
+        // Calibrating J5: resync its target only when the commanded angle changes,
+        // otherwise each 250 ms poll erases the nudge before Apply Target.
+        const keepTarget = calJ5 && idx === 5 && calJ5Angle === armStatus.angles?.[5];
+        if (locked && !keepTarget && Array.isArray(armStatus.angles)) {
+            if (calJ5 && idx === 5) calJ5Angle = armStatus.angles[5];
             sl.value = armStatus.angles[idx];
             byId(`value${idx}`).textContent = `${armStatus.angles[idx]}°`;
         }
@@ -501,6 +508,17 @@ for (const btn of document.querySelectorAll('.nudge-btn')) {
 }
 
 byId('syncSlidersBtn').addEventListener('click', () => { if (armStatus.angles) setTargets(armStatus.angles); });
+// J5 open/close presets: move only J5, and only while the controller accepts a target.
+for (const btn of document.querySelectorAll('.j5-preset')) {
+    btn.addEventListener('click', () => {
+        if (byId('applyTargetBtn').disabled || !Array.isArray(armStatus.angles)) {
+            note('Arm J5 first (state must be READY).');
+            return;
+        }
+        setTargets(armStatus.angles.map((a, i) => (i === 5 ? Number(btn.dataset.j5Angle) : a)));
+        byId('applyTargetBtn').click();
+    });
+}
 byId('armVirtualBtn').addEventListener('click', () => controlAction('arm'));
 byId('resetFaultBtn').addEventListener('click', () => controlAction('reset'));
 byId('inhibitOutputs').addEventListener('click', () => controlAction('inhibit'));
@@ -582,6 +600,7 @@ byId('authCalibrateJ5').addEventListener('click', async () => {
 
 byId('applyTargetBtn').addEventListener('click', () => {
     const step = targets();
+    if (isCalibrateJ5() && step[5] === armStatus.angles?.[5]) return; // already there: 0 deg jog is rejected
     const dur = byId('jogDuration').valueAsNumber || 1000;
     const doc = {version: '2.0', steps: [step], commissioning_waypoints: [{duration_ms: dur, delay_ms: 0}]};
     controlAction(armStatus.motion != null ? 'run-timed' : 'run', {scenario: doc});

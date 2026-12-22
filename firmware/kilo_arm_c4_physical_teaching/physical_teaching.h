@@ -7,11 +7,11 @@
 namespace physical_teaching {
 
 constexpr char kBoot[] = "C4:BOOT:INHIBITED\n";
-constexpr uint8_t kDefaultSda = 10;
-constexpr uint8_t kDefaultScl = 11;
+constexpr uint8_t kDefaultSda = 8;
+constexpr uint8_t kDefaultScl = 9;
 constexpr uint8_t kDefaultPcaAddr = 0x40;
 constexpr int kSingleJointMaxDeltaDeg = 15;
-constexpr int kCalibrateJ5MaxDeltaDeg = 2;
+constexpr int kCalibrateJ5MaxDeltaDeg = 180;
 constexpr uint8_t kGripperJoint = 5;
 constexpr uint16_t kPulseUsMinAllowed = 400;
 constexpr uint16_t kPulseUsMaxAllowed = 2600;

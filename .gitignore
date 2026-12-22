@@ -29,3 +29,4 @@ dataset/
 backup/
 .review-pytest-*/
 *.lock
+firmware/.pio/

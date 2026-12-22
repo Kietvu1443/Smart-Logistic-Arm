@@ -14,7 +14,7 @@ def test_hx711_window_and_confirmed_empty_tare(tmp_path):
     build = subprocess.run(
         command + [
             "-std=c++11", "-O1", "-UNDEBUG",
-            "-I", str(ROOT / "firmware" / "hx711_test" / "src"),
+            "-I", str(ROOT / "firmware" / "old" / "hx711_test" / "src"),
             str(ROOT / "tests" / "hx711_weight_window.cpp"), "-o", str(binary),
         ],
         capture_output=True, text=True, timeout=60,

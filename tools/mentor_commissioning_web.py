@@ -17,7 +17,7 @@ from tools.mentor_commissioning_gui import BoardLink, LIMITS, Simulator, scenari
 
 SUPPORTED_BAUDRATES = (9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600)
 PHYSICAL_DEFAULT_LIMITS = [[0, 180], [0, 180], [0, 180], [0, 180], [0, 180], [70, 105]]
-CALIBRATE_J5_MAX_DELTA_DEG = 2
+CALIBRATE_J5_MAX_DELTA_DEG = 180
 
 
 def list_com_ports():

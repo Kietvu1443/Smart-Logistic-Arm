@@ -1,6 +1,6 @@
 # Project instructions
 
-Smart-Logistic-Arm "brain": YOLO finds parcels → QR picks the drop zone → fuzzy logic rates risk/grip → FSM runs the cycle → commands go to an ESP32-S3 over serial and state is reported to a REST backend. README.md (Vietnamese) holds the full config, serial and REST protocol details. ESP32 firmware and backend are not in this repo; nothing has been verified on real hardware or a trained model.
+Smart-Logistic-Arm "brain": YOLO finds parcels → QR picks the drop zone → fuzzy logic rates risk/grip → FSM runs the cycle → commands go to an ESP32-S3 over serial and state is reported to a REST backend. README.md (Vietnamese) holds the full config, serial and REST protocol details. ESP32 firmware is in `firmware/` and the FastAPI/PostgreSQL backend is in `backend/`. Offline tests do not verify the physical arm; `.codex/ACTIVE_PLAN.md` records what has been checked on hardware.
 
 ## Commands
 - Install: `pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121` first (otherwise ultralytics pulls CPU torch), then `pip install -r requirements.txt`.
