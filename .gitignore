@@ -30,3 +30,6 @@ backup/
 .review-pytest-*/
 *.lock
 firmware/.pio/
+
+# 186 MB, vượt giới hạn 100 MB của GitHub; bản sao ở C:\Work\_backup
+models/patchcore/*.pt
