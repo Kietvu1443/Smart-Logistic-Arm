@@ -1,0 +1,80 @@
+// Chạy arm_logic.h thật trên PC. Đọc lệnh từ stdin, in kết quả, kết thúc mỗi lượt bằng ".".
+//   > dòng UART | t mili giây | fail off|start|pulse|save 0|1 | jam 0|1 | boot
+#include <iostream>
+#include <memory>
+#include <sstream>
+#include <string>
+
+#include "arm_logic.h"
+
+struct SimHal : Hal {
+  uint32_t now = 0, encoderAt = 0;
+  bool failOff = false, failStart = false, failPulse = false, failSave = false;
+  bool jam = false;  // băng tải kẹt: có công suất nhưng không quay
+  Cal nvs = {};
+  int forward = -1, reverse = -1;
+  bool allOff() override {
+    puts(failOff ? "OFF-FAIL" : "ALLOFF");
+    return !failOff;
+  }
+  bool pwmStart() override { return !failStart && allOff(); }
+  bool pulse(uint8_t channel, uint16_t ticks) override {
+    printf("P %d %d\n", channel, ticks);
+    return !failPulse;
+  }
+  bool save(const Cal &cal) override {
+    if (failSave) return false;
+    nvs = cal;
+    puts("SAVED");
+    return true;
+  }
+  void beltDuty(uint8_t f, uint8_t r) override {
+    if (f != forward || r != reverse) printf("B %d %d\n", f, r);
+    forward = f;
+    reverse = r;
+  }
+  int32_t encoderDelta() override {
+    const float rpm = jam ? 0 : 0.4f * (forward + reverse);
+    const float delta = rpm * 1320 / 60000 * (now - encoderAt);
+    encoderAt = now;
+    return (int32_t)(reverse > 0 ? -delta : delta);
+  }
+  void print(const char *line) override { printf("< %s\n", line); }
+};
+
+int main() {
+  SimHal hal;
+  std::unique_ptr<Arm> arm(new Arm(hal));
+  arm->begin(hal.nvs, 0);
+  puts(".");
+  fflush(stdout);
+  std::string line;
+  while (std::getline(std::cin, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    std::istringstream in(line);
+    std::string op, what;
+    in >> op;
+    if (op == ">") {
+      for (char c : line.substr(2)) arm->feed(c, hal.now);
+      arm->feed('\n', hal.now);
+    } else if (op == "t") {
+      uint32_t ms;
+      in >> ms;
+      for (uint32_t i = 0; i < ms; i++) {
+        hal.now++;
+        arm->tick(hal.now);
+      }
+    } else if (op == "fail") {
+      bool on;
+      in >> what >> on;
+      (what == "off" ? hal.failOff : what == "start" ? hal.failStart : what == "pulse" ? hal.failPulse : hal.failSave) = on;
+    } else if (op == "jam") {
+      in >> hal.jam;
+    } else if (op == "boot") {
+      arm.reset(new Arm(hal));
+      arm->begin(hal.nvs, hal.now);
+    }
+    puts(".");
+    fflush(stdout);
+  }
+}

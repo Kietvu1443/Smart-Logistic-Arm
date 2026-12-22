@@ -8,6 +8,7 @@ import os
 import queue
 import re
 import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -18,6 +19,7 @@ from serial_link import SerialLink, list_serial_ports, open_serial
 
 HERE = Path(__file__).resolve().parent
 JOINTS = ["J0 Đế", "J1 Vai", "J2 Khuỷu", "J3 Cổ tay", "J4 Xoay", "J5 Kẹp"]
+PIO = Path.home() / ".platformio" / "penv" / "Scripts" / "pio.exe"
 MAX_POSES = 30
 POLL_S = 0.25
 
@@ -38,6 +40,8 @@ ERRORS = {
     "BELT_RUN": "Dừng băng tải trước khi đổi chiều.",
 }
 EVENTS = {
+    "PCA": "Mất liên lạc với mạch PCA9685 khi đang chạy. Ngắt công tắc V+, rồi kiểm tra dây SDA 10, SCL 11.",
+    "BOOT": "Board vừa khởi động lại nên servo đã tắt. Kiểm tra nguồn và cáp USB trước khi bật lại.",
     "SILENT": "Board không nhận được tín hiệu từ máy tính nên đã dừng giữa chừng. Kiểm tra cáp USB.",
     "STALL": "Băng tải bị kẹt nên đã dừng. Gỡ vật kẹt rồi chạy lại.",
 }
@@ -368,7 +372,7 @@ class Hmi:
     # ---------- nạp firmware ----------
     def do_flash(self, body, gen):
         if self.flash_cmd is None:
-            raise Refused("Chưa có firmware HMI 2.0 để nạp.")
+            raise Refused("Chưa cài PlatformIO nên không nạp được. Xem HUONG_DAN.md.")
         if body.get("vplus_off") is not True:
             raise Refused("Tắt công tắc V+ và đánh dấu xác nhận trước khi nạp.")
         port = self.port if self.link else body.get("port")
@@ -384,26 +388,35 @@ class Hmi:
         threading.Thread(target=self._flash_job, args=(port,), daemon=True).start()
 
     def _flash_job(self, port):
-        ok = False
+        ok, why = False, "Xem Nhật ký rồi thử lại."
         try:
             process = subprocess.Popen(self.flash_cmd(port), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                       text=True, encoding="utf-8", errors="replace")
+                                       text=True, encoding="utf-8", errors="replace",
+                                       env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"})
             for line in process.stdout:
                 line = line.strip()
                 if not line:
                     continue
                 self.log.append("# " + line)
-                percent = re.search(r"\((\d+) ?%\)", line)
+                if line.startswith("LỖI: "):
+                    why = line[5:]
+                elif re.search(r"could not open port|Access is denied|port is busy", line, re.I):
+                    why = "Cổng đang bận. Đóng Serial Monitor hoặc chương trình khác rồi thử lại."
+                elif re.search(r"Failed to connect|No serial data received", line):
+                    why = "Giữ nút BOOT, bấm RESET, thả BOOT rồi nạp lại."
+                # Chỉ tính phần chương trình (từ 0x10000); các phần nhỏ trước đó cũng chạy tới 100%.
+                percent = re.search(r"Writing at 0x0*[1-9a-f][0-9a-f]{4,}\.* \((\d+) ?%\)", line)
                 self.flash = {**self.flash, "line": line, "pct": int(percent[1]) if percent else self.flash["pct"]}
             ok = process.wait() == 0
         except OSError as exc:
             self.log.append(f"! {exc}")
         with self.cmd_lock:
             self.off_failed = False
-            self.error = "" if ok else "Nạp firmware thất bại. Giữ V+ tắt, xem Nhật ký rồi thử lại."
+            self.error = "" if ok else "Nạp firmware thất bại. Giữ V+ tắt. " + why
             if ok:
                 try:
                     self._connect(port)
+                    self.error = ""  # bỏ báo "vừa khởi động lại", vì chính lần nạp gây ra
                 except Refused as exc:
                     self.error = str(exc)
             self.flash = {**self.flash, "running": False, "pct": 100 if ok else self.flash["pct"],
@@ -483,8 +496,12 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(200, {"ok": ok, "state": self.server.hmi.snapshot()})
 
 
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = False  # trên Windows, bật cờ này cho phép hai HMI cùng giữ một cổng
+
+
 def make_server(hmi, port=8020):
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server = Server(("127.0.0.1", port), Handler)
     server.daemon_threads = True
     server.hmi = hmi
     return server
@@ -492,7 +509,12 @@ def make_server(hmi, port=8020):
 
 def serve(hmi, port=8020):
     import webbrowser
-    server = make_server(hmi, port)
+    try:
+        server = make_server(hmi, port)
+    except OSError:
+        hmi.close()
+        print(f"HMI 2.0 đang chạy rồi: http://127.0.0.1:{port}")
+        return
     url = f"http://127.0.0.1:{server.server_address[1]}"
     print(f"HMI 2.0: {url}  (Ctrl+C để thoát)")
     webbrowser.open(url)
@@ -504,5 +526,10 @@ def serve(hmi, port=8020):
         hmi.close()
 
 
+def pio_upload(port):
+    return [str(PIO), "run", "-d", str(HERE / "firmware"), "-t", "upload", "--upload-port", port]
+
+
 if __name__ == "__main__":
-    serve(Hmi(HERE / "poses.json"))
+    sys.stdout.reconfigure(encoding="utf-8")
+    serve(Hmi(HERE / "poses.json", flash_cmd=pio_upload if PIO.exists() else None))

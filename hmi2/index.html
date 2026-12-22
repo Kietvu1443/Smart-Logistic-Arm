@@ -412,7 +412,7 @@ function render() {
 
   if (state) {
     const f = state.flash;
-    const why = offline ? link : f.running ? "Đang nạp." : !state.can_flash ? "Chưa có firmware HMI 2.0 để nạp." :
+    const why = offline ? link : f.running ? "Đang nạp." : !state.can_flash ? "Chưa cài PlatformIO. Xem HUONG_DAN.md." :
       !$("port").value ? "Chọn cổng của board trước." : !$("vplus").checked ? "Tắt V+ và đánh dấu xác nhận trước." : "";
     lock($("flashGo"), why);
     lock($("vplus"), f.running ? "Đang nạp." : "");

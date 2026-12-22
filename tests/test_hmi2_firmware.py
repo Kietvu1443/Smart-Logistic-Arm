@@ -1,0 +1,419 @@
+"""HMI 2.0: test logic firmware thật (arm_logic.h, biên dịch bằng ziglang) và đường nạp với pio giả."""
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from tests.hmi2_fake_board import FakeBench, FakeBoard
+
+import server as hmi2
+
+ROOT = Path(__file__).resolve().parents[1]
+FIRMWARE = ROOT / "hmi2" / "firmware"
+
+
+@pytest.fixture(scope="module")
+def exe(tmp_path_factory):
+    path = tmp_path_factory.mktemp("hmi2") / "sim.exe"
+    result = subprocess.run([sys.executable, "-m", "ziglang", "c++", "-std=c++11", "-O1", "-Wall", "-Werror",
+                             "-I", str(FIRMWARE / "src"), str(ROOT / "tests" / "hmi2_firmware_sim.cpp"), "-o", str(path)],
+                            capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    return str(path)
+
+
+class Board:
+    def __init__(self, exe):
+        self.process = subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        self.boot = self._read()
+
+    def _read(self):
+        lines = []
+        while (line := self.process.stdout.readline().rstrip("\r\n")) != ".":
+            assert self.process.poll() is None or line, "chương trình giả lập dừng bất thường"
+            lines.append(line)
+        return lines
+
+    def do(self, text):
+        self.process.stdin.write(text + "\n")
+        self.process.stdin.flush()
+        return self._read()
+
+    def send(self, command):
+        """Trả về câu trả lời của board."""
+        return [line[2:] for line in self.do("> " + command) if line.startswith("< ")][-1]
+
+    def run(self, ms):
+        """Chạy ms mili giây với nhịp STATUS như máy tính thật; trả về mọi dòng in ra."""
+        lines = []
+        while ms > 0:
+            lines += self.do(f"t {min(ms, 250)}")
+            self.send("STATUS")
+            ms -= 250
+        return lines
+
+    @property
+    def status(self):
+        return json.loads(self.send("STATUS")[7:])
+
+    @property
+    def cal(self):
+        return json.loads(self.send("GETCAL")[4:])
+
+    def all_on(self):
+        assert self.send("ENABLE") == "OK"
+        for joint, angle in enumerate([95, 90, 180, 54, 82, 90]):
+            assert self.send(f"SERVO:{joint}:{angle}:ON") == "OK"
+
+    def close(self):
+        self.process.stdin.close()
+        self.process.wait(5)
+        self.process.stdout.close()
+
+
+@pytest.fixture
+def board(exe):
+    b = Board(exe)
+    yield b
+    b.close()
+
+
+def pulses(lines):
+    return [tuple(map(int, line.split()[1:])) for line in lines if line.startswith("P ")]
+
+
+def test_boot_and_enable_send_no_pulse_and_belt_stays_off(board):
+    lines = board.boot + board.run(3000) + board.do("> ENABLE") + board.run(3000)
+    assert pulses(lines) == []
+    assert [line for line in lines if line.startswith("B")] == ["B 0 0"]
+    assert board.status["j"] == [0] * 6
+
+
+def test_boot_turns_pwm_off_before_anything_else():
+    code = (FIRMWARE / "src" / "main.cpp").read_text(encoding="utf-8")
+    setup = code[code.index("void setup()"):]
+    order = [setup.index(s) for s in ("Wire.begin(", "hal.allOff()", "setupBelt()", "Serial.begin(", "arm.begin(")]
+    assert order == sorted(order)
+    assert "pwm." not in setup
+
+
+def test_first_pulse_needs_confirm_and_touches_one_channel(board):
+    assert board.send("SERVO:0:90:ON") == "ERR:OFF"
+    board.send("ENABLE")
+    assert board.send("SERVO:0:90") == "ERR:NOT_ON"
+    assert board.send("TEST:1") == "ERR:NOT_ON"
+    assert pulses(board.do("> SERVO:0:90:ON")) == [(0, 307)]  # 1500 us
+    assert board.status["j"] == [1, 0, 0, 0, 0, 0]
+    assert board.send("HOME") == board.send("RUN:95,90,180,54,82,90") == "ERR:NOT_ALL"
+
+
+def test_move_is_smooth_and_only_moves_its_joint(board):
+    board.all_on()
+    assert board.send("SERVO:2:0") == "OK"
+    assert board.status["j"] == [1, 1, 2, 1, 1, 1]
+    assert board.send("SERVO:0:90") == "ERR:BUSY"
+    sent = pulses(board.run(4500))
+    assert {channel for channel, _ in sent} == {2}
+    ticks = [t for _, t in sent]
+    assert ticks == sorted(ticks, reverse=True) and ticks[-1] == 205
+    assert max(a - b for a, b in zip(ticks, ticks[1:])) <= 3  # không có bước nhảy
+    assert board.status["a"][2] == 0 and board.status["busy"] == 0
+
+
+def test_off_mid_move_stops_everything(board):
+    board.all_on()
+    board.send("BELT:START")
+    board.send("SERVO:2:0")
+    board.run(1000)
+    lines = board.do("> OFF")
+    assert "ALLOFF" in lines and "B 0 0" in lines and "< OK" in lines
+    assert pulses(board.run(3000)) == []
+    assert board.status["on"] == 0 and board.status["j"] == [0] * 6 and board.status["belt"]["run"] == 0
+
+
+def test_off_reports_failure_when_registers_are_not_off(board):
+    board.all_on()
+    board.send("SERVO:2:0")
+    board.do("fail off 1")
+    assert board.send("OFF") == "ERR:PCA"
+    assert board.status["on"] == 1  # không được nói là đã tắt
+    assert pulses(board.run(1000)) == []
+    board.do("fail off 0")
+    assert board.send("OFF") == "OK" and board.status["on"] == 0
+
+
+def test_stop_holds_and_allows_new_move(board):
+    board.all_on()
+    board.send("RUN:0,90,180,54,82,90|95,90,180,54,82,90")
+    assert board.status["run"] == [1, 2]
+    board.run(500)
+    assert board.send("STOP") == "OK"
+    held = board.status["a"]
+    assert 0 < held[0] < 95 and board.status["j"] == [1] * 6
+    assert pulses(board.run(2000)) == [] and board.status["a"] == held
+    assert board.send("SERVO:0:95") == "OK"
+
+
+def test_pc_silence_stops_the_move(board):
+    board.all_on()
+    board.send("SERVO:2:0")
+    assert "< EVT:SILENT" in board.do("t 3000")
+    held = board.status["a"][2]
+    assert 0 < held < 180
+    assert pulses(board.do("t 3000")) == [] and board.status["a"][2] == held
+
+
+def test_run_and_home_reach_every_pose(board):
+    board.all_on()
+    assert board.send("RUN:90,80,170,60,90,70|100,90,180,54,82,105") == "OK"
+    board.run(3000)
+    assert board.status["a"] == [100, 90, 180, 54, 82, 105]
+    assert board.send("HOME") == "OK"
+    board.run(1500)
+    assert board.status["a"] == [95, 90, 180, 54, 82, 90]
+
+
+def test_test_command_stays_inside_limits(board):
+    board.all_on()  # J2 đang ở 180, giới hạn trên
+    board.do("> TEST:2")
+    sent = [t for c, t in pulses(board.run(1500)) if c == 2]
+    assert min(sent) < 410 and max(sent) == 410 and board.status["a"][2] == 180
+
+
+@pytest.mark.parametrize("command,reply", [
+    ("SERVO:5:69", "LIMIT"), ("SERVO:5:106", "LIMIT"), ("SERVO:0:181", "LIMIT"), ("SERVO:0:9999", "LIMIT"),
+    ("SERVO:0:", "BADNUM"), ("SERVO:0:9x", "BADNUM"), ("SERVO:0:-5", "BADNUM"), ("SERVO:0: 5", "BADNUM"),
+    ("SERVO:0:99999999999", "BADNUM"), ("SERVO:6:90", "BADNUM"), ("SERVO::90", "BADNUM"), ("SERVO:0:90:X", "BADCMD"),
+    ("SERVO:0", "BADNUM"), ("TEST:9", "BADNUM"), ("TEST:0:X", "BADCMD"),
+    ("RUN:", "BADNUM"), ("RUN:1,2,3", "BADNUM"), ("RUN:95,90,180,54,82,90|", "BADNUM"),
+    ("RUN:95,90,180,54,82,90|95,90,180,54,82,50", "LIMIT"), ("RUN:" + "|".join(["95,90,180,54,82,90"] * 31), "BADNUM"),
+    ("SETMAP:0,1,2,3,4,4", "DUP"), ("SETMAP:0,1,2,3,4,16", "BADNUM"), ("SETMAP:0,1,2", "BADNUM"),
+    ("SETMAP:0,1,2,3,4,5,6", "BADNUM"), ("SETCAL:5:90:80:85:1000:2000:0", "BADNUM"),
+    ("SETCAL:5:70:105:60:1000:2000:0", "BADNUM"), ("SETCAL:5:70:105:90:400:2000:0", "BADNUM"),
+    ("SETCAL:5:70:105:90:1000:2000:2", "BADNUM"), ("SETCAL:5:326:361:346:1000:2000:0", "BADNUM"),
+    ("BELT:SPEED:101", "BADNUM"), ("BELT:GO", "BADCMD"), ("servo:0:90", "BADCMD"), ("", None), ("@x OFF", "BADCMD"),
+    ("HOMEX", "BADCMD"), ("OFFX", "BADCMD"), ("SERVO:0:90" + " " * 2000, "BADCMD")])
+def test_damaged_commands_change_nothing(board, command, reply):
+    board.all_on()
+    before = board.status, board.cal
+    lines = board.do("> " + command)
+    assert lines == ([f"< ERR:{reply}"] if reply else [])
+    assert (board.status, board.cal) == before
+
+
+def test_longest_run_fits(board):
+    board.all_on()
+    assert board.send("@4294967 RUN:" + "|".join(["100,100,100,100,100,100"] * 30)) == "@4294967 OK"
+
+
+def test_settings_cut_pwm_first_save_and_survive_reboot(board):
+    board.all_on()
+    lines = board.do("> SETMAP:6,1,2,3,4,5")
+    assert lines == ["ALLOFF", "SAVED", "< OK"]
+    assert board.status["on"] == 0
+    assert board.do("> SETCAL:5:75:110:90:900:2100:1") == ["ALLOFF", "SAVED", "< OK"]
+    saved = board.cal
+    board.do("boot")
+    assert board.cal == saved and saved["map"][0] == 6
+    assert [saved[k][5] for k in ("min", "max", "home", "pmin", "pmax", "inv")] == [75, 110, 90, 900, 2100, 1]
+    board.send("ENABLE")
+    # Đảo chiều: góc 75 phát xung của góc 105
+    assert pulses(board.do("> SERVO:5:75:ON")) == [(5, round((900 + 105 * 1200 / 180) * 4096 / 20000))]
+
+
+def test_failed_cut_or_save_keeps_old_settings(board):
+    old = board.cal
+    board.do("fail save 1")
+    assert board.send("SETMAP:6,1,2,3,4,5") == "ERR:SAVE"
+    board.do("fail save 0")
+    board.do("fail off 1")
+    assert board.do("> SETMAP:6,1,2,3,4,5") == ["OFF-FAIL", "< ERR:PCA"]
+    assert board.cal == old
+
+
+def test_pca_failures_are_reported_and_stop_motion(board):
+    board.do("fail start 1")
+    assert board.send("ENABLE") == "ERR:PCA" and board.status["on"] == 0
+    board.do("fail start 0")
+    board.all_on()
+    board.send("SERVO:2:0")
+    board.do("fail pulse 1")
+    lines = board.do("t 100")
+    assert "< EVT:PCA" in lines and "ALLOFF" in lines and len(pulses(lines)) == 1
+    assert board.status["on"] == 0
+
+
+def belt_duties(lines):
+    return [tuple(map(int, line.split()[1:])) for line in lines if line.startswith("B ")]
+
+
+@pytest.mark.parametrize("direction,side", [("FWD", 0), ("REV", 1)])
+def test_belt_ramps_and_reaches_a_steady_speed(board, direction, side):
+    board.send("BELT:SPEED:100")
+    assert board.send(f"BELT:DIR:{direction}") == "OK"
+    board.send("BELT:START")
+    duties = belt_duties(board.run(4000))
+    assert all(d[1 - side] == 0 for d in duties)
+    values = [d[side] for d in duties]
+    assert max(b - a for a, b in zip(values, values[1:])) <= 5
+    # 100% = 60 vòng/phút, động cơ giả quay 0,4 vòng/phút mỗi nấc. Chạy lùi không được vọt lên tối đa.
+    assert abs(values[-1] * 0.4 - 60) < 3 and board.status["belt"]["run"] == 1
+
+
+def test_belt_stall_stops_it(board):
+    board.do("jam 1")
+    board.send("BELT:START")
+    lines = board.run(4000)
+    assert "< EVT:STALL" in lines and belt_duties(lines)[-1] == (0, 0)
+    assert board.status["belt"]["run"] == 0
+
+
+def test_belt_direction_needs_stop_and_waits_before_reversing(board):
+    board.send("BELT:START")
+    board.run(1000)
+    assert board.send("BELT:DIR:REV") == "ERR:BELT_RUN"
+    board.send("BELT:STOP")
+    assert board.send("BELT:DIR:REV") == "OK"
+    board.send("BELT:START")
+    assert belt_duties(board.do("t 750")) == []
+    assert belt_duties(board.run(500))[-1][1] > 0
+
+
+def test_fake_board_answers_like_the_firmware(board):
+    fake = FakeBoard()
+    fake.read(1000)
+    for command in ["STATUS", "GETCAL", "SERVO:0:90", "ENABLE", "SERVO:0:90", "TEST:1", "HOME", "SERVO:0:181:ON",
+                    "SERVO:0:90:ON", "BELT:START", "BELT:DIR:REV", "BELT:SPEED:55", "STATUS", "OFF", "STATUS", "BELT:DIR:REV",
+                    "SETMAP:0,0,2,3,4,5", "SETMAP:7,1,2,3,4,5", "SETCAL:5:75:110:90:1000:2000:1", "GETCAL", "STATUS",
+                    "STOP", "XYZ", "SERVO:9:1", "BELT:GO"]:
+        fake.write(b"@7 " + command.encode() + b"\n")
+        fake_reply, real = fake.read(1000).decode().strip(), board.send("@7 " + command)
+        if "{" in real:
+            fake_reply, real = (json.loads(r.split(":", 1)[1]) for r in (fake_reply, real))
+        assert fake_reply == real, command
+
+
+# ---------- máy chủ nói chuyện với firmware thật ----------
+class SimSerial:
+    """arm_logic.h thật sau giao diện pyserial, chạy theo đồng hồ thật."""
+
+    def __init__(self, board):
+        self.board, self.lock, self.out, self.last = board, threading.Lock(), b"", time.monotonic()
+
+    def _do(self, text):
+        for line in self.board.do(text):
+            if line.startswith("< "):
+                self.out += line[2:].encode() + b"\r\n"
+
+    def _advance(self):
+        ms = int((time.monotonic() - self.last) * 1000)
+        if ms:
+            self.last += ms / 1000
+            self._do(f"t {ms}")
+
+    def write(self, data):
+        with self.lock:
+            self._advance()
+            self._do("> " + data.decode().rstrip("\n"))
+
+    def read(self, _size):
+        with self.lock:
+            self._advance()
+            data, self.out = self.out, b""
+        if not data:
+            time.sleep(0.01)
+        return data
+
+    def flush(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def test_server_drives_the_real_firmware_logic(board, tmp_path):
+    app = hmi2.Hmi(tmp_path / "poses.json", lambda port: SimSerial(board), lambda: [{"device": "COM9", "description": ""}])
+    try:
+        assert app.act("connect", {"port": "COM9"}) and app.fw == "2.0.0", app.error
+        assert app.act("enable", {})
+        for joint in range(6):
+            assert app.act("servo", {"joint": joint, "angle": app.cal["home"][joint], "confirm": True}), app.error
+        assert app.act("pose_save", {"name": "a"})
+        assert app.act("servo", {"joint": 0, "angle": 60}) and app.status["busy"] == 1
+        assert app.act("off", {}) and app.status["on"] == 0
+        assert app.act("map", {"joint": 0, "channel": 9}) and app.cal["map"][0] == 9
+        assert app.act("cal", {"joint": 5, "min": 75, "max": 110, "home": 90, "pmin": 1000, "pmax": 2000, "inv": True})
+        assert app.act("belt", {"op": "START"}) and app.act("belt", {"op": "STOP"})
+        board.do("fail off 1")
+        assert not app.act("off", {}) and app.error == hmi2.OFF_FAILED
+    finally:
+        app.close()
+
+
+# ---------- nạp firmware ----------
+@pytest.fixture
+def detect():
+    spec = importlib.util.spec_from_file_location("detect_port", FIRMWARE / "detect_port.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_detect_port_picks_exactly_one_ch343(detect):
+    board = ("COM12", "USB VID:PID=1A86:55D3 SER=1")
+    bluetooth = ("COM3", "BTHENUM\\{00001101}")
+    assert detect.pick_port([bluetooth, board]) == ("COM12", "")
+    assert detect.pick_port([bluetooth])[0] is None
+    assert detect.pick_port([board, ("COM13", board[1])])[0] is None
+    assert detect.pick_port([board, ("COM13", board[1])], "COM13") == ("COM13", "")
+    assert detect.pick_port([bluetooth, board], "COM3")[0] is None
+
+
+def test_upload_never_erases_and_never_writes_nvs():
+    text = "".join(p.read_text(encoding="utf-8").lower() for p in
+                   (FIRMWARE / "platformio.ini", FIRMWARE / "detect_port.py", ROOT / "hmi2" / "flash.bat"))
+    assert "erase" not in text
+    command = hmi2.pio_upload("COM9")
+    assert command[1:] == ["run", "-d", str(FIRMWARE), "-t", "upload", "--upload-port", "COM9"]
+
+
+@pytest.mark.parametrize("output,code,expected", [
+    ("Writing at 0x00000000... (100 %)\nWriting at 0x00010000... (40 %)\nWriting at 0x00020000... (100 %)", 0, ""),
+    ("A fatal error occurred: Could not open port COM9, the port is busy", 2, "Cổng đang bận"),
+    ("A fatal error occurred: Failed to connect to ESP32-S3: No serial data received.", 2, "Giữ nút BOOT"),
+    ("LỖI: COM9 không phải mạch CH343", 1, "không phải mạch CH343")])
+def test_hmi_flash_reports_pio_results(tmp_path, output, code, expected):
+    bench = FakeBench()
+    script = f"import sys; print({output!r}); sys.exit({code})"
+    app = hmi2.Hmi(tmp_path / "p.json", bench.opener, bench.ports, lambda port: [sys.executable, "-c", script])
+    try:
+        app.act("connect", {"port": "GIA-TOT"})
+        assert app.act("flash", {"vplus_off": True})
+        deadline = time.monotonic() + 10
+        while app.flash["running"] and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert app.flash["result"] == ("fail" if code else "ok")
+        assert expected in app.error if expected else app.error == "" and app.fw and app.flash["pct"] == 100
+    finally:
+        app.close()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="flash.bat chỉ chạy trên Windows")
+@pytest.mark.parametrize("answer,code,expected,called", [
+    ("C", 0, "NẠP THÀNH CÔNG", True), ("C", 1, "THẤT BẠI", True), ("", 0, "Đã hủy", False)])
+def test_flash_bat_with_fake_pio(tmp_path, answer, code, expected, called):
+    fake, log = tmp_path / "pio.bat", tmp_path / "log.txt"
+    fake.write_text(f'@echo off\r\necho %*>"{log}"\r\nexit /b {code}\r\n', encoding="ascii")
+    result = subprocess.run(["cmd", "/c", str(ROOT / "hmi2" / "flash.bat")], input=f"{answer}\r\n\r\n".encode(),
+                            env={**os.environ, "PIO": str(fake)}, capture_output=True, timeout=20)
+    assert expected in result.stdout.decode("utf-8", "replace")
+    assert result.returncode == (0 if called and not code else 1)
+    assert log.exists() == called
+    if called:
+        assert log.read_text().split() == ["run", "-d", "firmware", "-t", "upload"]

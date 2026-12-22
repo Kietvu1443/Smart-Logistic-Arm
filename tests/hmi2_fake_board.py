@@ -276,7 +276,7 @@ def fake_upload(port):
         if port == "GIA-BAN" and percent == 30:
             print("A fatal error occurred: could not open port")
             return 1
-        print(f"Writing at 0x000{percent:05x}... ({percent} %)")
+        print(f"Writing at 0x0001{percent:04x}... ({percent} %)")
         time.sleep(0.15)
     print("Hard resetting via RTS pin...")
     return 0
