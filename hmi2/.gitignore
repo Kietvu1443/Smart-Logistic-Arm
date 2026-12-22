@@ -1,4 +1,5 @@
-poses.json
-poses.json.tmp
+bai.json
+bai.json.tmp
+rest.json
 firmware/.pio/
 __pycache__/

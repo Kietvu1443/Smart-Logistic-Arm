@@ -10,6 +10,7 @@
 constexpr uint8_t kSda = 10, kScl = 11, kPca = 0x40;
 constexpr uint8_t kBeltForward = 2, kBeltReverse = 4;  // BTS7960 RPWM, LPWM
 constexpr uint8_t kEncoderA = 5, kEncoderB = 6;
+constexpr uint8_t kSensor = 19;  // LM393, LOW = có vật
 constexpr uint8_t kLed0 = 0x06, kAllLedOffH = 0xFD, kFullOff = 0x10;
 
 Adafruit_PWMServoDriver pwm(kPca);
@@ -60,6 +61,8 @@ struct BoardHal : Hal {
     pcnt_counter_clear(PCNT_UNIT_0);
     return count;
   }
+
+  bool objectSeen() override { return digitalRead(kSensor) == LOW; }
 
   void print(const char *line) override { Serial.println(line); }
 
@@ -113,6 +116,7 @@ void setup() {
   hal.allOff();
   setupBelt();
   setupEncoder();
+  pinMode(kSensor, INPUT_PULLDOWN);  // đứt dây thì đọc LOW, coi như có vật nên băng tải không tự chạy
   Serial.setRxBufferSize(1024);  // phải gọi trước begin()
   Serial.begin(115200);
   Cal stored = {};

@@ -16,9 +16,14 @@ def bench():
     return FakeBench()
 
 
+@pytest.fixture(autouse=True)
+def quick(monkeypatch):
+    monkeypatch.setattr(hmi2, "JOINT_GAP_S", 0)
+
+
 @pytest.fixture
 def hmi(bench, tmp_path):
-    app = hmi2.Hmi(tmp_path / "poses.json", bench.opener, bench.ports, bench.flash_cmd)
+    app = hmi2.Hmi(tmp_path, bench.opener, bench.ports, bench.flash_cmd)
     yield app
     app.close()
 
@@ -32,41 +37,233 @@ def wait(check, timeout=5):
     raise AssertionError("hết thời gian chờ")
 
 
-def connect(hmi, port="GIA-TOT"):
-    return hmi.act("connect", {"port": port})
+def do(hmi, action, /, **body):
+    assert hmi.act(action, body), (action, body, hmi.error)
+
+
+def refuse(hmi, action, text, /, **body):
+    assert not hmi.act(action, body)
+    assert text in hmi.error, hmi.error
+
+
+def connect(hmi, scenario="GIA-TOT"):
+    hmi.list_ports.__self__.only = scenario
+    return hmi.act("start", {})
 
 
 def all_on(hmi):
-    assert connect(hmi) and hmi.act("enable", {})
-    for joint, angle in enumerate([95, 90, 180, 54, 82, 90]):
-        assert hmi.act("servo", {"joint": joint, "angle": angle, "confirm": True}), hmi.error
-
-
-def test_connect_sends_no_motion_and_starts_off(hmi, bench):
     assert connect(hmi)
-    assert hmi.snapshot()["status"]["on"] == 0
-    assert {c.split(" ")[1] for c in bench.boards["GIA-TOT"].received} <= {"HELLO", "GETCAL", "STATUS"}
+    do(hmi, "power")
 
 
-def test_enable_sends_no_pulse_and_first_move_needs_confirm(hmi):
+def sent(bench, name="GIA-TOT"):
+    return [c.split(" ")[1] for c in bench.boards[name].received if " STATUS" not in c]
+
+
+def test_start_connects_without_motion_and_one_answer_turns_joints_on_one_by_one(hmi, bench):
+    assert connect(hmi)
+    assert set(sent(bench)) == {"HELLO", "GETCAL"} and hmi.status["on"] == 0
+    do(hmi, "power")
+    assert sent(bench)[2:] == ["ENABLE"] + [f"SERVO:{j}:{a}:ON" for j, a in enumerate(hmi.cal["home"])]
+    assert hmi.status["j"] == [1] * 6 and hmi.snapshot()["at_home"]
+
+
+def test_power_is_refused_until_setup_is_finished(hmi, bench):
+    connect(hmi, "GIA-MOI")
+    refuse(hmi, "power", "chưa cài đặt xong")
+    assert not any("SERVO" in c or c == "ENABLE" for c in sent(bench, "GIA-MOI"))
+
+
+def test_cut_while_turning_on_stops_the_remaining_joints(hmi, bench, monkeypatch):
     connect(hmi)
-    assert not hmi.act("servo", {"joint": 0, "angle": 90})
-    assert "BẬT SERVO" in hmi.error
-    hmi.act("enable", {})
-    assert hmi.status["j"] == [0] * 6
-    assert not hmi.act("servo", {"joint": 0, "angle": 90})
-    assert hmi.act("servo", {"joint": 0, "angle": 90, "confirm": True})
-    assert hmi.status["j"] == [1, 0, 0, 0, 0, 0]
-    assert not hmi.act("home", {})
-    assert "6 khớp" in hmi.error
+    monkeypatch.setattr(hmi2, "JOINT_GAP_S", 0.2)
+    result = []
+    worker = threading.Thread(target=lambda: result.append(hmi.act("power", {})))
+    worker.start()
+    wait(lambda: hmi.status["j"][1])
+    do(hmi, "off")
+    worker.join(3)
+    assert result == [False] and hmi.error == "" and hmi.status["j"] == [0] * 6
+    assert sent(bench)[-1] == "OFF"
 
 
 @pytest.mark.parametrize("angle", [69, 106, "90", 90.0, True, None])
 def test_bad_angles_never_reach_the_board(hmi, bench, angle):
-    connect(hmi)
-    hmi.act("enable", {})
-    assert not hmi.act("servo", {"joint": 5, "angle": angle, "confirm": True})
-    assert not any("SERVO" in c for c in bench.boards["GIA-TOT"].received)
+    all_on(hmi)
+    count = len(sent(bench))
+    assert not hmi.act("servo", {"joint": 5, "angle": angle})
+    assert len(sent(bench)) == count
+
+
+# ---------- cài đặt lần đầu ----------
+def begin(hmi, scenario="GIA-MOI"):
+    connect(hmi, scenario)
+    do(hmi, "setup_begin")
+    do(hmi, "setup_on")
+
+
+def nudge(hmi, *deltas):
+    for delta in deltas:
+        do(hmi, "setup_nudge", delta=delta)
+
+
+def test_setup_saves_limits_inside_the_touch_point_without_dropping_the_arm(hmi, bench):
+    begin(hmi)
+    nudge(hmi, -1, -1, -1, -1, -1, -3, -3)
+    assert hmi.status["a"][0] == 84
+    do(hmi, "setup_mark")
+    assert hmi.cal["min"][0] == hmi.status["a"][0] == 87  # lùi khỏi điểm chạm 3 độ
+    nudge(hmi, 1, 1, 1, 1, 1, 3, 3, 3)
+    do(hmi, "setup_mark")
+    assert hmi.cal["max"][0] == hmi.status["a"][0] == 98 and hmi.cal["done"][0] == 0
+    nudge(hmi, -1)
+    do(hmi, "setup_mark")
+    assert hmi.cal["home"][0] == 97 and hmi.cal["done"][0] == 1 and hmi.status["j"][0] == 1
+    do(hmi, "setup_next")
+    assert hmi.setup == {"joint": 1, "stage": "on"}
+    assert "OFF" not in sent(bench, "GIA-MOI")
+    assert "SPEED:25" in sent(bench, "GIA-MOI") and "SPEED:60" not in sent(bench, "GIA-MOI")
+
+
+def test_big_steps_need_small_ones_first(hmi):
+    begin(hmi)
+    refuse(hmi, "setup_nudge", "bước nhỏ", delta=-3)
+    refuse(hmi, "setup_nudge", "không hợp lệ", delta=-5)
+    nudge(hmi, -1, -1, -1, -1, -1, -3)
+
+
+def test_limits_too_close_are_refused(hmi):
+    begin(hmi)
+    do(hmi, "setup_mark")
+    refuse(hmi, "setup_mark", "gần nhau quá")
+    assert hmi.setup["stage"] == "high"
+
+
+def test_setup_resumes_at_the_first_unfinished_joint(hmi):
+    begin(hmi)
+    nudge(hmi, -1, -1, -1, -1, -1, -3, -3)
+    do(hmi, "setup_mark")
+    nudge(hmi, 1, 1, 1, 1, 1, 3, 3, 3)
+    do(hmi, "setup_mark"), do(hmi, "setup_mark"), do(hmi, "setup_next")
+    do(hmi, "setup_on")
+    do(hmi, "setup_leave")
+    assert hmi.setup is None and hmi.status["on"] == 0
+    do(hmi, "disconnect")
+    connect(hmi, "GIA-MOI")
+    do(hmi, "setup_begin")
+    assert hmi.setup["joint"] == 1
+    do(hmi, "setup_on")
+    assert hmi.status["j"] == [1, 1, 0, 0, 0, 0]  # khớp đã xong được bật lại trước
+
+
+def test_wrong_joint_swaps_channels_and_both_need_setup(hmi, bench):
+    bench.boards["GIA-MOI"].cal["done"] = [1, 0, 0, 1, 0, 0]
+    begin(hmi)
+    assert hmi.setup["joint"] == 1
+    do(hmi, "setup_swap", moved=3)
+    assert hmi.cal["map"] == [0, 3, 2, 1, 4, 5] and hmi.cal["done"] == [1, 0, 0, 0, 0, 0]
+    assert hmi.status["on"] == 0 and hmi.setup == {"joint": 1, "stage": "on"}
+
+
+def test_other_socket_skips_used_channels(hmi):
+    begin(hmi)
+    for expected in (6, 7):
+        do(hmi, "setup_socket")
+        assert hmi.cal["map"] == [expected, 1, 2, 3, 4, 5]
+    do(hmi, "setup_on"), do(hmi, "setup_wiggle")
+    assert hmi.status["j"][0] == 1
+
+
+@pytest.fixture
+def gripper(hmi, bench):
+    bench.boards["GIA-MOI"].cal["done"] = [1] * 5 + [0]
+    begin(hmi)
+    assert hmi.setup["joint"] == 5 and hmi.status["a"][5] == 90
+    return hmi
+
+
+def test_gripper_extends_one_degree_at_a_time(gripper):
+    refuse(gripper, "setup_extend", "chưa cần nới")
+    nudge(gripper, *[-1] * 5, *[-3] * 6)
+    assert gripper.status["a"][5] == 70  # nút nhích không vượt khoảng khởi điểm
+    do(gripper, "setup_extend"), do(gripper, "setup_extend")
+    assert gripper.status["a"][5] == gripper.cal["min"][5] == 68
+    do(gripper, "setup_mark")
+    nudge(gripper, *[1] * 5, *[3] * 8)
+    do(gripper, "setup_mark"), do(gripper, "setup_mark"), do(gripper, "setup_next")
+    assert (gripper.cal["min"][5], gripper.cal["max"][5], gripper.cal["done"][5]) == (71, 97, 1)
+    assert gripper.setup is None and gripper.status["j"] == [1] * 6
+
+
+def test_reversed_gripper_opens_the_right_way_without_invert(gripper, bench):
+    nudge(gripper, 1, 1, 1, 1, 1, 3, 3)
+    do(gripper, "setup_mark")
+    nudge(gripper, *[-1] * 5, *[-3] * 4)
+    do(gripper, "setup_mark"), do(gripper, "setup_mark")
+    assert gripper.cal["done"][5] == 2 and gripper.cal["inv"][5] == 0
+    assert "OFF" not in sent(bench, "GIA-MOI")
+    do(gripper, "gripper", open=True)
+    wait(lambda: not gripper.status["busy"])
+    assert gripper.status["a"][5] == gripper.cal["max"][5]
+
+
+def test_joint_left_near_its_end_is_backed_off_once(hmi, monkeypatch):
+    monkeypatch.setattr(hmi2, "HOLD_S", 0.6)
+    begin(hmi)
+    time.sleep(1)
+    assert hmi.status["a"][0] == 95  # chưa đi đâu thì không lùi
+    nudge(hmi, *[-1] * 5, -3, -3)
+    wait(lambda: hmi.setup["relieved"])
+    assert hmi.status["a"][0] == 89
+    time.sleep(1)
+    assert hmi.status["a"][0] == 89
+
+
+def test_cut_during_setup_returns_to_turning_the_joint_on(hmi):
+    begin(hmi)
+    do(hmi, "off")
+    assert hmi.setup == {"joint": 0, "stage": "on"} and hmi.status["on"] == 0
+    refuse(hmi, "setup_mark", "đã qua")
+
+
+def test_board_reset_during_setup_is_noticed(hmi, bench):
+    begin(hmi)
+    bench.boards["GIA-MOI"].reboot()
+    wait(lambda: hmi.setup["stage"] == "on")
+
+
+def test_redo_one_joint_only(hmi, bench):
+    all_on(hmi)
+    do(hmi, "setup_begin", joint=2), do(hmi, "setup_on")
+    assert hmi.cal["done"] == [1, 1, 0, 1, 1, 1] and hmi.status["j"] == [1] * 6
+    assert "OFF" not in sent(bench)
+
+
+# ---------- tắt đúng cách ----------
+def test_parking_is_slow_and_only_a_supported_cut_at_home_counts(hmi, bench, tmp_path):
+    all_on(hmi)
+    assert hmi.snapshot()["may_jump"]
+    do(hmi, "servo", joint=0, angle=80)
+    wait(lambda: not hmi.status["busy"])
+    do(hmi, "park")
+    assert sent(bench)[-2:] == ["SPEED:25", "HOME"]
+    refuse(hmi, "park_off", "chưa về tới")
+    wait(lambda: hmi.snapshot()["at_home"] and not hmi.status["busy"])
+    do(hmi, "park"), wait(lambda: not hmi.status["busy"])
+    do(hmi, "park_off")
+    assert hmi.cut == "parked" and hmi.status["on"] == 0 and not hmi.snapshot()["may_jump"]
+    do(hmi, "power")
+    assert not (tmp_path / "rest.json").exists()  # mất điện từ đây thì lần sau phải cảnh báo
+    do(hmi, "off")
+    assert hmi.cut == "cut" and hmi.snapshot()["may_jump"]
+
+
+def test_changed_home_makes_the_old_parking_invalid(hmi):
+    all_on(hmi)
+    do(hmi, "park"), wait(lambda: not hmi.status["busy"]), do(hmi, "park_off")
+    assert not hmi.snapshot()["may_jump"]
+    do(hmi, "cal", joint=0, min=0, max=180, home=90, pmin=1000, pmax=2000, inv=False)
+    assert hmi.snapshot()["may_jump"]
 
 
 def test_off_works_mid_move(hmi):
@@ -93,20 +290,20 @@ def test_off_skips_the_queue_and_cancels_waiting_commands(hmi, bench):
     connect(hmi)
     result = []
     with hmi.cmd_lock:  # một lệnh lưu đang chạy
-        waiting = threading.Thread(target=lambda: result.append(hmi.act("enable", {})))
+        waiting = threading.Thread(target=lambda: result.append(hmi.act("power", {})))
         waiting.start()
         time.sleep(0.05)
         assert hmi.act("off", {})
     waiting.join(2)
     assert result == [False]
-    assert not any("ENABLE" in c for c in bench.boards["GIA-TOT"].received)
+    assert "ENABLE" not in sent(bench)
 
 
 def test_failed_off_stays_visible_until_off_succeeds(hmi, bench):
     connect(hmi, "GIA-LOI-CAT")
-    hmi.act("enable", {})
+    hmi.act("power", {})
     assert not hmi.act("off", {})
-    assert hmi.error == hmi2.OFF_FAILED
+    assert hmi.fix == "off" and hmi.error == hmi2.OFF_FAILED
     assert hmi.act("belt", {"op": "STOP"})
     assert hmi.error == hmi2.OFF_FAILED
     bench.boards["GIA-LOI-CAT"].scenario = "GIA-TOT"
@@ -116,7 +313,7 @@ def test_failed_off_stays_visible_until_off_succeeds(hmi, bench):
 
 def test_failed_off_does_not_trap_the_port(hmi):
     connect(hmi, "GIA-LOI-CAT")
-    hmi.act("enable", {})
+    hmi.act("power", {})
     assert not hmi.act("disconnect", {}) and hmi.link is not None
     assert hmi.act("disconnect", {}) and hmi.link is None
     assert hmi.error == hmi2.OFF_FAILED
@@ -126,7 +323,7 @@ def test_failed_off_does_not_trap_the_port(hmi):
 def test_map_rejects_duplicates_and_cuts_before_saving(hmi, bench):
     all_on(hmi)
     assert not hmi.act("map", {"joint": 0, "channel": 1})
-    assert "J1 Vai" in hmi.error and hmi.status["on"] == 1
+    assert "Vai" in hmi.error and hmi.status["on"] == 1
     assert hmi.act("map", {"joint": 0, "channel": 6})
     assert hmi.cal["map"] == [6, 1, 2, 3, 4, 5]
     assert hmi.status["on"] == 0
@@ -141,7 +338,7 @@ def test_cal_validation_and_save(hmi):
         assert not hmi.act("cal", {**good, **bad})
     assert hmi.cal["min"][5] == 70
     assert hmi.act("cal", good)
-    assert (hmi.cal["min"][5], hmi.cal["max"][5], hmi.cal["inv"][5]) == (75, 110, 1)
+    assert (hmi.cal["min"][5], hmi.cal["max"][5], hmi.cal["inv"][5], hmi.cal["done"][5]) == (75, 110, 1, 0)  # đảo chiều: phải tìm lại giới hạn
 
 
 def test_gripper_open_is_min_and_close_is_max(hmi):
@@ -152,34 +349,42 @@ def test_gripper_open_is_min_and_close_is_max(hmi):
         assert hmi.status["a"][5] == angle
 
 
-def test_poses_save_run_delete_and_persist(hmi, tmp_path):
+def test_teach_save_edit_delete_run_and_persist(hmi, bench, tmp_path):
     connect(hmi)
-    hmi.act("enable", {})
-    assert not hmi.act("pose_save", {"name": "nghỉ"})  # khớp chưa bật thì góc không có nghĩa
-    hmi.act("disconnect", {})
-    all_on(hmi)
-    assert hmi.act("pose_save", {"name": " nghỉ "})
-    hmi.act("servo", {"joint": 0, "angle": 100})
-    wait(lambda: not hmi.status["busy"])
-    assert hmi.act("pose_save", {"name": "lấy"})
-    assert hmi2.Hmi(tmp_path / "poses.json").poses == hmi.poses
-    assert hmi.act("pose_run", {})
+    do(hmi, "seq_new")
+    refuse(hmi, "step_save", "Chưa bật đủ", name="Bài 1")  # khớp chưa bật thì góc không có nghĩa
+    refuse(hmi, "seq_run", "chưa có bước", name="Bài 1")
+    do(hmi, "power")
+    do(hmi, "step_save", name="Bài 1")
+    do(hmi, "nudge", joint=0, delta=5), do(hmi, "step_save", name="Bài 1")
+    do(hmi, "nudge", joint=0, delta=5), do(hmi, "step_save", name="Bài 1", index=0)
+    do(hmi, "seq_rename", name="Bài 1", new=" Gắp hộp ")
+    assert [s[0] for s in hmi.sequences[0]["steps"]] == [105, 100] and hmi.sequences[0]["name"] == "Gắp hộp"
+    do(hmi, "prefs", speed=100, pause=0)
+    again = hmi2.Hmi(tmp_path)
+    assert (again.sequences, again.speed, again.pause) == (hmi.sequences, 100, 0)
+    again.close()
+    do(hmi, "seq_run", name="Gắp hộp")
     assert hmi.status["run"] == [1, 2]
     wait(lambda: not hmi.status["busy"])
     assert hmi.status["a"][0] == 100
-    hmi.cal["max"][0] = 98
-    assert not hmi.act("pose_run", {"name": "lấy"})
-    assert "lấy" in hmi.error
-    assert hmi.act("pose_delete", {"name": "lấy"})
-    assert [p["name"] for p in hmi.poses] == ["nghỉ"]
+    hmi.cal["max"][0] = 102
+    refuse(hmi, "seq_run", "Bước 1 vượt giới hạn của Đế", name="Gắp hộp")
+    refuse(hmi, "step_delete", "Bước", name="Gắp hộp", index=2)
+    do(hmi, "step_delete", name="Gắp hộp", index=0)
+    assert len(hmi.sequences[0]["steps"]) == 1
+    do(hmi, "seq_new")
+    refuse(hmi, "seq_rename", "Đã có bài", name="Bài 1", new="Gắp hộp")
+    do(hmi, "seq_delete", name="Gắp hộp")
+    assert [s["name"] for s in hmi.sequences] == ["Bài 1"]
 
 
-def test_broken_pose_file_is_kept(bench, tmp_path):
-    path = tmp_path / "poses.json"
+def test_broken_sequence_file_is_kept(bench, tmp_path):
+    path = tmp_path / "bai.json"
     path.write_text("{hỏng", encoding="utf-8")
-    app = hmi2.Hmi(path, bench.opener, bench.ports)
-    assert "poses.json" in app.error
-    assert not app.act("pose_delete", {"name": "x"})
+    app = hmi2.Hmi(tmp_path, bench.opener, bench.ports)
+    assert "bai.json" in app.error
+    assert not app.act("seq_new", {})
     assert path.read_text(encoding="utf-8") == "{hỏng"
     app.close()
 
@@ -190,22 +395,29 @@ def test_belt_direction_only_when_stopped_and_off_stops_it(hmi):
     assert hmi.act("belt", {"op": "START"})
     assert not hmi.act("belt", {"op": "DIR:REV"})
     assert hmi.act("off", {})
-    assert hmi.status["belt"] == {"run": 0, "dir": "FWD", "spd": 55}
+    assert hmi.status["belt"] == {"run": 0, "dir": "FWD", "spd": 55, "rpm": 0, "duty": 0}
     assert hmi.act("belt", {"op": "DIR:REV"})
 
 
-def test_lost_cable_old_firmware_and_busy_port(hmi):
-    assert not connect(hmi, "GIA-BAN")
-    assert "Không mở được" in hmi.error and hmi.link is None
-    assert not connect(hmi, "GIA-FW-CU")
-    assert hmi.error == hmi2.WRONG_FW
-    assert not hmi.act("enable", {})
-    hmi.act("disconnect", {})
-    assert connect(hmi, "GIA-RUT-CAP")
-    hmi.act("enable", {})
-    hmi.act("test", {"joint": 0, "confirm": True})
+def test_every_start_problem_has_one_sentence_and_one_button(hmi):
+    for scenario, sentence, button in ((None, "Chưa thấy bo mạch", "start"), ("GIA-BAN", "Chương trình khác", "start"),
+                                       ("GIA-FW-CU", hmi2.WRONG_FW, "flash")):
+        assert not connect(hmi, scenario)
+        assert sentence in hmi.error and hmi.fix == button and hmi.link is None
+    assert not hmi.act("power", {})
+    assert connect(hmi, "GIA-RUT-CAP") and hmi.error == ""
+    do(hmi, "power")
+    hmi.act("servo", {"joint": 0, "angle": 20})
     wait(lambda: hmi.link is None)
-    assert hmi.error == hmi2.LOST
+    assert hmi.error == hmi2.LOST and hmi.fix == "start"
+
+
+def test_start_skips_other_boards_but_flash_refuses_to_guess(hmi, bench):
+    hmi.list_ports = lambda: [{"device": d, "description": "", "arm": a} for d, a in
+                              (("GIA-BAN", False), ("GIA-FW-CU", True), ("GIA-TOT", True))]
+    refuse(hmi, "flash", "nhiều bo mạch", vplus_off=True)
+    do(hmi, "start")
+    assert hmi.port == "GIA-TOT"
 
 
 def test_flash_releases_port_reports_and_reconnects(hmi, bench):
@@ -215,7 +427,7 @@ def test_flash_releases_port_reports_and_reconnects(hmi, bench):
     command = hmi.flash_cmd
     hmi.flash_cmd = lambda port: (seen.append(hmi.link), command(port))[1]
     assert hmi.act("flash", {"vplus_off": True})
-    assert not hmi.act("enable", {})
+    assert not hmi.act("power", {})
     wait(lambda: not hmi.flash["running"], 15)
     assert seen == [None]
     assert hmi.flash["result"] == "ok" and hmi.fw and hmi.status["on"] == 0
@@ -223,10 +435,11 @@ def test_flash_releases_port_reports_and_reconnects(hmi, bench):
         c for c in bench.boards["GIA-TOT"].received if c.endswith(" OFF"))) > 0
 
 
-def test_flash_failure_is_reported(hmi):
-    assert hmi.act("flash", {"vplus_off": True, "port": "GIA-BAN"})
+def test_flash_failure_is_reported(hmi, bench):
+    bench.only = "GIA-BAN"
+    assert hmi.act("flash", {"vplus_off": True})
     wait(lambda: not hmi.flash["running"], 15)
-    assert hmi.flash["result"] == "fail" and "thất bại" in hmi.error
+    assert hmi.flash["result"] == "fail" and "Chưa cài được" in hmi.error and hmi.fix == "flash"
 
 
 def test_board_stops_when_pc_goes_silent():
@@ -271,8 +484,8 @@ def test_http_rejects_other_websites(hmi):
         assert request("GET", "/api/state", Host="evil.example")[0] == 403
         assert request("POST", "/api/off", "{}", **{**good, "Origin": "http://evil.example"})[0] == 403
         assert request("POST", "/api/off", "{}", Content_Type="text/plain")[0] == 403
-        assert request("POST", "/api/connect", "[]", **good)[0] == 400
-        status, body = request("POST", "/api/connect", '{"port": "GIA-TOT"}', **good)
+        assert request("POST", "/api/start", "[]", **good)[0] == 400
+        status, body = request("POST", "/api/start", "{}", **good)
         assert status == 200 and json.loads(body)["ok"] is True
     finally:
         web.shutdown()

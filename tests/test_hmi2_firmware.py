@@ -194,9 +194,11 @@ def test_test_command_stays_inside_limits(board):
     ("RUN:", "BADNUM"), ("RUN:1,2,3", "BADNUM"), ("RUN:95,90,180,54,82,90|", "BADNUM"),
     ("RUN:95,90,180,54,82,90|95,90,180,54,82,50", "LIMIT"), ("RUN:" + "|".join(["95,90,180,54,82,90"] * 31), "BADNUM"),
     ("SETMAP:0,1,2,3,4,4", "DUP"), ("SETMAP:0,1,2,3,4,16", "BADNUM"), ("SETMAP:0,1,2", "BADNUM"),
-    ("SETMAP:0,1,2,3,4,5,6", "BADNUM"), ("SETCAL:5:90:80:85:1000:2000:0", "BADNUM"),
-    ("SETCAL:5:70:105:60:1000:2000:0", "BADNUM"), ("SETCAL:5:70:105:90:400:2000:0", "BADNUM"),
-    ("SETCAL:5:70:105:90:1000:2000:2", "BADNUM"), ("SETCAL:5:326:361:346:1000:2000:0", "BADNUM"),
+    ("SETMAP:0,1,2,3,4,5,6", "BADNUM"), ("SETCAL:5:90:80:85:1000:2000:0:1", "BADNUM"),
+    ("SETCAL:5:70:105:60:1000:2000:0:1", "BADNUM"), ("SETCAL:5:70:105:90:400:2000:0:1", "BADNUM"),
+    ("SETCAL:5:70:105:90:1000:2000:2:1", "BADNUM"), ("SETCAL:5:70:105:90:1000:2000:0:3", "BADNUM"),
+    ("SETCAL:5:70:105:90:1000:2000:0", "BADNUM"), ("SETCAL:5:95:105:100:1000:2000:0:1", "LIMIT"),
+    ("SPEED:24", "BADNUM"), ("SPEED:101", "BADNUM"), ("PAUSE:3001", "BADNUM"), ("PAUSE:", "BADNUM"), ("BELT:START:X", "BADCMD"), ("SETCAL:5:326:361:346:1000:2000:0:1", "BADNUM"),
     ("BELT:SPEED:101", "BADNUM"), ("BELT:GO", "BADCMD"), ("servo:0:90", "BADCMD"), ("", None), ("@x OFF", "BADCMD"),
     ("HOMEX", "BADCMD"), ("OFFX", "BADCMD"), ("SERVO:0:90" + " " * 2000, "BADCMD")])
 def test_damaged_commands_change_nothing(board, command, reply):
@@ -217,14 +219,101 @@ def test_settings_cut_pwm_first_save_and_survive_reboot(board):
     lines = board.do("> SETMAP:6,1,2,3,4,5")
     assert lines == ["ALLOFF", "SAVED", "< OK"]
     assert board.status["on"] == 0
-    assert board.do("> SETCAL:5:75:110:90:900:2100:1") == ["ALLOFF", "SAVED", "< OK"]
+    assert board.do("> SETCAL:5:75:110:90:900:2100:1:2") == ["ALLOFF", "SAVED", "< OK"]
     saved = board.cal
     board.do("boot")
     assert board.cal == saved and saved["map"][0] == 6
-    assert [saved[k][5] for k in ("min", "max", "home", "pmin", "pmax", "inv")] == [75, 110, 90, 900, 2100, 1]
+    assert [saved[k][5] for k in ("min", "max", "home", "pmin", "pmax", "inv", "done")] == [75, 110, 90, 900, 2100, 1, 2]
     board.send("ENABLE")
     # Đảo chiều: góc 75 phát xung của góc 105
     assert pulses(board.do("> SERVO:5:75:ON")) == [(5, round((900 + 105 * 1200 / 180) * 4096 / 20000))]
+
+
+def test_limits_and_home_save_without_cutting_a_still_arm(board):
+    board.all_on()
+    assert board.do("> SETCAL:0:80:120:100:1000:2000:0:1") == ["SAVED", "< OK"]
+    assert board.status["j"] == [1] * 6 and board.status["a"][0] == 95  # góc đang giữ không đổi
+    assert board.send("SERVO:0:79") == "ERR:LIMIT"
+    board.send("SERVO:0:120")
+    assert board.do("> SETCAL:0:80:130:100:1000:2000:0:1") == ["< ERR:BUSY"]
+    board.run(1500)
+    assert board.do("> SETCAL:0:80:119:100:1000:2000:0:1") == ["< ERR:LIMIT"]
+
+
+def test_done_flags_start_empty_survive_reboot_and_reset_with_the_channel(board):
+    assert board.cal["done"] == [0] * 6
+    for joint, home in enumerate(board.cal["home"]):
+        low, high = (70, 105) if joint == 5 else (0, 180)
+        assert board.send(f"SETCAL:{joint}:{low}:{high}:{home}:1000:2000:0:1") == "OK"
+    board.do("boot")
+    assert board.cal["done"] == [1] * 6
+    assert board.send("SETMAP:1,0,2,3,4,5") == "OK"
+    assert board.cal["done"] == [0, 0, 1, 1, 1, 1]
+
+
+def test_speed_and_pause_slow_the_run_down(board):
+    def length(command):
+        board.send(command)
+        ms = 0
+        while board.status["busy"]:
+            board.do("t 20")
+            ms += 20
+        return ms
+    board.all_on()
+    board.send("PAUSE:0")
+    fast = length("SERVO:0:55")
+    board.send("SPEED:25")
+    assert length("SERVO:0:95") == pytest.approx(fast * 4, rel=0.05)
+    board.send("SPEED:100")
+    path = "RUN:55,90,180,54,82,90|95,90,180,54,82,90"
+    without = length(path)
+    board.send("PAUSE:1000")
+    assert length(path) == pytest.approx(without + 1000, abs=60)  # nghỉ giữa hai bước, không nghỉ sau bước cuối
+
+
+def test_stop_during_a_pause_cancels_the_next_step(board):
+    board.all_on()
+    board.send("PAUSE:2000")
+    board.send("RUN:90,90,180,54,82,90|0,90,180,54,82,90")
+    board.run(1000)
+    assert board.status["busy"] == 1 and board.status["a"][0] == 90
+    board.send("STOP")
+    assert pulses(board.run(3000)) == []
+
+
+def test_sensor_is_debounced_and_counts_as_blocked_until_seen_clear(board):
+    assert board.status["obj"] == 1
+    board.do("t 100")
+    assert board.status["obj"] == 0
+    board.do("obj 1"), board.do("t 60"), board.do("obj 0"), board.do("t 60")
+    assert board.status["obj"] == 0
+    board.do("obj 1"), board.do("t 100")
+    assert board.status["obj"] == 1
+
+
+def test_auto_belt_stops_itself_at_the_object(board):
+    assert board.send("BELT:START:AUTO") == "ERR:OBJ"
+    board.do("t 100")
+    board.all_on()
+    board.send("SERVO:0:60")
+    assert board.send("BELT:START:AUTO") == "ERR:BUSY"
+    board.run(1500)
+    assert board.send("BELT:START:AUTO") == "OK"
+    board.run(1000)
+    assert board.status["belt"]["rpm"] > 0 and board.status["belt"]["duty"] > 0
+    board.do("obj 1")
+    lines = board.do("t 100")
+    assert "< EVT:OBJ" in lines and belt_duties(lines)[-1] == (0, 0)
+    assert board.status["belt"]["run"] == 0
+    board.send("BELT:START")  # chạy tay thì cảm biến không dừng băng tải
+    board.run(500)
+    assert board.status["belt"]["run"] == 1
+
+
+def test_pc_silence_stops_the_belt(board):
+    board.send("BELT:START")
+    lines = board.do("t 3000")
+    assert "< EVT:SILENT" in lines and belt_duties(lines)[-1] == (0, 0)
 
 
 def test_failed_cut_or_save_keeps_old_settings(board):
@@ -281,21 +370,26 @@ def test_belt_direction_needs_stop_and_waits_before_reversing(board):
     board.send("BELT:STOP")
     assert board.send("BELT:DIR:REV") == "OK"
     board.send("BELT:START")
-    assert belt_duties(board.do("t 750")) == []
+    assert belt_duties(board.run(750)) == []
     assert belt_duties(board.run(500))[-1][1] > 0
 
 
 def test_fake_board_answers_like_the_firmware(board):
-    fake = FakeBoard()
+    fake = FakeBoard("GIA-MOI")
     fake.read(1000)
+    board.do("t 100")
     for command in ["STATUS", "GETCAL", "SERVO:0:90", "ENABLE", "SERVO:0:90", "TEST:1", "HOME", "SERVO:0:181:ON",
                     "SERVO:0:90:ON", "BELT:START", "BELT:DIR:REV", "BELT:SPEED:55", "STATUS", "OFF", "STATUS", "BELT:DIR:REV",
-                    "SETMAP:0,0,2,3,4,5", "SETMAP:7,1,2,3,4,5", "SETCAL:5:75:110:90:1000:2000:1", "GETCAL", "STATUS",
+                    "SETMAP:0,0,2,3,4,5", "SETMAP:7,1,2,3,4,5", "SETCAL:5:75:110:90:1000:2000:1:1", "SETCAL:5:75:110:95:1000:2000:1:2",
+                    "SETCAL:5:75:110:120:1000:2000:1:2", "SPEED:50", "SPEED:20", "PAUSE:100", "PAUSE:9999", "GETCAL", "STATUS",
                     "STOP", "XYZ", "SERVO:9:1", "BELT:GO"]:
         fake.write(b"@7 " + command.encode() + b"\n")
         fake_reply, real = fake.read(1000).decode().strip(), board.send("@7 " + command)
         if "{" in real:
             fake_reply, real = (json.loads(r.split(":", 1)[1]) for r in (fake_reply, real))
+            for reply in (fake_reply, real):  # số đo của động cơ phụ thuộc thời gian chạy
+                if "belt" in reply:
+                    assert reply["belt"].pop("rpm") >= 0 and reply["belt"].pop("duty") >= 0
         assert fake_reply == real, command
 
 
@@ -337,19 +431,40 @@ class SimSerial:
         pass
 
 
-def test_server_drives_the_real_firmware_logic(board, tmp_path):
-    app = hmi2.Hmi(tmp_path / "poses.json", lambda port: SimSerial(board), lambda: [{"device": "COM9", "description": ""}])
+def test_server_drives_the_real_firmware_logic(board, tmp_path, monkeypatch):
+    """Cài đặt cả 6 khớp, dạy, chạy rồi tắt, qua đúng logic firmware thật."""
+    monkeypatch.setattr(hmi2, "JOINT_GAP_S", 0)
+    app = hmi2.Hmi(tmp_path, lambda port: SimSerial(board), lambda: [{"device": "COM9", "description": "", "arm": True}])
+
+    def do(action, /, **body):
+        assert app.act(action, body), (action, body, app.error)
     try:
-        assert app.act("connect", {"port": "COM9"}) and app.fw == "2.0.0", app.error
-        assert app.act("enable", {})
+        do("start")
+        assert app.fw == "2.1.0" and app.cal["done"] == [0] * 6
+        do("setup_begin")
         for joint in range(6):
-            assert app.act("servo", {"joint": joint, "angle": app.cal["home"][joint], "confirm": True}), app.error
-        assert app.act("pose_save", {"name": "a"})
-        assert app.act("servo", {"joint": 0, "angle": 60}) and app.status["busy"] == 1
-        assert app.act("off", {}) and app.status["on"] == 0
-        assert app.act("map", {"joint": 0, "channel": 9}) and app.cal["map"][0] == 9
-        assert app.act("cal", {"joint": 5, "min": 75, "max": 110, "home": 90, "pmin": 1000, "pmax": 2000, "inv": True})
-        assert app.act("belt", {"op": "START"}) and app.act("belt", {"op": "STOP"})
+            do("setup_on")
+            for delta in [-1] * 5 + [-3] * (8 if joint == 2 else 1):  # J2 bắt đầu ở 180, cuối hành trình
+                do("setup_nudge", delta=delta)
+            do("setup_mark")
+            for delta in [1] * 5 + [3] * 3:
+                do("setup_nudge", delta=delta)
+            do("setup_mark")
+            do("setup_mark")
+            assert app.cal["done"][joint] == 1 and app.status["j"][:joint + 1] == [1] * (joint + 1)
+            do("setup_next")
+        assert app.setup is None and app.snapshot()["at_home"]
+        do("seq_new"), do("step_save", name="Bài 1")
+        do("nudge", joint=0, delta=-5), do("step_save", name="Bài 1")
+        do("seq_run", name="Bài 1")
+        assert app.status["busy"] == 1
+        do("stop"), do("park")
+        app._settle(app.off_gen)
+        do("park_off")
+        assert app.status["on"] == 0 and not app.snapshot()["may_jump"]
+        do("map", joint=0, channel=9)
+        assert app.cal["map"][0] == 9 and app.cal["done"] == [0, 1, 1, 1, 1, 1]
+        do("belt", op="START"), do("belt", op="STOP")
         board.do("fail off 1")
         assert not app.act("off", {}) and app.error == hmi2.OFF_FAILED
     finally:
@@ -391,9 +506,9 @@ def test_upload_never_erases_and_never_writes_nvs():
 def test_hmi_flash_reports_pio_results(tmp_path, output, code, expected):
     bench = FakeBench()
     script = f"import sys; print({output!r}); sys.exit({code})"
-    app = hmi2.Hmi(tmp_path / "p.json", bench.opener, bench.ports, lambda port: [sys.executable, "-c", script])
+    app = hmi2.Hmi(tmp_path, bench.opener, bench.ports, lambda port: [sys.executable, "-c", script])
     try:
-        app.act("connect", {"port": "GIA-TOT"})
+        app.act("start", {})
         assert app.act("flash", {"vplus_off": True})
         deadline = time.monotonic() + 10
         while app.flash["running"] and time.monotonic() < deadline:

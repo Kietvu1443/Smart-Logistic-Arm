@@ -1,38 +1,48 @@
 # HMI 2.0: hướng dẫn nhanh
 
-**An toàn:** nút CẮT XUNG SERVO chỉ tắt tín hiệu, không ngắt điện servo. Khi cắt, tay máy có thể sụp, hãy đỡ trước. Luôn để công tắc V+ trong tầm tay.
+**An toàn:** nút đỏ CẮT XUNG SERVO luôn ở góc trên bên phải. Nút này tắt tín hiệu, không ngắt điện, và tay máy sẽ thả lỏng nên có thể sụp. Luôn để công tắc nguồn servo trong tầm tay.
 
-## Chạy
-1. Cắm cáp USB vào cổng UART của board.
-2. Mở `run.bat`. Trang tự mở tại `http://127.0.0.1:8020`.
-3. Chọn cổng có tên CH343, bấm **Kết nối**, rồi **BẬT SERVO**. Lúc này chưa khớp nào nhận xung.
-4. Bật từng khớp bằng thanh trượt hoặc nút **Thử**. Servo có thể giật khi bật, vì board không biết vị trí thật.
-5. Đủ 6 khớp mới dùng được Về Home và Tư thế.
+## Làm thử trong 1 phút (tay máy đã cài đặt)
+1. Cắm cáp USB, bật công tắc nguồn servo, mở `run.bat`.
+2. Bấm **BẮT ĐẦU**.
+3. Nhìn tay máy: gần giống hình và không có ai trong tầm với thì bấm **Đúng, bật tay máy**. Chờ dòng trên cùng thành chấm xanh "Sẵn sàng".
+4. Bấm **Dạy tay máy**, rồi **Lưu bước này**. Đó là bước 1.
+5. Giữ nút ▶ ở hàng **Đế** khoảng hai giây, rồi bấm **Lưu bước này**. Đó là bước 2.
+6. Bấm **Chạy thử**. Muốn dừng thì bấm **DỪNG**.
+7. Bấm **Xong**. Từ giờ chỉ cần chọn bài rồi bấm **CHẠY**.
+8. Xong việc: bấm **Tắt tay máy**, chờ tay máy về tư thế nghỉ, đỡ tay máy, bấm **Đang đỡ, tắt đi**. Rồi mới tắt công tắc nguồn và đóng cửa sổ.
 
-**Dừng tay** dừng tay máy tại chỗ và vẫn giữ. **Dừng băng tải** chỉ dừng băng tải. **CẮT XUNG SERVO** tắt cả hai.
-Đóng cửa sổ HMI không cắt xung và không dừng băng tải. Hãy bấm **Ngắt** trước khi đóng.
+Không có tay máy vẫn tập được: chạy `.venv\Scripts\python.exe tests\hmi2_fake_board.py` từ thư mục gốc. Thêm `GIA-MOI` ở cuối để tập cài đặt lần đầu.
 
-## Cân chỉnh lần đầu
-Giới hạn và Home ban đầu chỉ là giá trị khởi điểm, chưa đo trên tay máy này.
-1. Đỡ tay máy, bật từng khớp một, bấm **Thử**. Khớp khác chạy thì đổi **Kênh**.
-2. Dùng -1, +1 tìm góc an toàn ở hai đầu, rồi nhập vào **Cài đặt khớp** và bấm **Lưu**.
-3. Nút Mở kẹp đi tới góc nhỏ nhất của J5, Đóng kẹp tới góc lớn nhất. Nếu ngược, tích **Đảo chiều** của J5.
+## Cài đặt lần đầu
+Sau khi bấm **BẮT ĐẦU**, trang tự dẫn qua 6 khớp. Với mỗi khớp: bật, đi về một phía, đi về phía kia, rồi đưa về giống trong hình.
+- Dừng ngay khi khớp **vừa chạm hoặc bắt đầu gồng**. Đừng đẩy tới cùng. Phần mềm không cảm nhận được lực, chỉ bạn thấy được.
+- Giới hạn được lưu lùi vào 3° so với chỗ bạn dừng.
+- Khớp đứng lâu ở gần cuối hành trình sẽ tự lùi lại 5°.
+- Khớp khác động: bấm **Sai khớp**. Không khớp nào động: bấm **Không có gì chuyển động**.
+- Mệt thì bấm **Để sau**. Khớp đã xong được lưu trên bo mạch, lần sau làm tiếp.
 
-Cài đặt nằm trong board, còn nguyên sau khi tắt điện hoặc nạp lại firmware. Tư thế nằm trong `poses.json`.
+## Cần biết
+- **DỪNG** giữ tay máy tại chỗ. **CẮT XUNG SERVO** làm tay máy thả lỏng và dừng băng tải.
+- Đóng cửa sổ khi chưa **Tắt tay máy**: chuyển động và băng tải tự dừng sau khoảng 2 giây, nhưng servo vẫn giữ.
+- Bài đã dạy nằm trong `bai.json` trên máy tính này. Cài đặt khớp nằm trên bo mạch.
+- Tốc độ, kênh, xung, nhật ký và cài phần mềm bo mạch nằm trong **Nâng cao**.
 
-## Nạp firmware (chọn một cách)
-**Luôn tắt V+ trước:** trong lúc nạp, mạch PCA9685 vẫn có thể phát xung cũ.
-- **HMI:** mở Nạp firmware, tích "Tôi đã tắt V+", bấm Nạp firmware.
-- **flash.bat:** bấm Ngắt trong HMI, mở `flash.bat`, gõ `C`.
-- **VS Code:** bấm Ngắt trong HMI, mở thư mục `hmi2\firmware`, bấm Upload (mũi tên) của PlatformIO.
+## Cài phần mềm bo mạch (chọn một cách)
+**Luôn tắt công tắc nguồn servo trước:** trong lúc cài, mạch servo vẫn có thể phát xung cũ.
+- **Trên trang:** Nâng cao, bấm **Cài phần mềm bo mạch**.
+- **flash.bat:** bấm **Ngắt kết nối** trong Nâng cao, mở `flash.bat`, gõ `C`.
+- **VS Code:** bấm **Ngắt kết nối**, mở thư mục `hmi2\firmware`, bấm Upload (mũi tên) của PlatformIO.
 
 ## Khi có lỗi
+Trang luôn nói một câu và đưa một nút để sửa. Nếu vẫn chưa được:
+
 | Lỗi | Cách xử lý |
 |---|---|
-| Cổng đang bận | Đóng Serial Monitor, HMI cũ, Arduino IDE. Khi nạp bằng flash.bat hoặc VS Code, bấm Ngắt trong HMI. |
-| Đứng ở `Connecting...` | Giữ BOOT, bấm rồi thả RESET, thả BOOT, nạp lại. |
-| Không thấy mạch CH343 | Đổi cáp USB (cáp phải truyền dữ liệu), cắm đúng cổng UART. |
-| Không thấy mạch PCA9685 | Kiểm tra SDA 10, SCL 11, GND chung và nguồn mạch. |
-| Board KHÔNG xác nhận đã cắt xung | Ngắt công tắc V+ ngay. |
-| Kẹp không chạy dù đã đổi kênh | Kiểm tra servo, giắc cắm và dây. Phần mềm không sửa được lỗi này. |
+| Chưa thấy bo mạch | Đổi cáp USB (cáp phải truyền dữ liệu), cắm đúng cổng UART của bo mạch. |
+| Chương trình khác đang dùng bo mạch | Đóng Serial Monitor, HMI cũ, Arduino IDE. |
+| Cài phần mềm đứng ở `Connecting...` | Giữ BOOT, bấm rồi thả RESET, thả BOOT, cài lại. |
+| Không thấy mạch servo (PCA9685) | Kiểm tra SDA 10, SCL 11, GND chung và nguồn mạch. |
+| Chưa tắt được servo | Ngắt công tắc nguồn servo ngay. |
+| Kẹp không chạy dù đã thử ổ khác | Kiểm tra servo, giắc cắm và dây. Phần mềm không sửa được lỗi này. |
 | Băng tải bị kẹt nhưng vẫn quay | Kiểm tra dây encoder ở chân 5 và 6. |

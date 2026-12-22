@@ -18,37 +18,56 @@ from pathlib import Path
 from serial_link import SerialLink, list_serial_ports, open_serial
 
 HERE = Path(__file__).resolve().parent
-JOINTS = ["J0 Đế", "J1 Vai", "J2 Khuỷu", "J3 Cổ tay", "J4 Xoay", "J5 Kẹp"]
+JOINTS = ["Đế", "Vai", "Khuỷu", "Cổ tay", "Xoay", "Kẹp"]
 PIO = Path.home() / ".platformio" / "penv" / "Scripts" / "pio.exe"
-MAX_POSES = 30
+MAX_STEPS = 30       # firmware nhận tối đa 30 bước mỗi lần chạy
+MAX_SEQUENCES = 30
 POLL_S = 0.25
+JOINT_GAP_S = 0.4    # nghỉ giữa hai khớp khi bật lần lượt
 
-LOST = "Mất kết nối với board. Kiểm tra cáp USB rồi bấm Kết nối. Nếu servo còn giữ, ngắt công tắc V+."
-OFF_FAILED = "Board KHÔNG xác nhận đã cắt xung. Ngắt công tắc V+ ngay."
-WRONG_FW = "Board chưa chạy firmware HMI 2.0. Mở mục Nạp firmware."
+# Cài đặt lần đầu
+SLOW = 25            # % tốc độ khi cài đặt và khi về tư thế nghỉ
+MARGIN = 3           # giới hạn lưu cách điểm chạm chừng này độ
+SMALL_FIRST = 5      # phải nhích 1 độ mấy lần rồi mới được nhích 3 độ
+HOLD_S = 8           # giữ gần cuối hành trình lâu hơn thì tự lùi lại
+BACK_OFF = 5
+GRIP_RANGE = (70, 105)  # khoảng khởi điểm của kẹp, chưa kiểm chứng trên tay máy
+
+LOST = "Mất kết nối với bo mạch. Kiểm tra cáp USB. Nếu tay máy còn cứng, ngắt công tắc nguồn servo."
+OFF_FAILED = "Chưa tắt được servo. Ngắt công tắc nguồn servo ngay."
+WRONG_FW = "Bo mạch chưa có phần mềm phù hợp."
 ERRORS = {
-    "OFF": "Servo đang tắt. Bấm BẬT SERVO trước.",
-    "BUSY": "Tay máy đang di chuyển. Chờ xong hoặc bấm Dừng tay rồi thử lại.",
-    "LIMIT": "Góc nằm ngoài giới hạn của khớp. Kiểm tra mục Cài đặt khớp.",
-    "NOT_ON": "Khớp này chưa bật. Kéo thanh trượt hoặc bấm Thử và xác nhận trước.",
-    "NOT_ALL": "Chưa bật đủ 6 khớp. Bật từng khớp bằng thanh trượt hoặc nút Thử.",
+    "OFF": "Tay máy đang tắt. Bật lại trước.",
+    "BUSY": "Tay máy đang di chuyển. Chờ xong rồi thử lại.",
+    "LIMIT": "Vị trí này nằm ngoài giới hạn của khớp.",
+    "NOT_ON": "Khớp này đang tắt. Bật lại tay máy trước.",
+    "NOT_ALL": "Chưa bật đủ 6 khớp. Bật lại tay máy trước.",
     "DUP": "Hai khớp trùng kênh. Chọn kênh còn trống.",
-    "BADNUM": "Board từ chối vì số không hợp lệ. Kiểm tra giá trị rồi thử lại.",
-    "BADCMD": "Board không hiểu lệnh. Nạp lại firmware HMI 2.0.",
-    "SAVE": "Board không lưu được cài đặt. Thử lại; nếu vẫn lỗi, khởi động lại board.",
-    "PCA": "Không thấy mạch PCA9685. Kiểm tra dây SDA 10, SCL 11 và nguồn mạch.",
+    "BADNUM": "Giá trị không hợp lệ. Kiểm tra rồi thử lại.",
+    "BADCMD": "Bo mạch không hiểu lệnh. Cài lại phần mềm bo mạch.",
+    "SAVE": "Bo mạch không lưu được cài đặt. Thử lại; nếu vẫn lỗi, rút cáp USB rồi cắm lại.",
+    "PCA": "Không liên lạc được với mạch servo. Kiểm tra dây và nguồn của mạch.",
     "BELT_RUN": "Dừng băng tải trước khi đổi chiều.",
+    "OBJ": "Đang có vật ở cảm biến. Lấy vật ra trước.",
 }
 EVENTS = {
-    "PCA": "Mất liên lạc với mạch PCA9685 khi đang chạy. Ngắt công tắc V+, rồi kiểm tra dây SDA 10, SCL 11.",
-    "BOOT": "Board vừa khởi động lại nên servo đã tắt. Kiểm tra nguồn và cáp USB trước khi bật lại.",
-    "SILENT": "Board không nhận được tín hiệu từ máy tính nên đã dừng giữa chừng. Kiểm tra cáp USB.",
+    "PCA": "Mất liên lạc với mạch servo khi đang chạy. Ngắt công tắc nguồn servo, rồi kiểm tra dây.",
+    "BOOT": "Bo mạch vừa khởi động lại nên tay máy đã tắt. Kiểm tra nguồn và cáp USB.",
+    "SILENT": "Bo mạch không nhận được tín hiệu từ máy tính nên đã dừng. Kiểm tra cáp USB.",
     "STALL": "Băng tải bị kẹt nên đã dừng. Gỡ vật kẹt rồi chạy lại.",
 }
 
 
 class Refused(Exception):
-    """Lỗi hiện thẳng cho người dùng, kèm việc cần làm tiếp."""
+    """Lỗi hiện thẳng cho người dùng. fix là nút sửa: start, flash, off hoặc rỗng."""
+
+    def __init__(self, text, fix=""):
+        super().__init__(text)
+        self.fix = fix
+
+
+class Cancelled(Refused):
+    """Người dùng vừa cắt xung, nên lệnh đang chờ bị bỏ. Không phải lỗi."""
 
 
 def integer(value, low, high, name):
@@ -58,8 +77,9 @@ def integer(value, low, high, name):
 
 
 class Hmi:
-    def __init__(self, poses_path, opener=open_serial, list_ports=list_serial_ports, flash_cmd=None):
-        self.poses_path = Path(poses_path)
+    def __init__(self, folder, opener=open_serial, list_ports=list_serial_ports, flash_cmd=None):
+        self.seq_path = Path(folder) / "bai.json"
+        self.rest_path = Path(folder) / "rest.json"  # có file: lần tắt trước tay máy nằm đúng tư thế nghỉ
         self.opener, self.list_ports, self.flash_cmd = opener, list_ports, flash_cmd
         self.lock = threading.Lock()       # trạng thái
         self.send_lock = threading.Lock()  # thứ tự gửi, để OFF luôn thắng lệnh đang chờ
@@ -73,11 +93,17 @@ class Hmi:
         self.fw = ""
         self.status = None
         self.cal = None
-        self.error = ""
+        self.error = self.fix = self.event = ""
         self.off_failed = False
+        self.step = ""          # việc đang làm khi bấm Bắt đầu
+        self.cut = ""           # "" | "cut" | "parked": vì sao tay máy đang tắt
+        self.parking = False    # đang về tư thế nghỉ để tắt
+        self.setup = None       # {"joint", "stage", ...} khi đang cài đặt lần đầu
+        self.sent_speed = None
         self.flash = {"running": False, "pct": 0, "line": "", "result": ""}
         self.log = deque(maxlen=200)
-        self.poses, self.poses_broken = self._load_poses()
+        self.speed, self.pause, self.sequences, self.seq_broken = 60, 500, [], False
+        self._load_sequences()
         self.closed = threading.Event()
         threading.Thread(target=self._poll_loop, daemon=True).start()
 
@@ -95,7 +121,8 @@ class Hmi:
         else:
             self.log.append("< " + line)
             if body.startswith("EVT:") and body[4:] in EVENTS:
-                self.error = EVENTS[body[4:]]
+                self.error = self.event = EVENTS[body[4:]]
+                self.fix = ""
         if match:
             with self.lock:
                 waiter = self.waiters.get(int(match[1]))
@@ -109,10 +136,12 @@ class Hmi:
             if is_off:
                 self.off_gen += 1
             elif gen is not None and gen != self.off_gen:
-                raise Refused("Đã cắt xung nên lệnh đang chờ bị hủy. Bật servo lại nếu cần.")
+                raise Cancelled("Đã cắt xung nên lệnh đang chờ bị hủy.")
             link = self.link
             if link is None:
-                raise Refused("Chưa kết nối. Chọn cổng rồi bấm Kết nối.")
+                raise Refused("Chưa kết nối với bo mạch.", "start")
+            if command.endswith(":ON"):  # sắp phát xung: từ đây tay máy có thể rời tư thế nghỉ
+                self.rest_path.unlink(missing_ok=True)
             with self.lock:
                 self.seq += 1
                 number = self.seq
@@ -122,16 +151,16 @@ class Hmi:
             sent = link.send(f"@{number} {command}")
         try:
             if not sent:
-                raise Refused(LOST)
+                raise Refused(LOST, "start")
             reply = waiter.get(timeout=timeout)
         except queue.Empty:
-            raise Refused("Board không trả lời. Kiểm tra cáp USB rồi thử lại.") from None
+            raise Refused("Bo mạch không trả lời. Kiểm tra cáp USB.", "start") from None
         finally:
             with self.lock:
                 self.waiters.pop(number, None)
         if reply.startswith("ERR:"):
             code = reply.split(":")[1]
-            raise Refused(ERRORS.get(code, f"Board báo lỗi {code}. Xem Nhật ký."))
+            raise Refused(ERRORS.get(code, f"Bo mạch báo lỗi {code}. Xem Nhật ký trong Nâng cao."))
         return reply
 
     def _poll_loop(self):
@@ -149,14 +178,22 @@ class Hmi:
                     misses += 1
             if not link.is_open or misses >= 3:
                 self._drop(link)
-                self.error = LOST
+                self.error, self.fix = LOST, "start"
                 misses = 0
+            elif self.setup and self.cmd_lock.acquire(blocking=False):
+                try:
+                    self._relieve()
+                except Refused as exc:
+                    self.log.append(f"! {exc}")
+                finally:
+                    self.cmd_lock.release()
 
     def _drop(self, link):
         with self.send_lock:
             if self.link is not link:
                 return
             self.link, self.fw, self.status, self.cal = None, "", None, None
+            self.setup, self.parking, self.sent_speed, self.cut = None, False, None, ""
         if link:
             link.close()
 
@@ -165,15 +202,14 @@ class Hmi:
             link = SerialLink(port, self._on_line, self.opener)
         except Exception as exc:
             self.log.append(f"! {exc}")
-            raise Refused(f"Không mở được {port}. Đóng chương trình khác đang dùng cổng này "
-                          "(Serial Monitor, HMI cũ) rồi thử lại.") from None
+            raise Refused("Chương trình khác đang dùng bo mạch. Hãy đóng nó.", "start") from None
         self.link, self.port = link, port
         for _ in range(3):  # board có thể đang khởi động
             try:
                 reply = self.call("HELLO", 0.7)
             except Refused:
                 continue
-            if reply.startswith("HELLO:HMI2:"):
+            if reply.startswith("HELLO:HMI2:2.1"):
                 self._read_cal()
                 self.call("STATUS")
                 self.fw = reply[11:]
@@ -181,7 +217,8 @@ class Hmi:
                     self.off_failed = False
             break
         if not self.fw:
-            raise Refused(WRONG_FW)
+            raise Refused(WRONG_FW, "flash")
+        self.event = ""  # bỏ báo "vừa khởi động lại" do cắm cáp hoặc nạp
 
     def _read_cal(self):
         self.cal = json.loads(self.call("GETCAL")[4:])
@@ -191,42 +228,66 @@ class Hmi:
     def act(self, name, body):
         """Chạy một hành động. Trả về True nếu thành công; nếu không, self.error có lý do."""
         gen = self.off_gen
+        self.event = ""
         try:
             action = getattr(self, "do_" + name, None)
             if action is None:
                 raise Refused("Hành động không hợp lệ. Tải lại trang.")
             if self.flash["running"]:
-                raise Refused("Đang nạp firmware, chưa kết nối. Giữ V+ tắt và chờ nạp xong.")
-            if name in ("off", "stop"):
+                raise Refused("Đang cài phần mềm cho bo mạch. Chờ xong rồi thử lại.")
+            if name in ("off", "stop", "clear"):
                 action(body, gen)
             else:
                 with self.cmd_lock:
                     action(body, gen)
             if self.link and self.fw and not self.flash["running"]:
                 self.call("STATUS")
-        except Refused as exc:
-            self.error = str(exc)
+        except Cancelled:
             return False
-        self.error = OFF_FAILED if self.off_failed else ""
+        except Refused as exc:
+            self.error, self.fix = (self.event, "") if self.event else (str(exc), exc.fix)
+            return False
+        finally:
+            self.step = ""
+        self.error, self.fix = (OFF_FAILED, "off") if self.off_failed else (self.event, "")
         return True
 
     def _ready(self):
         if self.link is None:
-            raise Refused("Chưa kết nối. Chọn cổng rồi bấm Kết nối.")
+            raise Refused("Chưa kết nối với bo mạch.", "start")
         if not self.fw:
-            raise Refused(WRONG_FW)
+            raise Refused(WRONG_FW, "flash")
 
     def _joint(self, body):
         self._ready()
         return integer(body.get("joint"), 0, 5, "Khớp")
 
-    def do_connect(self, body, gen):
-        port = body.get("port")
-        if port not in [p["device"] for p in self.list_ports()]:
-            raise Refused("Không còn thấy cổng này. Cắm cáp rồi bấm Quét.")
-        if self.link:
-            raise Refused("Đang kết nối rồi. Bấm Ngắt trước.")
-        self._connect(port)
+    def do_clear(self, body, gen):
+        """Đóng thông báo lỗi."""
+
+    def _find_ports(self):
+        ports = [p["device"] for p in self.list_ports() if p["arm"]]
+        if not ports:
+            raise Refused("Chưa thấy bo mạch. Cắm cáp USB vào máy tính.", "start")
+        return ports
+
+    def do_start(self, body, gen):
+        """Tìm bo mạch, kết nối, đọc cài đặt. Không làm tay máy động đậy."""
+        if self.link and self.fw:
+            return
+        self._drop(self.link)
+        self.step = "find"
+        ports = self._find_ports()
+        problem = None
+        for port in ports:
+            self.step = "connect"
+            try:
+                self._connect(port)
+                return
+            except Refused as exc:
+                problem = exc
+                self._drop(self.link)
+        raise problem
 
     def do_disconnect(self, body, gen):
         # Cắt lỗi thì lần bấm đầu báo lỗi, lần sau vẫn nhả cổng để không bị kẹt.
@@ -241,33 +302,303 @@ class Hmi:
             if self.link is None:
                 raise
             self.off_failed = True
-            raise Refused(OFF_FAILED) from None
+            raise Refused(OFF_FAILED, "off") from None
         self.off_failed = False
+        self.cut, self.parking = "cut", False
+        if self.setup:
+            self.setup = {"joint": self.setup["joint"], "stage": "on"}
 
     def do_stop(self, body, gen):
         self._ready()
         self.call("STOP")
 
-    def do_enable(self, body, gen):
-        self._ready()
+    # ---------- chuyển động ----------
+    def _speed(self, percent, gen):
+        if self.sent_speed != percent:
+            self.call(f"SPEED:{percent}", gen=gen)
+            self.sent_speed = percent
+
+    def _settle(self, gen, timeout=60):
+        """Chờ tay máy đứng yên."""
+        deadline = time.monotonic() + timeout
+        while True:
+            self.call("STATUS", gen=gen)
+            if not self.status["busy"]:
+                return self.status
+            if time.monotonic() > deadline:
+                raise Refused("Tay máy chạy quá lâu. Kiểm tra rồi thử lại.")
+            time.sleep(0.03)
+
+    def _move(self, joint, angle, gen):
+        """Đưa một khớp tới góc và chờ tới nơi."""
+        self.call(f"SERVO:{joint}:{angle}", gen=gen)
+        status = self._settle(gen)
+        if status["a"][joint] != angle or not status["j"][joint]:
+            raise Refused("Khớp chưa tới nơi. Thử lại.")
+
+    def _switch_on(self, joints, gen):
+        """Bật lần lượt từng khớp tại Home. Khớp đang bật thì bỏ qua."""
         self.call("ENABLE", gen=gen)
+        self.cut = ""
+        for joint in joints:
+            if not self.status["j"][joint]:
+                self.call(f"SERVO:{joint}:{self.cal['home'][joint]}:ON", gen=gen)
+                self.call("STATUS", gen=gen)
+                time.sleep(JOINT_GAP_S)
+
+    def do_power(self, body, gen):
+        """Câu trả lời "Đúng" cho câu hỏi an toàn."""
+        self._ready()
+        if not all(self.cal["done"]):
+            raise Refused("Tay máy chưa cài đặt xong.")
+        self._switch_on(range(6), gen)
+
+    def do_park(self, body, gen):
+        """Tắt tay máy, phần 1: về chậm tư thế nghỉ. Phần 2 là do_park_off."""
+        self._ready()
+        self._speed(SLOW, gen)
+        self.call("HOME", gen=gen)
+        self.parking = True
+
+    def do_park_cancel(self, body, gen):
+        if self.status and self.status["busy"]:
+            self.call("STOP")
+        self.parking = False
+
+    def do_park_off(self, body, gen):
+        self._ready()
+        self.call("STATUS", gen=gen)
+        if self.status["busy"] or not self._at_home():
+            self.parking = False
+            raise Refused("Tay máy chưa về tới tư thế nghỉ. Bấm Tắt tay máy lại.")
+        self.do_off(body, gen)
+        self.cut = "parked"
+        self.rest_path.write_text(json.dumps(self.cal["home"]), encoding="utf-8")
+
+    def _at_home(self):
+        return bool(self.status and self.cal and all(self.status["j"]) and self.status["a"] == self.cal["home"])
+
+    def _may_jump(self):
+        try:
+            return self.cal is None or json.loads(self.rest_path.read_text(encoding="utf-8")) != self.cal["home"]
+        except (OSError, ValueError):
+            return True
 
     def do_servo(self, body, gen):
         joint = self._joint(body)
         angle = integer(body.get("angle"), self.cal["min"][joint], self.cal["max"][joint], f"Góc {JOINTS[joint]}")
-        self.call(f"SERVO:{joint}:{angle}" + (":ON" if body.get("confirm") is True else ""), gen=gen)
+        self._speed(self.speed, gen)
+        self.call(f"SERVO:{joint}:{angle}", gen=gen)
 
-    def do_test(self, body, gen):
-        self.call(f"TEST:{self._joint(body)}" + (":ON" if body.get("confirm") is True else ""), gen=gen)
+    def do_nudge(self, body, gen):
+        """Nhích một khớp rồi chờ xong, để giữ nút thì các lần nhích nối tiếp nhau."""
+        joint = self._joint(body)
+        delta = integer(body.get("delta"), -5, 5, "Bước nhích")
+        self._speed(self.speed, gen)
+        now = self._settle(gen)["a"][joint]
+        goal = min(self.cal["max"][joint], max(self.cal["min"][joint], now + delta))
+        if goal != now:
+            self._move(joint, goal, gen)
 
     def do_home(self, body, gen):
         self._ready()
+        self._speed(self.speed, gen)
         self.call("HOME", gen=gen)
 
     def do_gripper(self, body, gen):
         self._ready()
-        self.call(f"SERVO:5:{self.cal['min' if body.get('open') is True else 'max'][5]}", gen=gen)
+        self._speed(self.speed, gen)
+        opens_at = "max" if self.cal["done"][5] == 2 else "min"
+        closes_at = "min" if opens_at == "max" else "max"
+        self.call(f"SERVO:5:{self.cal[opens_at if body.get('open') is True else closes_at][5]}", gen=gen)
 
+    # ---------- cài đặt lần đầu ----------
+    # Mỗi khớp: on -> low -> high -> home -> done. Với kẹp, low là "mở hết", high là "đóng hết".
+    def _save_cal(self, joint, gen, **change):
+        """Lưu giới hạn, Home, đã cài của một khớp. Không đổi xung nên bo mạch không cắt."""
+        self.call(f"SETCAL:{joint}:" + ":".join(
+            str(change.get(k, self.cal[k][joint])) for k in ("min", "max", "home", "pmin", "pmax", "inv", "done")), 2.0, gen)
+        cal = self._read_cal()
+        if any(cal[k][joint] != v for k, v in change.items()):
+            raise Refused("Bo mạch đọc lại cài đặt không khớp. Thử lại.")
+
+    def _setup(self, *stages):
+        self._ready()
+        if self.setup is None or self.setup["stage"] not in stages:
+            raise Refused("Bước này đã qua. Làm theo nút chính trên màn hình.")
+        return self.setup
+
+    def do_setup_begin(self, body, gen):
+        """Vào màn cài đặt ở khớp đầu tiên chưa xong, hoặc làm lại một khớp đã chọn."""
+        self._ready()
+        if body.get("joint") is not None:
+            joint = self._joint(body)
+        else:
+            joint = next((i for i in range(6) if not self.cal["done"][i]), None)
+            if joint is None:
+                raise Refused("Cả 6 khớp đã cài đặt xong.")
+        self.setup = {"joint": joint, "stage": "on"}
+
+    def do_setup_on(self, body, gen):
+        setup = self._setup("on")
+        joint = setup["joint"]
+        self._speed(SLOW, gen)
+        self.call("STATUS", gen=gen)
+        low, high = GRIP_RANGE if joint == 5 else (0, 180)
+        if self.status["j"][joint]:  # làm lại một khớp đang bật
+            low, high = min(low, self.status["a"][joint]), max(high, self.status["a"][joint])
+        self._save_cal(joint, gen, min=low, max=high, home=min(high, max(low, self.cal["home"][joint])), done=0)
+        self._switch_on([i for i in range(6) if self.cal["done"][i]] + [joint], gen)
+        angle = self.status["a"][joint]
+        self.setup = {"joint": joint, "stage": "low", "start": angle, "seen": [angle, angle], "small": 0,
+                      "since": time.monotonic(), "relieved": False, "extended": False}
+
+    def do_setup_wiggle(self, body, gen):
+        """Nhích thử 5 độ rồi về, để xem khớp nào động."""
+        setup = self._setup("low", "high", "home")
+        self._speed(SLOW, gen)
+        self.call(f"TEST:{setup['joint']}", gen=gen)
+        self._settle(gen)
+        setup["since"] = time.monotonic()
+
+    def do_setup_nudge(self, body, gen):
+        setup = self._setup("low", "high", "home")
+        joint, delta = setup["joint"], body.get("delta")
+        if delta not in (-1, 1, -3, 3) or type(delta) is not int:
+            raise Refused("Bước nhích không hợp lệ. Tải lại trang.")
+        if abs(delta) > 1 and setup["small"] < SMALL_FIRST:
+            raise Refused("Nhích bước nhỏ vài lần trước đã.")
+        self._speed(SLOW, gen)
+        now = self._settle(gen)["a"][joint]
+        goal = min(self.cal["max"][joint], max(self.cal["min"][joint], now + delta))
+        if goal != now:
+            self._move(joint, goal, gen)
+        setup["small"] += abs(delta) == 1
+        self._touched(setup, goal)
+
+    def _touched(self, setup, angle):
+        setup["seen"] = [min(setup["seen"][0], angle), max(setup["seen"][1], angle)]
+        setup["since"], setup["relieved"] = time.monotonic(), False
+
+    def do_setup_extend(self, body, gen):
+        """Nới khoảng của kẹp đúng 1 độ rồi đi tới đó."""
+        setup = self._setup("low", "high")
+        if setup["joint"] != 5:
+            raise Refused("Chỉ nới được khoảng của kẹp.")
+        now = self._settle(gen)["a"][5]
+        if now == self.cal["min"][5] and now > 0:
+            goal = now - 1
+            self._save_cal(5, gen, min=goal)
+        elif now == self.cal["max"][5] and now < 180:
+            goal = now + 1
+            self._save_cal(5, gen, max=goal)
+        else:
+            raise Refused("Chưa tới cuối khoảng cho phép nên chưa cần nới.")
+        setup["extended"] = True
+        self._speed(SLOW, gen)
+        self._move(5, goal, gen)
+        self._touched(setup, goal)
+
+    def do_setup_mark(self, body, gen):
+        """Nút chính: Đặt làm giới hạn (hai lần), rồi Đặt làm Home."""
+        setup = self._setup("low", "high", "home")
+        joint, stage = setup["joint"], setup["stage"]
+        now = self._settle(gen)["a"][joint]
+        self._speed(SLOW, gen)
+        home = self.cal["home"][joint]
+        if stage == "home":
+            self._save_cal(joint, gen, home=now, done=2 if setup.get("opens_high") else 1)
+            setup["stage"] = "done"
+            return
+        if joint == 5:
+            if stage == "low":
+                inside = now + MARGIN if now < setup["start"] else now - MARGIN if now > setup["start"] else now
+                if inside != now:
+                    self._move(5, inside, gen)
+                setup["open"] = now
+            else:
+                opened = setup["open"]
+                low, high = min(opened, now) + MARGIN, max(opened, now) - MARGIN
+                if high - low < 5:
+                    raise Refused("Vị trí mở và đóng gần nhau quá. Đóng kẹp thêm rồi đặt lại.")
+                self._move(5, low if now < opened else high, gen)
+                self._save_cal(5, gen, min=low, max=high, home=min(high, max(low, home)))
+                setup["opens_high"] = opened > now
+        elif stage == "low":
+            if now + MARGIN > self.cal["max"][joint] - 10:
+                raise Refused("Hãy đi về phía nút bên trái trước, rồi đặt giới hạn.")
+            self._move(joint, now + MARGIN, gen)
+            self._save_cal(joint, gen, min=now + MARGIN, home=max(home, now + MARGIN))
+        else:
+            if now - MARGIN < self.cal["min"][joint] + 10:
+                raise Refused("Hai giới hạn gần nhau quá. Đi tiếp về phía nút bên phải rồi đặt lại.")
+            self._move(joint, now - MARGIN, gen)
+            self._save_cal(joint, gen, max=now - MARGIN, home=min(home, now - MARGIN))
+        angle = self.status["a"][joint]
+        setup.update(stage="high" if stage == "low" else "home", start=angle, seen=[angle, angle], small=0,
+                     since=time.monotonic(), relieved=False)
+
+    def do_setup_next(self, body, gen):
+        self._setup("done")
+        joint = next((i for i in range(6) if not self.cal["done"][i]), None)
+        self.setup = None if joint is None else {"joint": joint, "stage": "on"}
+
+    def do_setup_leave(self, body, gen):
+        """Để sau: tắt tay máy (trang đã nhắc đỡ), giữ các khớp đã xong."""
+        self._ready()
+        if self.status["on"]:
+            self.do_off(body, gen)
+        self.setup = None
+
+    def do_setup_swap(self, body, gen):
+        """Sai khớp: đổi kênh của khớp đang cài với khớp vừa động. Bo mạch cắt xung trước khi lưu."""
+        setup = self._setup("on", "low", "high", "home")
+        joint, moved = setup["joint"], integer(body.get("moved"), 0, 5, "Khớp")
+        if moved == joint:
+            raise Refused("Đó đúng là khớp đang cài. Bấm Tiếp tục để làm tiếp.")
+        channels = list(self.cal["map"])
+        channels[joint], channels[moved] = channels[moved], channels[joint]
+        self._save_map(channels, gen)
+
+    def do_setup_socket(self, body, gen):
+        """Không có gì chuyển động: thử ổ cắm trống kế tiếp trên mạch servo."""
+        setup = self._setup("on", "low", "high", "home")
+        channels = list(self.cal["map"])
+        old = channels[setup["joint"]]
+        channels[setup["joint"]] = next(c % 16 for c in range(old + 1, old + 16) if c % 16 not in channels)
+        self._save_map(channels, gen)
+
+    def _save_map(self, channels, gen):
+        self.call("SETMAP:" + ",".join(map(str, channels)), 2.0, gen)
+        self.cut = "cut"
+        if self.setup:
+            self.setup = {"joint": self.setup["joint"], "stage": "on"}
+        if self._read_cal()["map"] != channels:
+            raise Refused("Bo mạch đọc lại kênh không khớp. Thử lưu lại.")
+
+    def _relieve(self):
+        """Khớp đứng quá lâu ở gần cuối hành trình thì lùi lại, để servo khỏi gồng và nóng."""
+        setup = self.setup
+        if not setup or setup["stage"] not in ("low", "high", "home"):
+            return
+        joint = setup["joint"]
+        if not self.status["j"][joint]:  # bo mạch tự tắt (mất mạch servo, khởi động lại)
+            self.setup = {"joint": joint, "stage": "on"}
+            return
+        if setup["stage"] == "home" or setup["relieved"] or self.status["busy"] or time.monotonic() - setup["since"] < HOLD_S:
+            return
+        now, (low, high) = self.status["a"][joint], setup["seen"]
+        travelled = high - low >= BACK_OFF
+        at_low = now <= self.cal["min"][joint] + 2 or travelled and now <= low + 2
+        at_high = now >= self.cal["max"][joint] - 2 or travelled and now >= high - 2
+        if at_low == at_high:
+            return
+        gen = self.off_gen
+        self._speed(SLOW, gen)
+        self._move(joint, now + BACK_OFF if at_low else now - BACK_OFF, gen)
+        setup["since"], setup["relieved"] = time.monotonic(), True
+
+    # ---------- Nâng cao ----------
     def do_map(self, body, gen):
         joint = self._joint(body)
         channel = integer(body.get("channel"), 0, 15, "Kênh")
@@ -277,9 +608,7 @@ class Hmi:
             if other != joint and channels[other] == channel:
                 raise Refused(f"CH{channel} đang dùng cho {JOINTS[other]}. "
                               f"Chuyển {JOINTS[other]} sang kênh trống trước.")
-        self.call("SETMAP:" + ",".join(map(str, channels)), 2.0, gen)
-        if self._read_cal()["map"] != channels:
-            raise Refused("Board đọc lại kênh không khớp. Giữ servo tắt và thử lưu lại.")
+        self._save_map(channels, gen)
 
     def do_cal(self, body, gen):
         joint = self._joint(body)
@@ -292,10 +621,16 @@ class Hmi:
                   integer(body.get("pmax"), 500, 2500, "Xung lớn nhất"), int(body.get("inv") is True)]
         if values[3] >= values[4]:
             raise Refused("Xung nhỏ nhất phải nhỏ hơn xung lớn nhất.")
-        self.call(f"SETCAL:{joint}:" + ":".join(map(str, values)), 2.0, gen)
-        cal = self._read_cal()
-        if [cal[k][joint] for k in ("min", "max", "home", "pmin", "pmax", "inv")] != values:
-            raise Refused("Board đọc lại cài đặt không khớp. Giữ servo tắt và thử lưu lại.")
+        change = dict(zip(("min", "max", "home", "pmin", "pmax", "inv"), values))
+        if any(change[k] != self.cal[k][joint] for k in ("pmin", "pmax", "inv")):
+            change["done"] = 0  # cùng một góc nay là vị trí khác, nên phải tìm lại giới hạn
+            self.cut = "cut"
+        self._save_cal(joint, gen, **change)
+
+    def do_prefs(self, body, gen):
+        """Tốc độ và thời gian nghỉ giữa các bước."""
+        speed = integer(body.get("speed"), 25, 100, "Tốc độ")
+        self._store(self.sequences, speed, integer(body.get("pause"), 0, 3000, "Thời gian nghỉ"))
 
     def do_belt(self, body, gen):
         self._ready()
@@ -307,88 +642,122 @@ class Hmi:
         else:
             raise Refused("Lệnh băng tải không hợp lệ. Tải lại trang.")
 
-    # ---------- tư thế ----------
-    def _load_poses(self):
-        """poses.json: [{"name": str, "angles": [6 góc]}]. File hỏng thì giữ nguyên, không ghi đè."""
-        if not self.poses_path.exists():
-            return [], False
+    # ---------- bài (chuỗi bước) ----------
+    def _load_sequences(self):
+        """bai.json: {"speed", "pause", "items": [{"name", "steps": [[6 góc], ...]}]}. File hỏng thì không ghi đè."""
+        if not self.seq_path.exists():
+            return
         try:
-            poses = json.loads(self.poses_path.read_text(encoding="utf-8"))
-            for pose in poses:
-                if not isinstance(pose["name"], str) or len(pose["angles"]) != 6:
+            data = json.loads(self.seq_path.read_text(encoding="utf-8"))
+            for item in data["items"]:
+                if not isinstance(item["name"], str) or not all(len(step) == 6 for step in item["steps"]):
                     raise ValueError
-                for angle in pose["angles"]:
-                    integer(angle, 0, 180, "Góc")
-            return poses, False
+                for step in item["steps"]:
+                    for angle in step:
+                        integer(angle, 0, 180, "Góc")
+            self.speed = integer(data["speed"], 25, 100, "Tốc độ")
+            self.pause = integer(data["pause"], 0, 3000, "Thời gian nghỉ")
+            self.sequences = data["items"]
         except (OSError, ValueError, TypeError, KeyError, Refused):
-            self.error = "File poses.json bị hỏng. Sửa hoặc đổi tên file rồi chạy lại HMI."
-            return [], True
+            self.seq_broken = True
+            self.error = "File bai.json bị hỏng. Sửa hoặc đổi tên file rồi mở lại chương trình."
 
-    def _store_poses(self, poses):
-        if self.poses_broken:
-            raise Refused("File poses.json bị hỏng. Sửa hoặc đổi tên file rồi chạy lại HMI.")
-        temp = self.poses_path.with_name(self.poses_path.name + ".tmp")
-        temp.write_text(json.dumps(poses, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(temp, self.poses_path)
-        self.poses = poses
+    def _store(self, items, speed=None, pause=None):
+        if self.seq_broken:
+            raise Refused("File bai.json bị hỏng. Sửa hoặc đổi tên file rồi mở lại chương trình.")
+        speed, pause = self.speed if speed is None else speed, self.pause if pause is None else pause
+        temp = self.seq_path.with_name(self.seq_path.name + ".tmp")
+        temp.write_text(json.dumps({"speed": speed, "pause": pause, "items": items}, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(temp, self.seq_path)
+        self.sequences, self.speed, self.pause = items, speed, pause
 
-    def do_pose_save(self, body, gen):
+    def _find(self, body):
+        for item in self.sequences:
+            if item["name"] == body.get("name"):
+                return item
+        raise Refused("Không tìm thấy bài này. Chọn bài khác.")
+
+    def _steps(self, body, change):
+        """Ghi lại danh sách bước của một bài sau khi change(steps) sửa bản sao."""
+        target = self._find(body)
+        steps = list(target["steps"])
+        change(steps)
+        self._store([{**item, "steps": steps} if item is target else item for item in self.sequences])
+
+    def do_seq_new(self, body, gen):
+        names = [item["name"] for item in self.sequences]
+        if len(names) >= MAX_SEQUENCES:
+            raise Refused(f"Đã đủ {MAX_SEQUENCES} bài. Xóa bớt rồi tạo lại.")
+        name = next(f"Bài {n}" for n in range(1, MAX_SEQUENCES + 2) if f"Bài {n}" not in names)
+        self._store(self.sequences + [{"name": name, "steps": []}])
+
+    def do_seq_rename(self, body, gen):
+        target, new = self._find(body), body.get("new")
+        new = new.strip() if isinstance(new, str) else ""
+        if not 1 <= len(new) <= 30:
+            raise Refused("Nhập tên bài, tối đa 30 ký tự.")
+        if new != target["name"] and new in [item["name"] for item in self.sequences]:
+            raise Refused("Đã có bài tên này. Chọn tên khác.")
+        self._store([{**item, "name": new} if item is target else item for item in self.sequences])
+
+    def do_seq_delete(self, body, gen):
+        target = self._find(body)
+        self._store([item for item in self.sequences if item is not target])
+
+    def do_step_save(self, body, gen):
+        """Lưu vị trí hiện tại thành bước mới, hoặc thay bước index."""
         self._ready()
-        name = body.get("name")
-        name = name.strip() if isinstance(name, str) else ""
-        if not 1 <= len(name) <= 30:
-            raise Refused("Nhập tên tư thế, tối đa 30 ký tự.")
-        self.call("STATUS")
-        status = self.status
-        if 0 in status["j"]:
+        status = self._settle(gen)
+        if not all(status["j"]):
             raise Refused(ERRORS["NOT_ALL"])
-        if 2 in status["j"]:
-            raise Refused(ERRORS["BUSY"])
-        pose = {"name": name, "angles": status["a"]}
-        names = [p["name"] for p in self.poses]
-        if name in names:
-            poses = [pose if p["name"] == name else p for p in self.poses]
-        elif len(names) >= MAX_POSES:
-            raise Refused(f"Đã đủ {MAX_POSES} tư thế. Xóa bớt rồi lưu lại.")
-        else:
-            poses = self.poses + [pose]
-        self._store_poses(poses)
+        index = body.get("index")
 
-    def do_pose_delete(self, body, gen):
-        self._store_poses([p for p in self.poses if p["name"] != body.get("name")])
+        def change(steps):
+            if index is not None:
+                steps[integer(index, 0, len(steps) - 1, "Bước")] = status["a"]
+            elif len(steps) >= MAX_STEPS:
+                raise Refused(f"Bài đã đủ {MAX_STEPS} bước.")
+            else:
+                steps.append(status["a"])
+        self._steps(body, change)
 
-    def do_pose_run(self, body, gen):
-        """Chạy một tư thế theo tên, hoặc tất cả theo thứ tự nếu không có tên."""
+    def do_step_delete(self, body, gen):
+        self._steps(body, lambda steps: steps.pop(integer(body.get("index"), 0, len(steps) - 1, "Bước")))
+
+    def do_seq_run(self, body, gen):
         self._ready()
-        poses = [p for p in self.poses if body.get("name") in (None, p["name"])]
-        if not poses:
-            raise Refused("Chưa có tư thế để chạy. Lưu một tư thế trước.")
-        for pose in poses:
-            for joint, angle in enumerate(pose["angles"]):
+        steps = self._find(body)["steps"]
+        if not steps:
+            raise Refused("Bài này chưa có bước nào. Dạy tay máy trước.")
+        for number, step in enumerate(steps, 1):
+            for joint, angle in enumerate(step):
                 if not self.cal["min"][joint] <= angle <= self.cal["max"][joint]:
-                    raise Refused(f"Tư thế \"{pose['name']}\" vượt giới hạn {JOINTS[joint]}. Lưu lại tư thế này.")
-        self.call("RUN:" + "|".join(",".join(map(str, p["angles"])) for p in poses), gen=gen)
+                    raise Refused(f"Bước {number} vượt giới hạn của {JOINTS[joint]}. Dạy lại bước này.")
+        self._speed(self.speed, gen)
+        self.call(f"PAUSE:{self.pause}", gen=gen)
+        self.call("RUN:" + "|".join(",".join(map(str, step)) for step in steps), gen=gen)
 
     # ---------- nạp firmware ----------
     def do_flash(self, body, gen):
         if self.flash_cmd is None:
-            raise Refused("Chưa cài PlatformIO nên không nạp được. Xem HUONG_DAN.md.")
+            raise Refused("Máy tính chưa có công cụ cài phần mềm. Xem HUONG_DAN.md.")
         if body.get("vplus_off") is not True:
-            raise Refused("Tắt công tắc V+ và đánh dấu xác nhận trước khi nạp.")
-        port = self.port if self.link else body.get("port")
-        if port not in [p["device"] for p in self.list_ports()]:
-            raise Refused("Chọn cổng của board trước khi nạp.")
+            raise Refused("Tắt công tắc nguồn servo trước khi cài.")
+        ports = self._find_ports()
+        port = self.port if self.link and self.fw else ports[0]
+        if port not in ports or len(ports) > 1 and not (self.link and self.fw):
+            raise Refused("Có nhiều bo mạch đang cắm. Chỉ để lại bo mạch của tay máy.")  # tránh nạp nhầm bo mạch khác
         if self.link and self.fw:
             try:
                 self.do_off({}, gen)
-            except Refused as exc:  # V+ đã tắt nên vẫn nạp được
+            except Refused as exc:  # nguồn servo đã tắt nên vẫn nạp được
                 self.log.append(f"! {exc}")
         self.flash = {"running": True, "pct": 0, "line": "Đang chuẩn bị", "result": ""}
         self._drop(self.link)
         threading.Thread(target=self._flash_job, args=(port,), daemon=True).start()
 
     def _flash_job(self, port):
-        ok, why = False, "Xem Nhật ký rồi thử lại."
+        ok, why = False, "Thử lại; nếu vẫn lỗi, xem Nhật ký trong Nâng cao."
         try:
             process = subprocess.Popen(self.flash_cmd(port), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                        text=True, encoding="utf-8", errors="replace",
@@ -412,13 +781,13 @@ class Hmi:
             self.log.append(f"! {exc}")
         with self.cmd_lock:
             self.off_failed = False
-            self.error = "" if ok else "Nạp firmware thất bại. Giữ V+ tắt. " + why
+            self.error, self.fix = ("", "") if ok else ("Chưa cài được phần mềm. " + why, "flash")
             if ok:
                 try:
                     self._connect(port)
                     self.error = ""  # bỏ báo "vừa khởi động lại", vì chính lần nạp gây ra
                 except Refused as exc:
-                    self.error = str(exc)
+                    self.error, self.fix = str(exc), exc.fix
             self.flash = {**self.flash, "running": False, "pct": 100 if ok else self.flash["pct"],
                           "result": "ok" if ok else "fail"}
 
@@ -428,7 +797,10 @@ class Hmi:
             self.version += 1
             state = {
                 "version": self.version, "connected": self.link is not None, "port": self.port, "fw": self.fw,
-                "status": self.status, "cal": self.cal, "poses": self.poses, "error": self.error,
+                "status": self.status, "cal": self.cal, "error": self.error, "fix": self.fix,
+                "step": self.step, "cut": self.cut, "parking": self.parking, "at_home": self._at_home(),
+                "may_jump": self._may_jump(), "setup": dict(self.setup) if self.setup else None,
+                "sequences": self.sequences, "speed": self.speed, "pause": self.pause,
                 "flash": self.flash, "can_flash": self.flash_cmd is not None,
             }
         if with_log:
@@ -469,8 +841,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(200, (HERE / "index.html").read_bytes(), "text/html")
         if self.path in ("/api/state", "/api/state?log=1"):
             return self._reply(200, hmi.snapshot(self.path.endswith("log=1")))
-        if self.path == "/api/ports":
-            return self._reply(200, hmi.list_ports())
         self._reply(404, {"error": "not found"})
 
     def do_POST(self):
@@ -532,4 +902,4 @@ def pio_upload(port):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    serve(Hmi(HERE / "poses.json", flash_cmd=pio_upload if PIO.exists() else None))
+    serve(Hmi(HERE, flash_cmd=pio_upload if PIO.exists() else None))

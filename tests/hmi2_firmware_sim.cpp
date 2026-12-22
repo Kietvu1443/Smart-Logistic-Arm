@@ -1,5 +1,5 @@
 // Chạy arm_logic.h thật trên PC. Đọc lệnh từ stdin, in kết quả, kết thúc mỗi lượt bằng ".".
-//   > dòng UART | t mili giây | fail off|start|pulse|save 0|1 | jam 0|1 | boot
+//   > dòng UART | t mili giây | fail off|start|pulse|save 0|1 | jam 0|1 | obj 0|1 | boot
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -10,6 +10,7 @@
 struct SimHal : Hal {
   uint32_t now = 0, encoderAt = 0;
   bool failOff = false, failStart = false, failPulse = false, failSave = false;
+  bool object = false;
   bool jam = false;  // băng tải kẹt: có công suất nhưng không quay
   Cal nvs = {};
   int forward = -1, reverse = -1;
@@ -39,6 +40,7 @@ struct SimHal : Hal {
     encoderAt = now;
     return (int32_t)(reverse > 0 ? -delta : delta);
   }
+  bool objectSeen() override { return object; }
   void print(const char *line) override { printf("< %s\n", line); }
 };
 
@@ -70,6 +72,8 @@ int main() {
       (what == "off" ? hal.failOff : what == "start" ? hal.failStart : what == "pulse" ? hal.failPulse : hal.failSave) = on;
     } else if (op == "jam") {
       in >> hal.jam;
+    } else if (op == "obj") {
+      in >> hal.object;
     } else if (op == "boot") {
       arm.reset(new Arm(hal));
       arm->begin(hal.nvs, hal.now);

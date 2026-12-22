@@ -3,207 +3,315 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ARM-6 HMI 2.0</title>
+<title>ARM-6</title>
 <link rel="icon" href="data:,">
 <style>
 :root {
   --bg: #090d14; --bar: #0e1520; --surface: #131c29; --raised: #192434; --input: #0b1018;
-  --border: #1e2a3b; --border-strong: #3a4d69; --text: #e2e8f0; --muted: #94a3b8;
+  --border: #1e2a3b; --border-strong: #3a4d69; --text: #e2e8f0; --muted: #a3b1c6;
   --accent: #38bdf8; --green: #22c55e; --amber: #f59e0b; --red: #ef4444;
 }
 * { box-sizing: border-box; margin: 0; }
-body { background: var(--bg); color: var(--text); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; padding-top: 92px; }
+body { background: var(--bg); color: var(--text); font: 17px/1.45 "Segoe UI", system-ui, sans-serif; padding-top: 72px; }
 button, select, input { font: inherit; color: inherit; }
-button, select, input[type=text], input[type=number] {
-  height: 32px; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--raised); padding: 0 12px;
-}
-select, input[type=text], input[type=number] { background: var(--input); padding: 0 8px; }
-button { cursor: pointer; white-space: nowrap; }
+button, select, input[type=text], input[type=number] { min-height: 44px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--raised); padding: 0 18px; }
+select, input[type=text], input[type=number] { background: var(--input); padding: 0 10px; }
+button { cursor: pointer; }
 button:hover { border-color: var(--accent); }
-button[aria-disabled=true], select:disabled, input:disabled { opacity: .45; cursor: not-allowed; }
-button[aria-disabled=true]:hover { border-color: var(--border-strong); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.primary { background: #0369a1; border-color: #0ea5e9; font-weight: 600; }
-
-header { position: fixed; inset: 0 0 auto; z-index: 20; background: var(--bar); border-bottom: 1px solid var(--border-strong); }
-.bar { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 16px; }
-.bar b { font-size: 16px; margin-right: 8px; }
-#port { width: 300px; }
-#cut { margin-left: auto; height: 42px; padding: 0 26px; background: #b91c1c; border: 2px solid var(--red); color: #fff; font-size: 16px; font-weight: 700; }
-#cut:not([aria-disabled=true]):hover { background: #dc2626; border-color: #fff; }
-#status { display: flex; align-items: center; gap: 8px; min-height: 35px; padding: 4px 16px; border-top: 1px solid var(--border); font-weight: 600; }
-#status::before { content: ""; width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--muted); }
-#status[data-kind=ready]::before { background: var(--accent); }
-#status[data-kind=on]::before { background: var(--green); }
-#status[data-kind=error] { background: #451a1a; color: #fecaca; }
-#status[data-kind=error]::before { background: var(--red); }
-
-main { padding: 10px 16px; display: grid; gap: 8px; max-width: 1500px; margin: auto; }
-section { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
-.joint { display: grid; grid-template-columns: 90px 116px 108px 52px minmax(180px, 1fr) auto; align-items: center; gap: 12px; height: 48px; padding: 0 14px; border-bottom: 1px solid var(--border); }
-.joint.head { height: 28px; color: var(--muted); font-size: 13px; }
-.joint strong { white-space: nowrap; }
-.light::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 7px; border-radius: 50%; border: 2px solid var(--muted); vertical-align: -1px; }
-.light[data-s="1"]::before { background: var(--green); border-color: var(--green); }
-.light[data-s="2"]::before { background: var(--amber); border-color: var(--amber); }
-.angle { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
-.slide { display: grid; grid-template-columns: 30px 1fr 30px; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.slide span:first-child { text-align: right; }
-.slide input { width: 100%; height: 28px; accent-color: var(--accent); }
-.steps { display: flex; gap: 5px; }
-.steps button { min-width: 42px; padding: 0 8px; }
-.steps .test { margin-left: 8px; min-width: 58px; }
-.row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 48px; padding: 7px 14px; }
-.reason { color: var(--amber); }
-.row label { color: var(--muted); }
-.gap { margin-left: 18px; }
-#poseName { width: 170px; }
-#poseList { width: 180px; }
-
-nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-nav button { text-align: left; height: 36px; background: var(--surface); }
-nav button::before { content: "\25B8"; display: inline-block; width: 18px; color: var(--accent); }
-nav button[aria-expanded=true] { background: var(--raised); border-color: var(--accent); }
-nav button[aria-expanded=true]::before { content: "\25BE"; }
-.panel { padding: 12px 14px; }
-.panel p { margin-bottom: 10px; color: var(--muted); }
-.panel .row { padding: 0; }
-table { border-collapse: collapse; }
-th { text-align: left; font-weight: 400; color: var(--muted); padding: 0 12px 4px 0; }
-td { padding: 3px 12px 3px 0; }
-td input[type=number] { width: 86px; }
-input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); vertical-align: -4px; }
-progress { width: 320px; height: 14px; accent-color: var(--accent); }
-#log { height: 240px; overflow: auto; background: var(--input); border: 1px solid var(--border); border-radius: 5px; padding: 8px; font: 12px/1.5 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; }
-
-/* Lớp xác nhận nằm dưới thanh trên cùng, nên nút cắt xung luôn bấm được. */
-#overlay { position: fixed; inset: 92px 0 0; z-index: 10; background: rgba(4, 7, 12, .75); display: grid; place-items: start center; padding-top: 70px; }
-#overlay > div { width: 460px; background: var(--raised); border: 1px solid var(--border-strong); border-radius: 8px; padding: 18px; }
-#overlay h2 { font-size: 17px; margin-bottom: 8px; }
-#overlay p { white-space: pre-line; margin-bottom: 16px; }
-#overlay .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+button:disabled { opacity: .4; cursor: default; border-color: var(--border-strong); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.main { min-height: 68px; padding: 0 40px; font-size: 23px; font-weight: 700; color: #fff; background: #0369a1; border: 2px solid #0ea5e9; border-radius: 12px; }
+.main:not(:disabled):hover { background: #0284c7; border-color: #fff; }
+.main.stop, .main.stop:not(:disabled):hover { background: #b45309; border-color: var(--amber); }
 [hidden] { display: none !important; }
+
+header { position: fixed; inset: 0 0 auto; z-index: 20; height: 72px; display: flex; align-items: center; gap: 18px; padding: 0 20px; background: var(--bar); border-bottom: 1px solid var(--border-strong); }
+header b { font-size: 19px; }
+#status { flex: 1; display: flex; align-items: center; gap: 10px; font-weight: 600; line-height: 1.25; }
+#status::before { content: ""; width: 16px; height: 16px; flex: none; border-radius: 50%; background: var(--amber); }
+#status[data-kind=ok]::before { background: var(--green); }
+#status[data-kind=error]::before { background: var(--red); }
+#cut { min-height: 52px; padding: 0 28px; background: #b91c1c; border: 2px solid var(--red); color: #fff; font-size: 18px; font-weight: 700; }
+#cut:hover { background: #dc2626; border-color: #fff; }
+
+#alert { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 10px 20px; background: #451a1a; color: #fecaca; font-weight: 600; }
+#screen > section { max-width: 1180px; margin: 0 auto; padding: 24px 24px 36px; }
+h1 { font-size: 30px; line-height: 1.25; }
+h2 { font-size: 20px; margin-bottom: 10px; }
+p { max-width: 62ch; }
+.muted { color: var(--muted); }
+.warn { color: #fcd34d; font-weight: 600; }
+.center { min-height: calc(100vh - 140px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; text-align: center; }
+.split { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 40px; align-items: center; }
+.stack { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+.corner { position: fixed; right: 20px; bottom: 14px; min-height: 40px; background: none; border-color: transparent; color: var(--muted); }
+
+.arm { width: 100%; display: block; }
+.arm .limb { stroke: #4b5f7d; stroke-width: 24; stroke-linecap: round; fill: none; }
+.arm .thin { stroke-width: 11; }
+.arm rect { fill: #4b5f7d; }
+.arm circle { fill: #0b1018; stroke: #8ea3c2; stroke-width: 5; }
+.arm text { fill: var(--muted); font-size: 16px; font-weight: 600; }
+.arm .on .limb { stroke: var(--accent); }
+.arm .on rect { fill: var(--accent); }
+.arm .on circle { stroke: #fff; }
+.arm .on text { fill: #fff; font-size: 19px; }
+.arm.pick g { cursor: pointer; }
+.arm.pick g:hover .limb { stroke: var(--accent); }
+.arm.pick g:hover rect { fill: var(--accent); }
+
+.dots { display: flex; gap: 8px; }
+.dots i { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--border-strong); }
+.dots i.done { background: var(--green); border-color: var(--green); }
+.dots i.now { border-color: var(--accent); box-shadow: 0 0 0 3px #0c4a6e; }
+.nudge { display: grid; grid-template-columns: 84px 84px 110px 84px 84px; gap: 10px; align-items: center; }
+.nudge button { min-height: 72px; padding: 0; font-size: 25px; touch-action: none; user-select: none; }
+.nudge b { text-align: center; font-size: 34px; font-variant-numeric: tabular-nums; }
+
+.seq { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; width: min(640px, 100%); }
+.seq select { min-height: 68px; font-size: 20px; }
+#tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; width: 100%; }
+#tiles:empty { display: none; }
+#tiles button { min-height: 130px; font-size: 21px; font-weight: 600; background: var(--surface); }
+
+.teach { display: grid; grid-template-columns: 1fr 340px; gap: 22px; align-items: start; }
+.joint { display: grid; grid-template-columns: 78px 50px 50px minmax(90px, 1fr) 54px 50px 50px; gap: 8px; align-items: center; min-height: 54px; }
+.joint button { padding: 0; touch-action: none; user-select: none; }
+.joint b { text-align: right; font-variant-numeric: tabular-nums; }
+.joint input { width: 100%; min-height: 40px; accent-color: var(--accent); }
+.steps { list-style: none; padding: 0; margin: 10px 0 14px; max-height: 340px; overflow: auto; }
+.steps li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.steps li.now { background: #0c4a6e; }
+.steps span { flex: 1; }
+.steps button { min-height: 38px; padding: 0 12px; }
+
+#adv .card { margin-top: 16px; }
+#adv input[type=number] { width: 84px; }
+#adv td, #adv th { padding: 4px 8px 4px 0; text-align: left; font-size: 15px; }
+#adv th { color: var(--muted); font-weight: 400; }
+#adv .wide { overflow-x: auto; }
+input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); }
+input[type=range] { accent-color: var(--accent); }
+pre { height: 220px; overflow: auto; background: var(--input); border-radius: 8px; padding: 10px; font: 13px/1.5 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; }
+progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
+
+/* Hộp hỏi nằm dưới thanh trên cùng, nên nút cắt xung luôn bấm được. */
+#overlay { position: fixed; inset: 72px 0 0; z-index: 10; background: rgba(4, 7, 12, .82); display: grid; place-items: center; overflow: auto; }
+#overlay > div { width: min(560px, 94vw); background: var(--raised); border: 1px solid var(--border-strong); border-radius: 14px; padding: 24px; }
+#overlay p { margin: 6px 0 18px; }
+#overlay .row { justify-content: flex-end; }
+#overlay .main { min-height: 54px; padding: 0 24px; font-size: 18px; }
+@media (max-width: 900px) { .split, .teach { grid-template-columns: 1fr; } .split .arm { max-width: 300px; } .nudge { grid-template-columns: 58px 58px 84px 58px 58px; } }
 </style>
 </head>
 <body>
 <header>
-  <div class="bar">
-    <b>ARM-6</b>
-    <label for="port">Cổng</label>
-    <select id="port"></select>
-    <button id="scan">Quét</button>
-    <button id="connect">Kết nối</button>
-    <button id="enable" class="primary">BẬT SERVO</button>
-    <button id="cut">CẮT XUNG SERVO</button>
-  </div>
+  <b>ARM-6</b>
   <div id="status" role="status"></div>
+  <button id="cut">CẮT XUNG SERVO</button>
 </header>
 
-<main>
-  <section>
-    <div class="joint head"><span>Khớp</span><span>Kênh</span><span>Đèn</span><span>Góc</span><span>Thanh trượt</span><span></span></div>
-    <div id="joints"></div>
-    <div class="row">
-      <button id="home">Về Home</button>
-      <button id="open">Mở kẹp</button>
-      <button id="close">Đóng kẹp</button>
-      <span class="reason" id="moveReason"></span>
-    </div>
-  </section>
+<div id="page">
+<div id="alert" role="alert"><span id="alertText"></span><button id="alertFix"></button></div>
+<div id="screen">
 
-  <section class="row">
-    <strong>Tư thế</strong>
-    <label for="poseName">Tên</label><input type="text" id="poseName" maxlength="30" autocomplete="off">
-    <button id="poseSave">Lưu</button>
-    <label for="poseList" class="gap">Chọn</label><select id="poseList"></select>
-    <button id="poseRun">Chạy</button>
-    <button id="poseDelete">Xóa</button>
-    <button id="poseAll" class="gap">Chạy tất cả</button>
-    <button id="stop">Dừng tay</button>
-    <span class="reason" id="poseReason"></span>
-  </section>
+<section id="start" class="center">
+  <h1 id="startTitle"></h1>
+  <button class="main" id="startGo"></button>
+</section>
 
-  <nav>
-    <button data-panel="cal">Cài đặt khớp</button>
-    <button data-panel="flash">Nạp firmware</button>
-    <button data-panel="belt">Băng tải</button>
-    <button data-panel="logs">Nhật ký</button>
-  </nav>
-
-  <section class="panel" id="cal" hidden>
-    <p>Lưu sẽ cắt xung tất cả servo, ghi vào board rồi đọc lại. Đảo chiều tự đổi giới hạn và Home để giữ nguyên vùng chạy thật.</p>
-    <table>
-      <thead><tr><th>Khớp</th><th>Góc nhỏ nhất</th><th>Góc lớn nhất</th><th>Home</th><th>Xung nhỏ nhất (µs)</th><th>Xung lớn nhất (µs)</th><th>Đảo chiều</th><th></th></tr></thead>
-      <tbody id="calRows"></tbody>
-    </table>
-    <span class="reason" id="calReason"></span>
-  </section>
-
-  <section class="panel" id="flash" hidden>
-    <p>Tắt công tắc V+ của servo trước khi nạp. Khi nạp, trang tạm ngắt kết nối với board. Cài đặt khớp được giữ nguyên.</p>
-    <div class="row">
-      <label><input type="checkbox" id="vplus"> Tôi đã tắt V+</label>
-      <button id="flashGo">Nạp firmware</button>
-      <progress id="flashBar" max="100" value="0" aria-label="Tiến độ nạp"></progress>
-      <span id="flashText"></span>
-      <span class="reason" id="flashReason"></span>
-    </div>
-  </section>
-
-  <section class="panel" id="belt" hidden>
-    <div class="row">
-      <button id="beltStart">Chạy băng tải</button>
-      <button id="beltStop">Dừng băng tải</button>
-      <label for="beltDir" class="gap">Chiều</label>
-      <select id="beltDir"><option value="FWD">Tới</option><option value="REV">Lùi</option></select>
-      <label for="beltSpeed" class="gap">Tốc độ</label>
-      <input type="range" id="beltSpeed" min="0" max="100" step="5"><span id="beltPct"></span>
-      <strong id="beltState" class="gap"></strong>
-      <span class="reason" id="beltReason"></span>
-    </div>
-  </section>
-
-  <section class="panel" id="logs" hidden><div id="log" tabindex="0" aria-label="Nhật ký"></div></section>
-</main>
-
-<div id="overlay" hidden>
-  <div role="alertdialog" aria-labelledby="askTitle" aria-describedby="askText">
-    <h2 id="askTitle"></h2><p id="askText"></p>
-    <div class="buttons"><button id="askNo">Hủy</button><button id="askYes" class="primary"></button></div>
+<section id="intro" class="split">
+  <div class="art"></div>
+  <div class="stack">
+    <h1 id="introTitle"></h1>
+    <p>Đặt tay máy gần giống hình, và không để ai trong tầm với. Bật công tắc nguồn servo, để tay gần công tắc đó.</p>
+    <p class="muted">Mỗi khớp mất một đến hai phút. Có thể dừng giữa chừng rồi làm tiếp sau.</p>
+    <button class="main" id="introGo"></button>
   </div>
+</section>
+
+<section id="setup" class="split">
+  <div class="art" id="setupArt"></div>
+  <div class="stack">
+    <div class="dots" id="dots"></div>
+    <h1 id="setupTitle"></h1>
+    <p id="setupText"></p>
+    <p class="warn" id="setupWarn"></p>
+    <div class="nudge" id="setupNudge">
+      <button data-d="-3" aria-label="Bước lớn sang trái">◀◀</button><button data-d="-1" aria-label="Bước nhỏ sang trái">◀</button>
+      <b id="setupAngle"></b>
+      <button data-d="1" aria-label="Bước nhỏ sang phải">▶</button><button data-d="3" aria-label="Bước lớn sang phải">▶▶</button>
+    </div>
+    <button id="setupExtend">Nới thêm 1°</button>
+    <button class="main" id="setupGo"></button>
+    <div class="row">
+      <button id="wrongJoint">Sai khớp</button>
+      <button id="noMotion">Không có gì chuyển động</button>
+      <button id="setupLeave">Để sau</button>
+    </div>
+  </div>
+</section>
+
+<section id="off" class="center">
+  <h1 id="offTitle"></h1>
+  <p class="muted" id="offText"></p>
+  <button class="main" id="offGo">Bật lại</button>
+</section>
+
+<section id="ask" class="split">
+  <div class="art"></div>
+  <div class="stack">
+    <h1>Tay máy đang gần giống hình này, và không có ai trong tầm với?</h1>
+    <p class="warn" id="askWarn">Lần trước tay máy không được tắt ở tư thế nghỉ, nên có thể giật khi bật. Hãy đỡ và đưa tay máy về gần giống hình trước.</p>
+    <p class="muted" id="askNote">Công tắc nguồn servo phải đang bật. Các khớp sẽ được bật lần lượt.</p>
+    <div class="row"><button class="main" id="askYes">Đúng, bật tay máy</button><button id="askNo">Chưa</button></div>
+  </div>
+</section>
+
+<section id="park" class="center">
+  <h1 id="parkTitle"></h1>
+  <p class="muted" id="parkText"></p>
+  <div class="row"><button class="main" id="parkGo"></button><button id="parkNo">Chưa</button></div>
+</section>
+
+<section id="ready" class="center">
+  <h1 id="readyTitle"></h1>
+  <div class="seq" id="readySeq">
+    <select id="seqPick" aria-label="Chọn bài"></select>
+    <button class="main" id="run"></button>
+  </div>
+  <button class="main" id="firstTeach">Dạy tay máy</button>
+  <div class="row">
+    <button id="goTeach">Dạy tay máy</button><button id="home">Về Home</button><button id="goBelt">Băng tải</button><button id="powerOff">Tắt tay máy</button>
+  </div>
+  <div id="tiles"></div>
+</section>
+
+<section id="teach">
+  <div class="row" style="margin-bottom:14px">
+    <select id="teachPick" aria-label="Chọn bài"></select>
+    <button id="seqNew">Bài mới</button><button id="seqRename">Đổi tên</button><button id="seqDelete">Xóa bài</button>
+  </div>
+  <div class="teach">
+    <div class="card">
+      <div id="joints"></div>
+      <div class="row" style="margin-top:16px">
+        <button class="main" id="stepSave"></button>
+        <button id="gripOpen">Mở kẹp</button><button id="gripClose">Đóng kẹp</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Các bước</h2>
+      <p class="muted" id="noSteps">Đưa tay máy tới vị trí đầu tiên, rồi bấm Lưu bước này.</p>
+      <ol class="steps" id="steps"></ol>
+      <div class="row"><button id="tryRun">Chạy thử</button><button id="teachDone">Xong</button></div>
+    </div>
+  </div>
+</section>
+
+<section id="belt" class="center">
+  <h1 id="beltTitle"></h1>
+  <button class="main" id="beltGo"></button>
+  <div class="row">
+    <label for="beltSpeed">Tốc độ</label><input type="range" id="beltSpeed" min="0" max="100" step="5"><b id="beltPct"></b>
+    <button id="beltDir"></button>
+  </div>
+  <p class="muted" id="beltInfo"></p>
+  <button class="back">Quay lại</button>
+</section>
+
+<section id="flash" class="center">
+  <h1>Đang cài phần mềm cho bo mạch</h1>
+  <progress id="flashBar" max="100" aria-label="Tiến độ"></progress>
+  <p class="muted">Đừng rút cáp USB. Giữ công tắc nguồn servo tắt.</p>
+</section>
+
+<section id="adv">
+  <div class="row"><h1>Nâng cao</h1><button class="back">Quay lại</button></div>
+  <div class="card">
+    <h2>Tốc độ chạy bài</h2>
+    <div class="row">
+      <label for="speed">Tốc độ</label><input type="range" id="speed" min="25" max="100" step="5"><b id="speedText"></b>
+      <label for="pause">Nghỉ giữa các bước (ms, 0 là chạy liền)</label><input type="number" id="pause" min="0" max="3000" step="100">
+      <button id="prefsSave">Lưu</button>
+    </div>
+  </div>
+  <div class="card wide" id="calCard">
+    <h2>Từng khớp</h2>
+    <p class="muted">Đổi kênh, xung hoặc đảo chiều sẽ tắt tay máy, và khớp đó phải cài đặt lại.</p>
+    <table><thead><tr><th>Khớp</th><th>Kênh</th><th>Nhỏ nhất</th><th>Lớn nhất</th><th>Home</th><th>Xung min (µs)</th><th>Xung max (µs)</th><th>Đảo</th><th></th><th></th></tr></thead><tbody id="calRows"></tbody></table>
+  </div>
+  <div class="card">
+    <h2>Bo mạch</h2>
+    <p class="muted" id="boardInfo"></p>
+    <div class="row" style="margin-top:10px"><button id="flashGo">Cài phần mềm bo mạch</button><button id="disconnect">Ngắt kết nối</button></div>
+  </div>
+  <div class="card"><h2>Trạng thái thô</h2><p class="muted" id="raw" style="max-width:none;overflow-wrap:anywhere"></p></div>
+  <div class="card"><h2>Nhật ký</h2><pre id="log" tabindex="0" aria-label="Nhật ký"></pre></div>
+</section>
 </div>
+<button class="corner" id="goAdv">Nâng cao</button>
+</div>
+
+<div id="overlay" hidden><div role="alertdialog" aria-labelledby="boxTitle" aria-describedby="boxText">
+  <h2 id="boxTitle"></h2><p id="boxText"></p><div id="boxBody"></div><div class="row" id="boxButtons"></div>
+</div></div>
 
 <script>
 const $ = id => document.getElementById(id);
-const NAMES = ["J0 Đế", "J1 Vai", "J2 Khuỷu", "J3 Cổ tay", "J4 Xoay", "J5 Kẹp"];
-const LIGHTS = ["Tắt", "Đang giữ", "Đang chạy"];
+const NAMES = ["Đế", "Vai", "Khuỷu", "Cổ tay", "Xoay", "Kẹp"];
 const CAL_KEYS = ["min", "max", "home", "pmin", "pmax", "inv"];
-let state = null, busy = false, offline = false;
+const FIX = { start: "Thử lại", flash: "Cài phần mềm", off: "Cắt lại" };
+// Ô lớn ở màn Sẵn sàng (Quét QR, Tra đơn, Cân, Kiểm tra hộp). Chỉ thêm vào đây khi chức năng đã chạy được: {name, open}.
+const TILES = [];
+let state = null, busy = false, offline = false, view = "ready", again = false, current = "";
 
 const make = (tag, props = {}, ...children) => {
   const el = Object.assign(document.createElement(tag), props);
   el.append(...children);
   return el;
 };
+const text = (id, value) => { if ($(id).textContent !== value) $(id).textContent = value; };
+const show = (id, on) => { $(id).hidden = !on; };
 
-// ---------- hộp xác nhận ----------
+// ---------- hình tay máy: tư thế nghỉ ----------
+const PARTS = [
+  '<rect x="55" y="268" width="104" height="36" rx="6"/><rect x="72" y="250" width="70" height="16" rx="4"/><text x="172" y="292">Đế</text>',
+  '<path class="limb" d="M107 232V132"/><circle cx="107" cy="232" r="13"/><text x="132" y="226">Vai</text>',
+  '<path class="limb" d="M107 120L214 92"/><circle cx="107" cy="120" r="13"/><text x="38" y="92">Khuỷu</text>',
+  '<path class="limb" d="M226 90L256 112"/><circle cx="226" cy="90" r="12"/><text x="204" y="62">Cổ tay</text>',
+  '<rect x="250" y="126" width="38" height="24" rx="5"/><text x="300" y="144">Xoay</text>',
+  '<path class="limb thin" d="M269 158v12M269 170h-19v34M269 170h19v34"/><text x="302" y="196">Kẹp</text>'];
+function drawArm(active, onPick) {
+  const holder = document.createElement("div");
+  holder.innerHTML = `<svg class="arm${onPick ? " pick" : ""}" viewBox="0 30 370 280" role="img" aria-label="Tay máy ở tư thế nghỉ${active >= 0 ? ", đang sáng khớp " + NAMES[active] : ""}">` +
+    '<path d="M10 306H360" stroke="#3a4d69" stroke-width="4"/>' +
+    PARTS.map((part, j) => `<g data-j="${j}"${j === active ? ' class="on"' : ""}>${part}</g>`).join("") + "</svg>";
+  if (onPick) holder.querySelectorAll("g").forEach(g => { g.onclick = () => onPick(Number(g.dataset.j)); });
+  return holder.firstChild;
+}
+document.querySelectorAll(".art").forEach(art => art.append(drawArm(-1)));
+
+// ---------- hộp hỏi ----------
 let answer = null;
-function ask(title, text, yes) {
-  if (answer) answer(false);
-  $("askTitle").textContent = title;
-  $("askText").textContent = text;
-  $("askYes").textContent = yes;
+/** buttons: [[chữ, giá trị], ...]; nút đầu là nút chính. Trả về giá trị, hoặc null nếu đóng. */
+function box(title, message, buttons, body) {
+  if (answer) answer(null);
+  text("boxTitle", title); text("boxText", message);
+  $("boxBody").replaceChildren(...(body ? [body] : []));
+  const made = buttons.map(([label, value], i) => make("button", { textContent: label, className: i || buttons.length < 2 ? "" : "main", onclick: () => answer(value) }));
+  $("boxButtons").replaceChildren(...made.slice().reverse());
   $("overlay").hidden = false;
-  const back = document.activeElement;
-  $("askNo").focus();
-  document.querySelector("main").inert = true;
+  $("page").inert = true;
+  (made[0] || $("overlay")).focus();
   return new Promise(resolve => {
-    answer = ok => { answer = null; $("overlay").hidden = true; document.querySelector("main").inert = false; back.focus(); resolve(ok); };
+    answer = value => { answer = null; $("overlay").hidden = true; $("page").inert = false; resolve(value); };
   });
 }
-$("askYes").onclick = () => answer && answer(true);
-$("askNo").onclick = () => answer && answer(false);
-document.addEventListener("keydown", e => { if (e.key === "Escape" && answer) answer(false); });
+const support = what => box("Hãy đỡ tay máy", `${what} Tay máy sẽ thả lỏng ngay khi bạn bấm.`, [["Đang đỡ, làm đi", true], ["Hủy", null]]);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && answer) answer(null); });
 
 // ---------- gọi máy chủ ----------
 function accept(next) {
@@ -212,9 +320,10 @@ function accept(next) {
   state = { ...next, log: next.log || (state && state.log) || [] };
 }
 async function post(action, body = {}) {
-  const urgent = action === "off" || action === "stop";
+  const urgent = ["off", "stop", "clear"].includes(action);
   if (busy && !urgent) return false;
-  if (!urgent) { busy = true; render(); }
+  if (!urgent) busy = true;
+  render();
   let ok = false;
   try {
     const res = await fetch("/api/" + action, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -227,260 +336,346 @@ async function post(action, body = {}) {
   return ok;
 }
 async function poll() {
-  try { accept(await (await fetch("/api/state" + ($("logs").hidden ? "" : "?log=1"))).json()); }
+  try { accept(await (await fetch("/api/state" + ($("adv").hidden ? "" : "?log=1"))).json()); }
   catch { offline = true; }
   render();
   setTimeout(poll, 250);
 }
-async function scan() {
-  try {
-    const ports = await (await fetch("/api/ports")).json();
-    const keep = $("port").value;
-    $("port").replaceChildren(...ports.map(p => make("option", { value: p.device, textContent: `${p.device} - ${p.description}` })));
-    if (!ports.length) $("port").append(make("option", { value: "", textContent: "Không thấy cổng nào" }));
-    if (ports.some(p => p.device === keep)) $("port").value = keep;
-  } catch { offline = true; }
-  render();
+
+// ---------- giữ nút để nhích liên tục ----------
+let holding = false;
+function holdable(button, step) {
+  let pressed = false;
+  const release = () => { pressed = false; };
+  button.addEventListener("pointerdown", async e => {
+    if (e.button || holding || button.disabled) return;
+    try { button.setPointerCapture(e.pointerId); } catch { /* con trỏ đã nhả */ }
+    pressed = holding = true;
+    while (pressed && await step()) { /* mỗi lần nhích chờ tay máy tới nơi */ }
+    holding = false;
+    render();
+  });
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) button.addEventListener(name, release);
+  window.addEventListener("blur", release);
+  button.addEventListener("click", e => { if (e.detail === 0 && !holding) step(); });  // bàn phím: một lần nhích
 }
 
-// ---------- lý do khóa nút ----------
-const linkReason = () =>
-  offline || !state ? "Chạy lại HMI trên máy tính." :
-  state.flash.running ? "Đang nạp firmware." :
-  !state.connected ? "Kết nối board trước." : "";
-const boardReason = () => linkReason() || (!state.fw ? "Board chưa chạy firmware HMI 2.0." : "");
-const idleReason = () => boardReason() || (state.status.busy ? "Đang di chuyển. Chờ xong hoặc bấm Dừng tay." : "");
-const moveReason = () => boardReason() || (!state.status.on ? "Bật servo trước khi điều khiển." : idleReason());
-function allReason() {
-  const why = moveReason();
-  if (why) return why;
-  const off = NAMES.filter((_, i) => !state.status.j[i]);
-  return off.length ? `Bật đủ 6 khớp bằng thanh trượt hoặc Thử. Chưa bật: ${off.map(n => n.slice(0, 2)).join(", ")}.` : "";
+// ---------- sửa lỗi ----------
+async function fix(kind) {
+  if (kind === "start") return post("start");
+  if (kind === "off") return post("off");
+  if (kind === "flash") return flash();
+  return post("clear");
 }
-function lock(el, why) {
-  if (el.tagName === "BUTTON") el.setAttribute("aria-disabled", String(!!why));
-  else el.disabled = !!why;
-  el.title = why;
-}
-function onClick(id, handler) {
-  const el = typeof id === "string" ? $(id) : id;
-  el.onclick = () => { if (el.getAttribute("aria-disabled") !== "true") handler(); };
+async function flash() {
+  if (await box("Công tắc nguồn servo đã TẮT chưa?", "Trong lúc cài, tay máy có thể giật nếu nguồn servo còn bật.", [["Đã tắt, cài đi", true], ["Hủy", null]])) {
+    view = "ready";
+    post("flash", { vplus_off: true });
+  }
 }
 
-// ---------- hàng khớp ----------
-async function firstOn(j, angle) {
-  if (state.status.j[j]) return { go: true };
-  const go = await ask(`Bật ${NAMES[j]}?`,
-    `Servo có thể giật mạnh tới ${angle}° ngay khi bật, vì board không biết vị trí thật.\nĐỡ tay máy và giữ tay khỏi vùng chuyển động.`, "Bật khớp này");
-  return { go, confirm: true };
-}
-async function moveTo(j, angle) {
-  const { go, confirm } = await firstOn(j, angle);
-  if (go) await post("servo", { joint: j, angle, ...(confirm && { confirm }) });
-  rows[j].held = false;
-  render();
-}
+// ---------- màn dạy: hàng khớp ----------
 const rows = NAMES.map((name, j) => {
   const row = { held: false };
-  row.channel = make("select", { ariaLabel: `Kênh ${name}` });
-  for (let c = 0; c < 16; c++) row.channel.append(make("option", { value: c }));
-  row.light = make("span", { className: "light" });
-  row.angle = make("span", { className: "angle" });
-  row.low = make("span"); row.high = make("span");
+  const arrow = (label, delta) => {
+    const b = make("button", { textContent: label, ariaLabel: `${name} ${delta > 0 ? "tới" : "lùi"} ${Math.abs(delta)} độ` });
+    holdable(b, () => post("nudge", { joint: j, delta }));
+    return b;
+  };
+  row.angle = make("b");
   row.slider = make("input", { type: "range", step: 1, ariaLabel: `Góc ${name}` });
   row.slider.oninput = () => { row.held = true; row.angle.textContent = row.slider.value + "°"; };
-  row.slider.onchange = () => { row.held = true; moveTo(j, Number(row.slider.value)); };
-  row.steps = [-5, -1, 1, 5].map(d => {
-    const button = make("button", { textContent: d > 0 ? "+" + d : "−" + -d, ariaLabel: `${name} ${d} độ` });
-    onClick(button, () => moveTo(j, Math.min(state.cal.max[j], Math.max(state.cal.min[j], state.status.a[j] + d))));
-    return button;
-  });
-  row.test = make("button", { className: "test", textContent: "Thử", ariaLabel: `Thử ${name}` });
-  onClick(row.test, async () => {
-    const { go, confirm } = await firstOn(j, state.status.a[j]);
-    if (go) post("test", { joint: j, ...(confirm && { confirm }) });
-  });
+  row.slider.onchange = async () => { await post("servo", { joint: j, angle: Number(row.slider.value) }); row.held = false; };
+  row.buttons = [arrow("◀◀", -5), arrow("◀", -1), arrow("▶", 1), arrow("▶▶", 5)];
+  $("joints").append(make("div", { className: "joint" }, make("span", { textContent: name }), row.buttons[0], row.buttons[1], row.slider, row.angle, row.buttons[2], row.buttons[3]));
+  return row;
+});
+
+// ---------- Nâng cao: bảng khớp ----------
+const calRows = NAMES.map((name, j) => {
+  const row = { dirty: false, fields: {} }, f = row.fields;
+  row.channel = make("select", { ariaLabel: `Kênh ${name}` }, ...Array.from({ length: 16 }, (_, c) => make("option", { value: c, textContent: c })));
   row.channel.onchange = async () => {
-    const channel = Number(row.channel.value), old = state.cal.map[j];
-    row.channelHeld = true;
-    const user = state.cal.map.indexOf(channel);
-    if (user >= 0) await ask(`CH${channel} đang dùng cho ${NAMES[user]}`, `Chuyển ${NAMES[user]} sang kênh trống trước, rồi chọn lại.`, "Đã hiểu");
-    else if (await ask(`Đổi ${name} từ CH${old} sang CH${channel}?`,
-      "Xung của tất cả servo sẽ bị cắt trước khi lưu. Tay máy có thể sụp, hãy đỡ tay máy.", "Cắt xung và lưu"))
-      await post("map", { joint: j, channel });
-    row.channelHeld = false;
+    row.held = true;
+    if (!state.status.on || await support("Đổi kênh sẽ tắt tay máy.")) await post("map", { joint: j, channel: Number(row.channel.value) });
+    row.held = false;
     render();
   };
-  $("joints").append(make("div", { className: "joint" }, make("strong", { textContent: name }), row.channel, row.light, row.angle,
-    make("div", { className: "slide" }, row.low, row.slider, row.high), make("div", { className: "steps" }, ...row.steps, row.test)));
-
-  // hàng trong Cài đặt khớp
-  row.fields = Object.fromEntries(CAL_KEYS.map(k => [k, make("input", { type: k === "inv" ? "checkbox" : "number", ariaLabel: `${name} ${k}` })]));
-  const f = row.fields;
-  for (const k of CAL_KEYS) f[k].oninput = () => { row.dirty = true; render(); };
+  for (const k of CAL_KEYS) {
+    f[k] = make("input", { type: k === "inv" ? "checkbox" : "number", ariaLabel: `${name} ${k}` });
+    f[k].oninput = () => { row.dirty = true; render(); };
+  }
   f.inv.onchange = () => { [f.min.value, f.max.value, f.home.value] = [180 - f.max.value, 180 - f.min.value, 180 - f.home.value]; };
-  row.save = make("button", { textContent: "Lưu", ariaLabel: `Lưu cài đặt ${name}` });
-  onClick(row.save, async () => {
-    if (!await ask(`Lưu cài đặt ${name}?`, "Xung của tất cả servo sẽ bị cắt trước khi lưu. Tay máy có thể sụp, hãy đỡ tay máy.", "Cắt xung và lưu")) return;
-    const values = Object.fromEntries(CAL_KEYS.map(k => [k, k === "inv" ? f.inv.checked : f[k].value === "" ? null : Number(f[k].value)]));
-    if (await post("cal", { joint: j, ...values })) { row.dirty = false; render(); }
-  });
-  $("calRows").append(make("tr", {}, make("td", {}, make("strong", { textContent: name })), ...CAL_KEYS.map(k => make("td", {}, f[k])), make("td", {}, row.save)));
+  row.save = make("button", { textContent: "Lưu", onclick: async () => {
+    const v = Object.fromEntries(CAL_KEYS.map(k => [k, k === "inv" ? f.inv.checked : f[k].value === "" ? null : Number(f[k].value)]));
+    const cuts = v.pmin !== state.cal.pmin[j] || v.pmax !== state.cal.pmax[j] || v.inv !== !!state.cal.inv[j];
+    if (cuts && state.status.on && !await support("Đổi xung hoặc chiều sẽ tắt tay máy.")) return;
+    if (await post("cal", { joint: j, ...v })) { row.dirty = false; render(); }
+  } });
+  const redo = make("button", { textContent: "Cài đặt lại", onclick: () => { view = "ready"; post("setup_begin", { joint: j }); } });
+  $("calRows").append(make("tr", {}, make("td", { textContent: name }), make("td", {}, row.channel), ...CAL_KEYS.map(k => make("td", {}, f[k])), make("td", {}, row.save), make("td", {}, redo)));
   return row;
 });
 
 // ---------- vẽ lại ----------
-function setStatus(kind, text) {
-  $("status").dataset.kind = kind;
-  if ($("status").textContent !== text) $("status").textContent = text;
+const allOn = () => state.status.j.every(Boolean);
+function screenName() {
+  if (offline || !state) return "start";
+  if (state.flash.running) return "flash";
+  if (state.fix === "off") return "start";  // chưa cắt được: chỉ còn một việc để làm
+  if (view === "adv" && !state.setup) return "adv";
+  if (!state.fw || !state.status) return "start";
+  if (state.setup) return "setup";
+  if (!state.cal.done.every(Boolean)) return "intro";
+  if (!allOn()) return state.cut && !again ? "off" : "ask";
+  if (state.parking) return "park";
+  return view === "adv" ? "ready" : view;
 }
 function render() {
-  const link = linkReason(), board = boardReason(), idle = idleReason(), move = moveReason(), all = allReason();
-  const s = board ? null : state.status, cal = board ? null : state.cal;
-  if (offline || !state) setStatus("error", "Lỗi: Mất liên lạc với chương trình HMI. Chạy lại HMI trên máy tính. Nếu servo còn giữ, ngắt V+.");
-  else if (state.flash.running) setStatus("off", "Đang nạp, chưa kết nối. Giữ V+ tắt.");
-  else if (state.error) setStatus("error", "Lỗi: " + state.error);
-  else if (!state.connected) setStatus("off", "Chưa kết nối");
-  else if (s && s.on) setStatus("on", "Servo đang bật");
-  else setStatus("ready", "Đã kết nối, servo tắt");
+  const name = screenName(), s = state && state.status, moving = !!(s && s.busy && !holding && !busy);
+  for (const section of $("screen").children) section.hidden = section.id !== name;
+  if (name !== "ask") again = again && name === "off";
+  show("cut", true);
+  $("cut").disabled = offline || !state || !state.connected;
 
-  const connected = !!state && state.connected, flashing = !!state && state.flash.running;
-  $("connect").textContent = connected ? "Ngắt" : "Kết nối";
-  lock($("connect"), offline || flashing ? link : connected || $("port").value ? "" : "Cắm cáp USB rồi bấm Quét.");
-  lock($("port"), connected || flashing ? "Ngắt kết nối trước khi đổi cổng." : "");
-  lock($("scan"), connected || flashing ? "Ngắt kết nối trước khi quét." : "");
-  lock($("enable"), board || (s.on ? "Servo đã bật." : ""));
-  lock($("cut"), link);
+  const error = offline ? "Chương trình trên máy tính đã đóng. Mở lại run.bat." : state ? state.error : "";
+  show("alert", !!error && name !== "start");
+  text("alertText", error); text("alertFix", state && state.fix ? FIX[state.fix] : "Đóng");
+  show("goAdv", ["start", "intro", "off", "ask", "ready"].includes(name) && !offline);
 
-  rows.forEach((row, j) => {
-    const light = s ? s.j[j] : 0;
-    row.light.dataset.s = light;
-    row.light.textContent = LIGHTS[light];
-    if (cal) {
-      if (row.slider.max != cal.max[j]) row.slider.max = cal.max[j];
-      if (row.slider.min != cal.min[j]) row.slider.min = cal.min[j];
-      row.low.textContent = cal.min[j]; row.high.textContent = cal.max[j];
-      [...row.channel.options].forEach((o, c) => {
-        const user = cal.map.indexOf(c), text = `CH${c}` + (user >= 0 && user !== j ? ` (J${user})` : "");
-        if (o.text !== text) o.text = text;
-      });
-      if (!row.channelHeld) row.channel.value = cal.map[j];
-      if (!row.dirty) for (const k of CAL_KEYS) k === "inv" ? row.fields.inv.checked = !!cal.inv[j] : row.fields[k].value = cal[k][j];
-    } else { row.dirty = false; row.held = false; }
-    if (s && !row.held) { row.slider.value = s.a[j]; row.angle.textContent = s.a[j] + "°"; }
-    if (!s) row.angle.textContent = "--";
-    lock(row.slider, move);
-    lock(row.channel, idle);
-    row.steps.forEach((b, i) => lock(b, move || (i < 2 ? s.a[j] <= cal.min[j] && "Đã ở góc nhỏ nhất." : s.a[j] >= cal.max[j] && "Đã ở góc lớn nhất.") || ""));
-    lock(row.test, move);
-    CAL_KEYS.forEach(k => lock(row.fields[k], idle));
-    lock(row.save, idle || (row.dirty ? "" : "Chưa có thay đổi."));
-  });
-  const grip = move || (!s.j[5] ? "Bật J5 Kẹp trước bằng thanh trượt hoặc Thử." : "");
-  lock($("home"), all); lock($("open"), grip); lock($("close"), grip);
-  $("moveReason").textContent = move || (all && "Về Home: " + all) || "";
-  $("calReason").textContent = idle;
-
-  const poses = state ? state.poses : [], key = JSON.stringify(poses.map(p => p.name)), list = $("poseList");
-  if (list.dataset.key !== key) {
-    const keep = list.value;
-    list.replaceChildren(...poses.map(p => make("option", { value: p.name, textContent: p.name })));
-    if (poses.some(p => p.name === keep)) list.value = keep;
-    list.dataset.key = key;
+  let kind = "wait", line = "";
+  if (error) { kind = "error"; line = name === "start" ? "Có lỗi" : error; }
+  else if (name === "start") line = !state ? "Đang mở…" : state.step === "find" ? "Đang tìm bo mạch…" : state.step ? "Đang kết nối…" : "Chưa kết nối";
+  else if (name === "flash") line = `Đang cài phần mềm ${state.flash.pct}%`;
+  else if (name === "adv" && !state.fw) line = "Chưa kết nối";
+  else if (name === "intro") line = "Tay máy chưa cài đặt xong";
+  else if (name === "off" || state.cut && !s.on) line = state.cut === "parked" ? "Tay máy đã tắt" : "Đã cắt xung, tay máy đang thả lỏng";
+  else if (name === "setup") line = "Đang cài đặt lần đầu";
+  else if (!allOn()) line = s.on ? `Đang bật khớp ${s.j.filter(Boolean).length}/6…` : "Đã kết nối, tay máy đang tắt";
+  else if (s.busy) line = s.run[1] > 1 ? `Đang chạy bước ${s.run[0]}/${s.run[1]}` : "Đang di chuyển…";
+  else if (s.belt.run) line = "Băng tải đang chạy";
+  else if (state.parking) line = "Chờ bạn đỡ tay máy";
+  else { kind = "ok"; line = "Sẵn sàng"; }
+  $("status").dataset.kind = kind;
+  text("status", line);
+  if (name === "start") {
+    text("startTitle", error || "Tay máy ARM-6");
+    show("startGo", !offline && !!state);
+    text("startGo", busy ? "Đang tìm…" : error ? (FIX[state.fix] || "Đóng") : "BẮT ĐẦU");
+    $("startGo").disabled = busy;
+    return;
   }
-  const none = poses.length ? "" : "Chưa có tư thế nào.";
-  lock(list, none);
-  lock($("poseSave"), all || ($("poseName").value.trim() ? "" : "Nhập tên tư thế trước."));
-  lock($("poseRun"), all || none); lock($("poseAll"), all || none);
-  lock($("poseDelete"), offline || !state ? link : none);
-  lock($("stop"), board || (s.busy ? "" : "Tay máy đang đứng yên."));
-  $("poseReason").textContent = s && s.busy && s.run[1] > 1 ? `Bước ${s.run[0]}/${s.run[1]}`
-    : all ? (move ? "" : "Cần bật đủ 6 khớp.") : none || ($("poseName").value.trim() ? "" : "Nhập tên để lưu.");
-
-  const belt = s && s.belt;
-  $("beltState").textContent = belt ? (belt.run ? "Đang chạy" : "Đang dừng") : "";
-  lock($("beltStart"), board || (belt.run ? "Băng tải đang chạy." : ""));
-  lock($("beltStop"), board || (belt.run ? "" : "Băng tải đang dừng."));
-  lock($("beltDir"), board || (belt.run ? "Dừng băng tải trước khi đổi chiều." : ""));
-  lock($("beltSpeed"), board);
-  if (belt) {
-    $("beltDir").value = belt.dir;
-    if (!beltHeld) $("beltSpeed").value = belt.spd;
+  if (name === "flash") { $("flashBar").value = state.flash.pct; return; }
+  if (name === "intro") {
+    const count = state.cal.done.filter(Boolean).length;
+    text("introTitle", count ? `Tay máy chưa cài đặt xong (${count}/6 khớp)` : "Cài đặt tay máy lần đầu");
+    text("introGo", count ? "Làm tiếp" : "Bắt đầu cài đặt");
   }
-  $("beltPct").textContent = $("beltSpeed").value + "%";
-  $("beltReason").textContent = board || (belt.run ? "Dừng băng tải trước khi đổi chiều." : "");
-
-  if (state) {
-    const f = state.flash;
-    const why = offline ? link : f.running ? "Đang nạp." : !state.can_flash ? "Chưa cài PlatformIO. Xem HUONG_DAN.md." :
-      !$("port").value ? "Chọn cổng của board trước." : !$("vplus").checked ? "Tắt V+ và đánh dấu xác nhận trước." : "";
-    lock($("flashGo"), why);
-    lock($("vplus"), f.running ? "Đang nạp." : "");
-    $("flashReason").textContent = f.running ? "" : why;
-    $("flashBar").hidden = !f.running && !f.result;
-    $("flashBar").value = f.pct;
-    $("flashText").textContent = f.running ? `Đang nạp ${f.pct}%` : f.result === "ok" ? "Nạp thành công" : f.result === "fail" ? "Nạp thất bại" : "";
-    if (!$("logs").hidden) {
-      const text = state.log.join("\n"), box = $("log");
-      if (box.textContent !== text) {
-        const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
-        box.textContent = text;
-        if (atEnd) box.scrollTop = box.scrollHeight;
+  if (name === "setup") renderSetup(s);
+  if (name === "off") {
+    text("offTitle", state.cut === "parked" ? "Tay máy đã tắt ở tư thế nghỉ" : "Đã cắt xung. Tay máy đang thả lỏng.");
+    text("offText", state.cut === "parked" ? "Có thể tắt công tắc nguồn servo và đóng chương trình." : "Kiểm tra xung quanh tay máy trước khi bật lại.");
+  }
+  if (name === "ask") {
+    show("askWarn", state.may_jump && !s.on);
+    $("askYes").disabled = busy;
+    text("askYes", busy ? "Đang bật…" : "Đúng, bật tay máy");
+    show("askNo", !busy);
+  }
+  if (name === "park") {
+    const arrived = !s.busy && state.at_home;
+    text("parkTitle", s.busy ? "Đang về tư thế nghỉ…" : arrived ? "Hãy đỡ chắc tay máy" : "Tay máy đã dừng giữa chừng");
+    text("parkText", s.busy ? "Tay máy đi chậm. Tránh xa vùng chuyển động." : arrived ? "Tay máy sẽ thả lỏng ngay khi bạn bấm." : "Quay lại rồi bấm Tắt tay máy lần nữa.");
+    text("parkGo", s.busy ? "DỪNG" : arrived ? "Đang đỡ, tắt đi" : "Quay lại");
+    $("parkGo").classList.toggle("stop", !!s.busy);
+    show("parkNo", arrived);
+  }
+  if (name === "ready" || name === "teach") {
+    const items = state.sequences, key = JSON.stringify(items.map(i => i.name));
+    if (!items.some(i => i.name === current)) current = items.length ? items[items.length - 1].name : "";
+    for (const id of ["seqPick", "teachPick"]) {
+      if ($(id).dataset.key !== key) {
+        $(id).replaceChildren(...items.map(i => make("option", { value: i.name, textContent: i.name })));
+        $(id).dataset.key = key;
       }
+      $(id).value = current;
+      $(id).disabled = moving;
     }
+  }
+  if (name === "ready") {
+    const some = state.sequences.some(i => i.steps.length);
+    text("readyTitle", moving ? (s.run[1] > 1 ? `Bước ${s.run[0]}/${s.run[1]}` : "Đang di chuyển") : some ? "Sẵn sàng" : "Sẵn sàng. Dạy tay máy bài đầu tiên nhé.");
+    show("readySeq", some || moving); show("firstTeach", !some && !moving); show("goTeach", some && !moving);
+    for (const id of ["home", "goBelt", "powerOff"]) show(id, !moving);
+    text("run", moving ? "DỪNG" : "CHẠY");
+    $("run").classList.toggle("stop", moving);
+  }
+  if (name === "teach") renderTeach(s, moving);
+  if (name === "belt") {
+    const b = s.belt;
+    text("beltTitle", b.run ? "Băng tải đang chạy" : "Băng tải đang dừng");
+    text("beltGo", b.run ? "Dừng băng tải" : "Chạy băng tải");
+    $("beltGo").classList.toggle("stop", !!b.run);
+    text("beltDir", b.dir === "FWD" ? "Chiều: tới" : "Chiều: lùi");
+    show("beltDir", !b.run);
+    if (!beltHeld) $("beltSpeed").value = b.spd;
+    text("beltPct", $("beltSpeed").value + "%");
+    text("beltInfo", b.run ? `Tốc độ đo được ${b.rpm} vòng/phút, công suất ${Math.round(b.duty / 2.55)}%` : "Đổi chiều được khi băng tải dừng.");
+  }
+  if (name === "adv") renderAdvanced(s);
+}
+
+function renderSetup(s) {
+  const { joint, stage, small, relieved, extended } = state.setup, grip = joint === 5, name = NAMES[joint];
+  const angle = s.a[joint], moves = ["low", "high", "home"].includes(stage), cal = state.cal;
+  if ($("setupArt").dataset.j !== String(joint)) { $("setupArt").replaceChildren(drawArm(joint)); $("setupArt").dataset.j = joint; }
+  $("dots").replaceChildren(...NAMES.map((n, i) => make("i", { className: cal.done[i] ? "done" : i === joint ? "now" : "", title: n })));
+  text("setupTitle", `Khớp ${joint + 1}/6: ${name}`);
+  const care = "Dừng ngay khi khớp vừa chạm hoặc bắt đầu gồng. Đừng đẩy tới cùng.";
+  text("setupText", {
+    on: `Đỡ tay máy. Khớp ${name} có thể giật khi bật.`,
+    low: grip ? `Bấm giữ ◀ hoặc ▶ để mở kẹp hết cỡ. ${care}` : `Bấm giữ ◀ để đưa khớp đang sáng về một phía. ${care}`,
+    high: grip ? `Giờ đóng kẹp lại. ${care}` : `Bấm giữ ▶ để đi hết phía kia. ${care}`,
+    home: "Đưa khớp về giống trong hình. Đây là tư thế nghỉ, tay máy sẽ về đây khi tắt.",
+    done: `Xong khớp ${name}. Đã lưu trên bo mạch.` }[stage]);
+  text("setupGo", busy && !holding ? "Đang làm…" : {
+    on: "Bật khớp này", low: grip ? "Đặt làm MỞ" : "Đặt làm giới hạn", high: grip ? "Đặt làm ĐÓNG" : "Đặt làm giới hạn",
+    home: "Đặt làm Home", done: cal.done.every(Boolean) ? "Hoàn tất" : "Tiếp" }[stage]);
+  $("setupGo").disabled = busy;
+  show("setupNudge", moves);
+  text("setupAngle", angle + "°");
+  for (const b of $("setupNudge").querySelectorAll("button"))
+    b.style.visibility = Math.abs(b.dataset.d) > 1 && !(small >= 5) ? "hidden" : "visible";
+  const atEnd = grip && ["low", "high"].includes(stage) && (angle === cal.min[5] || angle === cal.max[5]);
+  show("setupExtend", atEnd);
+  text("setupWarn", relieved ? "Khớp đứng lâu ở gần cuối hành trình nên đã tự lùi lại 5° cho khỏi nóng."
+    : atEnd ? "Đã tới cuối khoảng khởi điểm. Chỉ nới thêm nếu kẹp chưa mở hoặc đóng hết và không kêu."
+    : extended ? "Đang ở ngoài khoảng khởi điểm. Đi từng độ, nghe kẹp có gồng không."
+    : moves && !(small >= 5) ? "Đi từng bước nhỏ trước. Nút bước lớn sẽ hiện sau 5 lần." : "");
+  show("wrongJoint", moves); show("noMotion", moves);
+  text("setupLeave", "Để sau");
+}
+
+function renderTeach(s, moving) {
+  const item = state.sequences.find(i => i.name === current), steps = item ? item.steps : [];
+  rows.forEach((row, j) => {
+    row.slider.min = state.cal.min[j]; row.slider.max = state.cal.max[j];
+    if (!row.held) { row.slider.value = s.a[j]; row.angle.textContent = s.a[j] + "°"; }
+    row.slider.disabled = moving;
+    row.buttons.forEach(b => { b.disabled = moving; });
+  });
+  text("stepSave", moving ? "DỪNG" : "Lưu bước này");
+  $("stepSave").classList.toggle("stop", moving);
+  for (const id of ["gripOpen", "gripClose", "seqNew", "seqRename", "seqDelete", "teachDone"]) $(id).disabled = moving;
+  $("tryRun").disabled = moving;
+  show("tryRun", steps.length > 0); show("noSteps", !steps.length);
+  const now = moving && s.run[1] === steps.length ? s.run[0] : 0, key = JSON.stringify([current, steps, now, moving]);
+  if ($("steps").dataset.key !== key) {
+    const grew = steps.length > $("steps").children.length;
+    $("steps").replaceChildren(...steps.map((_, i) => make("li", { className: i + 1 === now ? "now" : "" }, make("span", { textContent: `Bước ${i + 1}` }),
+      make("button", { textContent: "Sửa", ariaLabel: `Sửa bước ${i + 1}`, disabled: moving, onclick: async () => {
+        if (await box(`Thay bước ${i + 1}?`, "Bước này sẽ thành vị trí hiện tại của tay máy.", [["Thay", true], ["Hủy", null]])) post("step_save", { name: current, index: i });
+      } }),
+      make("button", { textContent: "Xóa", ariaLabel: `Xóa bước ${i + 1}`, disabled: moving, onclick: () => post("step_delete", { name: current, index: i }) }))));
+    $("steps").dataset.key = key;
+    if (grew) $("steps").scrollTop = $("steps").scrollHeight;
+  }
+}
+
+function renderAdvanced(s) {
+  if (!prefsHeld) { $("speed").value = state.speed; $("pause").value = state.pause; }
+  text("speedText", $("speed").value + "%");
+  show("calCard", !!s); show("disconnect", !!state.fw);
+  text("boardInfo", state.fw ? `${state.port}, phần mềm ${state.fw}` : "Chưa kết nối.");
+  text("raw", s ? JSON.stringify(s) : "Chưa có");
+  if (s) calRows.forEach((row, j) => {
+    if (!row.held) row.channel.value = state.cal.map[j];
+    if (!row.dirty) for (const k of CAL_KEYS) k === "inv" ? row.fields.inv.checked = !!state.cal.inv[j] : row.fields[k].value = state.cal[k][j];
+    row.save.disabled = !row.dirty;
+  });
+  const log = $("log"), lines = state.log.join("\n");
+  if (log.textContent !== lines) {
+    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+    log.textContent = lines;
+    if (atEnd) log.scrollTop = log.scrollHeight;
   }
 }
 
 // ---------- nút ----------
-let beltHeld = false;
-$("port").onchange = render;
-$("poseName").oninput = render;
-$("vplus").onchange = render;
-onClick("scan", scan);
-onClick("cut", () => { if (answer) answer(false); post("off"); });
-onClick("stop", () => post("stop"));
-onClick("enable", () => post("enable"));
-onClick("connect", async () => {
-  if (!state.connected) return post("connect", { port: $("port").value });
-  if (state.status && state.status.on && !await ask("Cắt xung rồi ngắt kết nối?", "Tay máy có thể sụp khi cắt xung. Hãy đỡ tay máy.", "Cắt xung và ngắt")) return;
-  post("disconnect");
-});
-onClick("home", () => post("home"));
-onClick("open", () => post("gripper", { open: true }));
-onClick("close", () => post("gripper", { open: false }));
-onClick("poseSave", async () => {
-  const name = $("poseName").value.trim();
-  if (state.poses.some(p => p.name === name) && !await ask(`Ghi đè tư thế "${name}"?`, "Góc đã lưu trước đó sẽ mất.", "Ghi đè")) return;
-  if (await post("pose_save", { name })) { $("poseName").value = ""; $("poseList").value = name; render(); }
-});
-onClick("poseRun", () => post("pose_run", { name: $("poseList").value }));
-onClick("poseAll", () => post("pose_run"));
-onClick("poseDelete", async () => {
-  const name = $("poseList").value;
-  if (await ask(`Xóa tư thế "${name}"?`, "Không khôi phục lại được.", "Xóa")) post("pose_delete", { name });
-});
-onClick("beltStart", () => post("belt", { op: "START" }));
-onClick("beltStop", () => post("belt", { op: "STOP" }));
-$("beltDir").onchange = () => post("belt", { op: "DIR:" + $("beltDir").value });
-$("beltSpeed").oninput = () => { beltHeld = true; $("beltPct").textContent = $("beltSpeed").value + "%"; };
-$("beltSpeed").onchange = async () => { await post("belt", { op: "speed", value: Number($("beltSpeed").value) }); beltHeld = false; render(); };
-onClick("flashGo", async () => {
-  if (await post("flash", { vplus_off: true, port: $("port").value })) $("vplus").checked = false;
-  render();
-});
-document.querySelectorAll("nav button").forEach(tab => {
-  tab.setAttribute("aria-expanded", "false");
-  tab.onclick = () => {
-    document.querySelectorAll("nav button").forEach(t => {
-      const open = t === tab && $(t.dataset.panel).hidden;
-      $(t.dataset.panel).hidden = !open;
-      t.setAttribute("aria-expanded", String(open));
-      if (open) $(t.dataset.panel).scrollIntoView({ block: "nearest" });
-    });
-    render();
-  };
-});
-scan().then(poll);
+let beltHeld = false, prefsHeld = false;
+$("cut").onclick = () => { if (answer) answer(null); again = false; post("off"); };
+$("startGo").onclick = () => state.error ? fix(state.fix) : post("start");
+$("alertFix").onclick = () => fix(state && state.fix);
+$("introGo").onclick = () => post("setup_begin");
+$("offGo").onclick = () => { again = true; render(); };
+$("askYes").onclick = () => post("power");
+$("askNo").onclick = () => post("disconnect");
+
+for (const b of $("setupNudge").querySelectorAll("button")) holdable(b, () => post("setup_nudge", { delta: Number(b.dataset.d) }));
+$("setupGo").onclick = () => post({ on: "setup_on", done: "setup_next" }[state.setup.stage] || "setup_mark");
+$("setupExtend").onclick = async () => {
+  if (state.setup.extended || await box("Nới khoảng của kẹp?", "Ngoài khoảng 70° đến 105° chưa ai kiểm chứng. Kẹp có thể gồng và nóng. Mỗi lần chỉ nới 1°, dừng ngay khi kẹp vừa chạm hoặc kêu.", [["Nới 1°", true], ["Hủy", null]]))
+    post("setup_extend");
+};
+$("wrongJoint").onclick = async () => {
+  const joint = state.setup.joint, drawing = drawArm(joint, j => answer && answer(j));
+  const list = make("div", { className: "row" }, ...NAMES.map((n, j) => make("button", { textContent: n, onclick: () => answer(j) })));
+  const moved = await box("Khớp nào vừa động?", "Bấm vào khớp đó trong hình.", [["Đóng", null]], make("div", {}, drawing, list));
+  if (moved === null) return;
+  if (moved === joint) return box("Đúng khớp rồi", `${NAMES[joint]} chính là khớp đang cài. Cứ làm tiếp.`, [["Làm tiếp", null]]);
+  if (await support(`Sẽ đổi dây của ${NAMES[joint]} và ${NAMES[moved]} trong phần mềm.`)) post("setup_swap", { moved });
+};
+$("noMotion").onclick = async () => {
+  const next = await box("Không có gì chuyển động?", "Kiểm tra công tắc nguồn servo đang bật và giắc của khớp này cắm chặt, rồi thử nhích lại. Nếu vẫn không động, thử ổ cắm khác trên mạch servo.",
+    [["Thử nhích lại", "wiggle"], ["Thử ổ cắm khác", "socket"], ["Đóng", null]]);
+  if (next === "wiggle") post("setup_wiggle");
+  if (next === "socket" && await support("Phần mềm sẽ chuyển sang ổ cắm trống kế tiếp, không cần rút dây.")) post("setup_socket");
+};
+$("setupLeave").onclick = async () => { if (!state.status.on || await support("Các khớp đã xong vẫn được lưu.")) post("setup_leave"); };
+
+$("parkGo").onclick = () => post(state.status.busy || !state.at_home ? "park_cancel" : "park_off");
+$("parkNo").onclick = () => post("park_cancel");
+$("powerOff").onclick = () => post("park");
+$("run").onclick = () => post(...(state.status.busy ? ["stop"] : ["seq_run", { name: current }]));
+$("home").onclick = () => post("home");
+$("goBelt").onclick = () => { view = "belt"; render(); };
+$("goAdv").onclick = () => { view = "adv"; render(); };
+$("goTeach").onclick = $("firstTeach").onclick = async () => {
+  if (state.sequences.length || await post("seq_new")) { view = "teach"; render(); }
+};
+document.querySelectorAll(".back").forEach(b => { b.onclick = () => { view = "ready"; render(); }; });
+$("tiles").append(...TILES.map(t => make("button", { textContent: t.name, onclick: t.open })));
+
+$("seqPick").onchange = $("teachPick").onchange = e => { current = e.target.value; render(); };
+$("seqNew").onclick = async () => { if (await post("seq_new")) { current = state.sequences[state.sequences.length - 1].name; render(); } };
+$("seqRename").onclick = async () => {
+  const field = make("input", { type: "text", maxLength: 30, value: current, ariaLabel: "Tên bài" });
+  const done = box("Đổi tên bài", "Đặt tên dễ nhớ, ví dụ Gắp hộp.", [["Lưu tên", true], ["Hủy", null]], field);
+  field.onkeydown = e => { if (e.key === "Enter") answer(true); };
+  field.select();
+  if (await done) { const name = field.value.trim(); if (await post("seq_rename", { name: current, new: name })) { current = name; render(); } }
+};
+$("seqDelete").onclick = async () => { if (await box(`Xóa ${current}?`, "Không khôi phục lại được.", [["Xóa", true], ["Hủy", null]])) post("seq_delete", { name: current }); };
+$("stepSave").onclick = async () => {
+  if (state.status.busy && !holding) return post("stop");
+  if (!current && !await post("seq_new")) return;
+  post("step_save", { name: current });
+};
+$("tryRun").onclick = () => post("seq_run", { name: current });
+$("teachDone").onclick = () => { view = "ready"; render(); };
+$("gripOpen").onclick = () => post("gripper", { open: true });
+$("gripClose").onclick = () => post("gripper", { open: false });
+
+$("beltGo").onclick = () => post("belt", { op: state.status.belt.run ? "STOP" : "START" });
+$("beltDir").onclick = () => post("belt", { op: state.status.belt.dir === "FWD" ? "DIR:REV" : "DIR:FWD" });
+$("beltSpeed").oninput = () => { beltHeld = true; text("beltPct", $("beltSpeed").value + "%"); };
+$("beltSpeed").onchange = async () => { await post("belt", { op: "speed", value: Number($("beltSpeed").value) }); beltHeld = false; };
+$("speed").oninput = $("pause").oninput = () => { prefsHeld = true; text("speedText", $("speed").value + "%"); };
+$("prefsSave").onclick = async () => { if (await post("prefs", { speed: Number($("speed").value), pause: Number($("pause").value) })) prefsHeld = false; };
+$("flashGo").onclick = flash;
+$("disconnect").onclick = async () => { if (!state.status.on || await support("Ngắt kết nối sẽ tắt tay máy.")) { view = "ready"; post("disconnect"); } };
+render();
+poll();
 </script>
 </body>
 </html>

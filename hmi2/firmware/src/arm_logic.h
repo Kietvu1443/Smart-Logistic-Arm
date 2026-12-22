@@ -13,6 +13,7 @@ constexpr int kMaxSteps = 30;
 constexpr size_t kLineMax = 900;  // RUN 30 bước dài khoảng 750 ký tự
 constexpr uint32_t kSilentMs = 2000;
 constexpr uint32_t kFrameMs = 20;
+constexpr uint32_t kSensorMs = 80;  // cảm biến vật phải ổn định chừng này mới tính
 constexpr float kMinMoveMs = 320.0f;
 constexpr float kMaxSpeed[kJoints] = {80, 45, 45, 70, 100, 55};  // độ/giây
 
@@ -20,12 +21,13 @@ struct Cal {
   uint16_t version;
   uint16_t pmin[kJoints], pmax[kJoints];  // micro giây
   uint8_t map[kJoints], low[kJoints], high[kJoints], home[kJoints], inv[kJoints];
+  uint8_t done[kJoints];  // 0 chưa cài đặt, 1 đã cài, 2 đã cài và góc lớn là mở kẹp
 };
 
 inline Cal defaultCal() {
   Cal c;
   memset(&c, 0, sizeof c);
-  c.version = 1;
+  c.version = 2;
   const uint8_t home[kJoints] = {95, 90, 180, 54, 82, 90};
   for (int i = 0; i < kJoints; i++) {
     c.pmin[i] = 1000;
@@ -40,10 +42,10 @@ inline Cal defaultCal() {
 }
 
 inline bool validCal(const Cal &c) {
-  if (c.version != 1) return false;
+  if (c.version != 2) return false;
   for (int i = 0; i < kJoints; i++) {
     if (c.map[i] > 15 || c.high[i] > 180 || c.low[i] >= c.high[i] || c.home[i] < c.low[i] || c.home[i] > c.high[i] ||
-        c.pmin[i] < 500 || c.pmax[i] > 2500 || c.pmin[i] >= c.pmax[i] || c.inv[i] > 1)
+        c.pmin[i] < 500 || c.pmax[i] > 2500 || c.pmin[i] >= c.pmax[i] || c.inv[i] > 1 || c.done[i] > 2)
       return false;
     for (int k = 0; k < i; k++)
       if (c.map[k] == c.map[i]) return false;
@@ -59,12 +61,14 @@ struct Hal {
   virtual bool save(const Cal &cal) = 0;              // ghi NVS rồi đọc lại
   virtual void beltDuty(uint8_t forward, uint8_t reverse) = 0;
   virtual int32_t encoderDelta() = 0;                 // xung từ lần gọi trước
+  virtual bool objectSeen() = 0;                      // cảm biến vật, chưa lọc nhiễu; đứt dây cũng là true
   virtual void print(const char *line) = 0;
 };
 
 class Belt {
  public:
   bool running = false, reverse = false;
+  bool untilObject = false;  // tự dừng khi cảm biến thấy vật
   int speed = 40;  // %
 
   void start(uint32_t now) {
@@ -84,9 +88,12 @@ class Belt {
       stoppedAt_ = now;
       stoppedOnce_ = true;
     }
-    running = false;
-    duty_ = target_ = 0;
+    running = untilObject = false;
+    duty_ = target_ = rpm_ = 0;
   }
+
+  int rpm() const { return (int)lroundf(rpm_); }
+  int duty() const { return (int)duty_; }
 
   // Trả về false nếu kẹt; khi đó băng tải đã dừng.
   bool tick(Hal &hal, uint32_t now) {
@@ -135,7 +142,7 @@ class Arm {
   void begin(const Cal &stored, uint32_t now) {
     cal_ = validCal(stored) ? stored : defaultCal();
     for (int i = 0; i < kJoints; i++) angle_[i] = cal_.home[i];
-    lastRx_ = now;
+    lastRx_ = rawAt_ = now;
     hal_.beltDuty(0, 0);
     hal_.print("EVT:BOOT");
   }
@@ -164,11 +171,22 @@ class Arm {
   }
 
   void tick(uint32_t now) {
+    readSensor(now);
+    if (belt_.running && belt_.untilObject && object_) {
+      belt_.stop(hal_, now);
+      hal_.print("EVT:OBJ");
+    }
     if (!belt_.tick(hal_, now)) hal_.print("EVT:STALL");
-    if (!moving_) return;
-    if (now - lastRx_ > kSilentMs) {  // máy tính im lặng: dừng tại chỗ và giữ
+    if ((moving_ || belt_.running) && now - lastRx_ > kSilentMs) {  // máy tính im lặng: tay giữ tại chỗ, băng tải dừng
       moving_ = false;
+      belt_.stop(hal_, now);
       hal_.print("EVT:SILENT");
+      return;
+    }
+    if (!moving_) return;
+    if (waiting_) {
+      if ((int32_t)(now - waitUntil_) < 0) return;
+      nextStep(now);
       return;
     }
     if (now - frameAt_ < kFrameMs) return;
@@ -183,7 +201,13 @@ class Arm {
         return;
       }
     }
-    if (t >= 1) nextStep(now);
+    if (t < 1) return;
+    if (gapMs_ && step_ < stepCount_) {
+      waiting_ = true;
+      waitUntil_ = now + gapMs_;
+    } else {
+      nextStep(now);
+    }
   }
 
  private:
@@ -196,8 +220,23 @@ class Arm {
   int step_ = 0, stepCount_ = 0;
   uint32_t lastRx_ = 0, frameAt_ = 0, moveAt_ = 0;
   float moveMs_ = 0;
+  int speed_ = 100;                                  // % tốc độ tối đa của từng khớp
+  uint32_t pauseMs_ = 500, gapMs_ = 0, waitUntil_ = 0;  // nghỉ giữa các bước của RUN
+  bool waiting_ = false;
+  bool object_ = true, rawObject_ = true;  // coi như có vật cho tới khi cảm biến báo trống
+  uint32_t rawAt_ = 0;
   char line_[kLineMax + 1], reply_[420];
   size_t length_ = 0;
+
+  void readSensor(uint32_t now) {
+    const bool raw = hal_.objectSeen();
+    if (raw != rawObject_) {
+      rawObject_ = raw;
+      rawAt_ = now;
+    } else if (now - rawAt_ >= kSensorMs) {
+      object_ = raw;
+    }
+  }
 
   // ---------- servo ----------
   bool write(int j) {
@@ -220,6 +259,7 @@ class Arm {
   }
 
   void nextStep(uint32_t now) {
+    waiting_ = false;
     if (step_ >= stepCount_) {
       moving_ = false;
       return;
@@ -228,15 +268,16 @@ class Arm {
     for (int i = 0; i < kJoints; i++) {
       from_[i] = angle_[i];
       goal_[i] = steps_[step_][i];
-      moveMs_ = fmaxf(moveMs_, fabsf(goal_[i] - from_[i]) * 1000 / kMaxSpeed[i]);
+      moveMs_ = fmaxf(moveMs_, fabsf(goal_[i] - from_[i]) * 100000 / (kMaxSpeed[i] * speed_));
     }
     step_++;
     moveAt_ = frameAt_ = now;
     moving_ = true;
   }
 
-  void startSteps(int count, uint32_t now) {
+  void startSteps(int count, uint32_t now, uint32_t gapMs = 0) {
     step_ = 0;
+    gapMs_ = gapMs;
     stepCount_ = count;
     nextStep(now);
   }
@@ -313,7 +354,7 @@ class Arm {
       return "OK";
     }
     if (!strcmp(c, "STATUS")) return status();
-    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.0.0";
+    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.1.0";
     if (!strcmp(c, "GETCAL")) return calText();
     if (!strcmp(c, "ENABLE")) {
       if (on_) return "OK";
@@ -333,7 +374,21 @@ class Arm {
     if ((p = after(c, "SETMAP:"))) return setMap(p);
     if ((p = after(c, "SETCAL:"))) return setCal(p);
     if ((p = after(c, "BELT:"))) return belt(p, now);
+    if ((p = after(c, "SPEED:"))) return setNumber(p, 25, 100, speed_);
+    if ((p = after(c, "PAUSE:"))) {
+      int ms = 0;
+      const char *result = setNumber(p, 0, 3000, ms);
+      if (!strcmp(result, "OK")) pauseMs_ = ms;
+      return result;
+    }
     return "ERR:BADCMD";
+  }
+
+  static const char *setNumber(const char *p, int low, int high, int &out) {
+    int value;
+    if (!number(p, 0, value) || value < low || value > high) return "ERR:BADNUM";
+    out = value;
+    return "OK";
   }
 
   // SERVO:<khớp>:<góc>[:ON]
@@ -401,14 +456,14 @@ class Arm {
       }
       if (last) break;
     }
-    startSteps(count + 1, now);
+    startSteps(count + 1, now, pauseMs_);
     return "OK";
   }
 
-  // ---------- cài đặt: cắt xung trước, lưu, đọc lại ----------
-  const char *store(const Cal &next) {
+  // ---------- cài đặt: lưu rồi đọc lại; cắt xung trước nếu đổi kênh, xung hoặc chiều ----------
+  const char *store(const Cal &next, bool cutFirst) {
     if (!validCal(next)) return "ERR:BADNUM";
-    if (!cut()) return "ERR:PCA";
+    if (cutFirst && !cut()) return "ERR:PCA";
     if (!hal_.save(next)) {
       hal_.save(cal_);  // trả lại bản cũ, để NVS và RAM giống nhau
       return "ERR:SAVE";
@@ -425,17 +480,19 @@ class Arm {
       for (int k = 0; k < i; k++)
         if (next.map[k] == channel) return "ERR:DUP";
       next.map[i] = channel;
+      if (channel != cal_.map[i]) next.done[i] = 0;  // servo khác thì giới hạn cũ không còn đúng
     }
-    return store(next);
+    return store(next, true);
   }
 
-  // SETCAL:khớp:min:max:home:xung_min:xung_max:đảo
+  // SETCAL:khớp:min:max:home:xung_min:xung_max:đảo:đã_cài
+  // Chỉ đổi giới hạn, Home, đã_cài thì xung phát ra không đổi, nên không cần cắt.
   const char *setCal(const char *p) {
-    int v[7];
-    for (int i = 0; i < 7; i++)
-      if (!number(p, i < 6 ? ':' : 0, v[i])) return "ERR:BADNUM";
+    int v[8];
+    for (int i = 0; i < 8; i++)
+      if (!number(p, i < 7 ? ':' : 0, v[i])) return "ERR:BADNUM";
     const int j = v[0];
-    if (j >= kJoints || v[1] > 180 || v[2] > 180 || v[3] > 180 || v[6] > 1) return "ERR:BADNUM";
+    if (j >= kJoints || v[1] > 180 || v[2] > 180 || v[3] > 180 || v[6] > 1 || v[7] > 2) return "ERR:BADNUM";
     Cal next = cal_;
     next.low[j] = v[1];
     next.high[j] = v[2];
@@ -443,8 +500,14 @@ class Arm {
     next.pmin[j] = v[4];
     next.pmax[j] = v[5];
     next.inv[j] = v[6];
-    const char *result = store(next);
-    if (!strcmp(result, "OK")) angle_[j] = next.home[j];
+    next.done[j] = v[7];
+    const bool samePulse = next.pmin[j] == cal_.pmin[j] && next.pmax[j] == cal_.pmax[j] && next.inv[j] == cal_.inv[j];
+    if (samePulse && validCal(next)) {
+      if (moving_) return "ERR:BUSY";
+      if (live_[j] && (angle_[j] < next.low[j] || angle_[j] > next.high[j])) return "ERR:LIMIT";
+    }
+    const char *result = store(next, !samePulse);
+    if (!strcmp(result, "OK") && !live_[j]) angle_[j] = next.home[j];
     return result;
   }
 
@@ -452,6 +515,14 @@ class Arm {
   const char *belt(const char *p, uint32_t now) {
     if (!strcmp(p, "START")) {
       belt_.start(now);
+      return "OK";
+    }
+    if (!strcmp(p, "START:AUTO")) {  // chạy tới khi cảm biến thấy vật; bo mạch tự dừng, không chờ máy tính
+      if (belt_.running) return "ERR:BELT_RUN";
+      if (moving_) return "ERR:BUSY";
+      if (object_) return "ERR:OBJ";
+      belt_.start(now);
+      belt_.untilObject = true;
       return "OK";
     }
     if (!strcmp(p, "STOP")) {
@@ -498,8 +569,9 @@ class Arm {
     n = addList(n, "j", light);
     n = add(n, ",");
     n = addList(n, "a", angle);
-    add(n, ",\"run\":[%d,%d],\"belt\":{\"run\":%d,\"dir\":\"%s\",\"spd\":%d}}", moving_ ? step_ : 0,
-        moving_ ? stepCount_ : 0, belt_.running, belt_.reverse ? "REV" : "FWD", belt_.speed);
+    add(n, ",\"run\":[%d,%d],\"belt\":{\"run\":%d,\"dir\":\"%s\",\"spd\":%d,\"rpm\":%d,\"duty\":%d},\"obj\":%d}",
+        moving_ ? step_ : 0, moving_ ? stepCount_ : 0, belt_.running, belt_.reverse ? "REV" : "FWD", belt_.speed,
+        belt_.rpm(), belt_.duty(), object_);
     return reply_;
   }
 
@@ -512,6 +584,7 @@ class Arm {
     n = addList(add(n, ","), "pmin", cal_.pmin);
     n = addList(add(n, ","), "pmax", cal_.pmax);
     n = addList(add(n, ","), "inv", cal_.inv);
+    n = addList(add(n, ","), "done", cal_.done);
     add(n, "}");
     return reply_;
   }

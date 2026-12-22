@@ -8,7 +8,8 @@ import serial.tools.list_ports
 def list_serial_ports():
     """Các cổng COM đang có, bỏ qua cổng Bluetooth."""
     return [
-        {"device": p.device, "description": p.description or p.device}
+        {"device": p.device, "description": p.description or p.device,
+         "arm": "1A86:55D3" in (p.hwid or "").upper()}  # mạch CH343 trên bo mạch tay máy
         for p in serial.tools.list_ports.comports()
         if "BTHENUM" not in (p.hwid or "").upper()
     ]
