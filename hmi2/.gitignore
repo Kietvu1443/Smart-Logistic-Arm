@@ -1,0 +1,4 @@
+poses.json
+poses.json.tmp
+firmware/.pio/
+__pycache__/

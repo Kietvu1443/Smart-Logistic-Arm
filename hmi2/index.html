@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARM-6 HMI 2.0</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --bg: #090d14; --bar: #0e1520; --surface: #131c29; --raised: #192434; --input: #0b1018;
+  --border: #1e2a3b; --border-strong: #3a4d69; --text: #e2e8f0; --muted: #94a3b8;
+  --accent: #38bdf8; --green: #22c55e; --amber: #f59e0b; --red: #ef4444;
+}
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; padding-top: 92px; }
+button, select, input { font: inherit; color: inherit; }
+button, select, input[type=text], input[type=number] {
+  height: 32px; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--raised); padding: 0 12px;
+}
+select, input[type=text], input[type=number] { background: var(--input); padding: 0 8px; }
+button { cursor: pointer; white-space: nowrap; }
+button:hover { border-color: var(--accent); }
+button[aria-disabled=true], select:disabled, input:disabled { opacity: .45; cursor: not-allowed; }
+button[aria-disabled=true]:hover { border-color: var(--border-strong); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.primary { background: #0369a1; border-color: #0ea5e9; font-weight: 600; }
+
+header { position: fixed; inset: 0 0 auto; z-index: 20; background: var(--bar); border-bottom: 1px solid var(--border-strong); }
+.bar { display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 16px; }
+.bar b { font-size: 16px; margin-right: 8px; }
+#port { width: 300px; }
+#cut { margin-left: auto; height: 42px; padding: 0 26px; background: #b91c1c; border: 2px solid var(--red); color: #fff; font-size: 16px; font-weight: 700; }
+#cut:not([aria-disabled=true]):hover { background: #dc2626; border-color: #fff; }
+#status { display: flex; align-items: center; gap: 8px; min-height: 35px; padding: 4px 16px; border-top: 1px solid var(--border); font-weight: 600; }
+#status::before { content: ""; width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--muted); }
+#status[data-kind=ready]::before { background: var(--accent); }
+#status[data-kind=on]::before { background: var(--green); }
+#status[data-kind=error] { background: #451a1a; color: #fecaca; }
+#status[data-kind=error]::before { background: var(--red); }
+
+main { padding: 10px 16px; display: grid; gap: 8px; max-width: 1500px; margin: auto; }
+section { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.joint { display: grid; grid-template-columns: 90px 116px 108px 52px minmax(180px, 1fr) auto; align-items: center; gap: 12px; height: 48px; padding: 0 14px; border-bottom: 1px solid var(--border); }
+.joint.head { height: 28px; color: var(--muted); font-size: 13px; }
+.joint strong { white-space: nowrap; }
+.light::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 7px; border-radius: 50%; border: 2px solid var(--muted); vertical-align: -1px; }
+.light[data-s="1"]::before { background: var(--green); border-color: var(--green); }
+.light[data-s="2"]::before { background: var(--amber); border-color: var(--amber); }
+.angle { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.slide { display: grid; grid-template-columns: 30px 1fr 30px; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.slide span:first-child { text-align: right; }
+.slide input { width: 100%; height: 28px; accent-color: var(--accent); }
+.steps { display: flex; gap: 5px; }
+.steps button { min-width: 42px; padding: 0 8px; }
+.steps .test { margin-left: 8px; min-width: 58px; }
+.row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 48px; padding: 7px 14px; }
+.reason { color: var(--amber); }
+.row label { color: var(--muted); }
+.gap { margin-left: 18px; }
+#poseName { width: 170px; }
+#poseList { width: 180px; }
+
+nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+nav button { text-align: left; height: 36px; background: var(--surface); }
+nav button::before { content: "\25B8"; display: inline-block; width: 18px; color: var(--accent); }
+nav button[aria-expanded=true] { background: var(--raised); border-color: var(--accent); }
+nav button[aria-expanded=true]::before { content: "\25BE"; }
+.panel { padding: 12px 14px; }
+.panel p { margin-bottom: 10px; color: var(--muted); }
+.panel .row { padding: 0; }
+table { border-collapse: collapse; }
+th { text-align: left; font-weight: 400; color: var(--muted); padding: 0 12px 4px 0; }
+td { padding: 3px 12px 3px 0; }
+td input[type=number] { width: 86px; }
+input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); vertical-align: -4px; }
+progress { width: 320px; height: 14px; accent-color: var(--accent); }
+#log { height: 240px; overflow: auto; background: var(--input); border: 1px solid var(--border); border-radius: 5px; padding: 8px; font: 12px/1.5 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; }
+
+/* Lớp xác nhận nằm dưới thanh trên cùng, nên nút cắt xung luôn bấm được. */
+#overlay { position: fixed; inset: 92px 0 0; z-index: 10; background: rgba(4, 7, 12, .75); display: grid; place-items: start center; padding-top: 70px; }
+#overlay > div { width: 460px; background: var(--raised); border: 1px solid var(--border-strong); border-radius: 8px; padding: 18px; }
+#overlay h2 { font-size: 17px; margin-bottom: 8px; }
+#overlay p { white-space: pre-line; margin-bottom: 16px; }
+#overlay .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <b>ARM-6</b>
+    <label for="port">Cổng</label>
+    <select id="port"></select>
+    <button id="scan">Quét</button>
+    <button id="connect">Kết nối</button>
+    <button id="enable" class="primary">BẬT SERVO</button>
+    <button id="cut">CẮT XUNG SERVO</button>
+  </div>
+  <div id="status" role="status"></div>
+</header>
+
+<main>
+  <section>
+    <div class="joint head"><span>Khớp</span><span>Kênh</span><span>Đèn</span><span>Góc</span><span>Thanh trượt</span><span></span></div>
+    <div id="joints"></div>
+    <div class="row">
+      <button id="home">Về Home</button>
+      <button id="open">Mở kẹp</button>
+      <button id="close">Đóng kẹp</button>
+      <span class="reason" id="moveReason"></span>
+    </div>
+  </section>
+
+  <section class="row">
+    <strong>Tư thế</strong>
+    <label for="poseName">Tên</label><input type="text" id="poseName" maxlength="30" autocomplete="off">
+    <button id="poseSave">Lưu</button>
+    <label for="poseList" class="gap">Chọn</label><select id="poseList"></select>
+    <button id="poseRun">Chạy</button>
+    <button id="poseDelete">Xóa</button>
+    <button id="poseAll" class="gap">Chạy tất cả</button>
+    <button id="stop">Dừng tay</button>
+    <span class="reason" id="poseReason"></span>
+  </section>
+
+  <nav>
+    <button data-panel="cal">Cài đặt khớp</button>
+    <button data-panel="flash">Nạp firmware</button>
+    <button data-panel="belt">Băng tải</button>
+    <button data-panel="logs">Nhật ký</button>
+  </nav>
+
+  <section class="panel" id="cal" hidden>
+    <p>Lưu sẽ cắt xung tất cả servo, ghi vào board rồi đọc lại. Đảo chiều tự đổi giới hạn và Home để giữ nguyên vùng chạy thật.</p>
+    <table>
+      <thead><tr><th>Khớp</th><th>Góc nhỏ nhất</th><th>Góc lớn nhất</th><th>Home</th><th>Xung nhỏ nhất (µs)</th><th>Xung lớn nhất (µs)</th><th>Đảo chiều</th><th></th></tr></thead>
+      <tbody id="calRows"></tbody>
+    </table>
+    <span class="reason" id="calReason"></span>
+  </section>
+
+  <section class="panel" id="flash" hidden>
+    <p>Tắt công tắc V+ của servo trước khi nạp. Khi nạp, trang tạm ngắt kết nối với board. Cài đặt khớp được giữ nguyên.</p>
+    <div class="row">
+      <label><input type="checkbox" id="vplus"> Tôi đã tắt V+</label>
+      <button id="flashGo">Nạp firmware</button>
+      <progress id="flashBar" max="100" value="0" aria-label="Tiến độ nạp"></progress>
+      <span id="flashText"></span>
+      <span class="reason" id="flashReason"></span>
+    </div>
+  </section>
+
+  <section class="panel" id="belt" hidden>
+    <div class="row">
+      <button id="beltStart">Chạy băng tải</button>
+      <button id="beltStop">Dừng băng tải</button>
+      <label for="beltDir" class="gap">Chiều</label>
+      <select id="beltDir"><option value="FWD">Tới</option><option value="REV">Lùi</option></select>
+      <label for="beltSpeed" class="gap">Tốc độ</label>
+      <input type="range" id="beltSpeed" min="0" max="100" step="5"><span id="beltPct"></span>
+      <strong id="beltState" class="gap"></strong>
+      <span class="reason" id="beltReason"></span>
+    </div>
+  </section>
+
+  <section class="panel" id="logs" hidden><div id="log" tabindex="0" aria-label="Nhật ký"></div></section>
+</main>
+
+<div id="overlay" hidden>
+  <div role="alertdialog" aria-labelledby="askTitle" aria-describedby="askText">
+    <h2 id="askTitle"></h2><p id="askText"></p>
+    <div class="buttons"><button id="askNo">Hủy</button><button id="askYes" class="primary"></button></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const NAMES = ["J0 Đế", "J1 Vai", "J2 Khuỷu", "J3 Cổ tay", "J4 Xoay", "J5 Kẹp"];
+const LIGHTS = ["Tắt", "Đang giữ", "Đang chạy"];
+const CAL_KEYS = ["min", "max", "home", "pmin", "pmax", "inv"];
+let state = null, busy = false, offline = false;
+
+const make = (tag, props = {}, ...children) => {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...children);
+  return el;
+};
+
+// ---------- hộp xác nhận ----------
+let answer = null;
+function ask(title, text, yes) {
+  if (answer) answer(false);
+  $("askTitle").textContent = title;
+  $("askText").textContent = text;
+  $("askYes").textContent = yes;
+  $("overlay").hidden = false;
+  const back = document.activeElement;
+  $("askNo").focus();
+  document.querySelector("main").inert = true;
+  return new Promise(resolve => {
+    answer = ok => { answer = null; $("overlay").hidden = true; document.querySelector("main").inert = false; back.focus(); resolve(ok); };
+  });
+}
+$("askYes").onclick = () => answer && answer(true);
+$("askNo").onclick = () => answer && answer(false);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && answer) answer(false); });
+
+// ---------- gọi máy chủ ----------
+function accept(next) {
+  offline = false;
+  if (state && next.version < state.version) return;
+  state = { ...next, log: next.log || (state && state.log) || [] };
+}
+async function post(action, body = {}) {
+  const urgent = action === "off" || action === "stop";
+  if (busy && !urgent) return false;
+  if (!urgent) { busy = true; render(); }
+  let ok = false;
+  try {
+    const res = await fetch("/api/" + action, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json();
+    ok = data.ok;
+    accept(data.state);
+  } catch { offline = true; }
+  if (!urgent) busy = false;
+  render();
+  return ok;
+}
+async function poll() {
+  try { accept(await (await fetch("/api/state" + ($("logs").hidden ? "" : "?log=1"))).json()); }
+  catch { offline = true; }
+  render();
+  setTimeout(poll, 250);
+}
+async function scan() {
+  try {
+    const ports = await (await fetch("/api/ports")).json();
+    const keep = $("port").value;
+    $("port").replaceChildren(...ports.map(p => make("option", { value: p.device, textContent: `${p.device} - ${p.description}` })));
+    if (!ports.length) $("port").append(make("option", { value: "", textContent: "Không thấy cổng nào" }));
+    if (ports.some(p => p.device === keep)) $("port").value = keep;
+  } catch { offline = true; }
+  render();
+}
+
+// ---------- lý do khóa nút ----------
+const linkReason = () =>
+  offline || !state ? "Chạy lại HMI trên máy tính." :
+  state.flash.running ? "Đang nạp firmware." :
+  !state.connected ? "Kết nối board trước." : "";
+const boardReason = () => linkReason() || (!state.fw ? "Board chưa chạy firmware HMI 2.0." : "");
+const idleReason = () => boardReason() || (state.status.busy ? "Đang di chuyển. Chờ xong hoặc bấm Dừng tay." : "");
+const moveReason = () => boardReason() || (!state.status.on ? "Bật servo trước khi điều khiển." : idleReason());
+function allReason() {
+  const why = moveReason();
+  if (why) return why;
+  const off = NAMES.filter((_, i) => !state.status.j[i]);
+  return off.length ? `Bật đủ 6 khớp bằng thanh trượt hoặc Thử. Chưa bật: ${off.map(n => n.slice(0, 2)).join(", ")}.` : "";
+}
+function lock(el, why) {
+  if (el.tagName === "BUTTON") el.setAttribute("aria-disabled", String(!!why));
+  else el.disabled = !!why;
+  el.title = why;
+}
+function onClick(id, handler) {
+  const el = typeof id === "string" ? $(id) : id;
+  el.onclick = () => { if (el.getAttribute("aria-disabled") !== "true") handler(); };
+}
+
+// ---------- hàng khớp ----------
+async function firstOn(j, angle) {
+  if (state.status.j[j]) return { go: true };
+  const go = await ask(`Bật ${NAMES[j]}?`,
+    `Servo có thể giật mạnh tới ${angle}° ngay khi bật, vì board không biết vị trí thật.\nĐỡ tay máy và giữ tay khỏi vùng chuyển động.`, "Bật khớp này");
+  return { go, confirm: true };
+}
+async function moveTo(j, angle) {
+  const { go, confirm } = await firstOn(j, angle);
+  if (go) await post("servo", { joint: j, angle, ...(confirm && { confirm }) });
+  rows[j].held = false;
+  render();
+}
+const rows = NAMES.map((name, j) => {
+  const row = { held: false };
+  row.channel = make("select", { ariaLabel: `Kênh ${name}` });
+  for (let c = 0; c < 16; c++) row.channel.append(make("option", { value: c }));
+  row.light = make("span", { className: "light" });
+  row.angle = make("span", { className: "angle" });
+  row.low = make("span"); row.high = make("span");
+  row.slider = make("input", { type: "range", step: 1, ariaLabel: `Góc ${name}` });
+  row.slider.oninput = () => { row.held = true; row.angle.textContent = row.slider.value + "°"; };
+  row.slider.onchange = () => { row.held = true; moveTo(j, Number(row.slider.value)); };
+  row.steps = [-5, -1, 1, 5].map(d => {
+    const button = make("button", { textContent: d > 0 ? "+" + d : "−" + -d, ariaLabel: `${name} ${d} độ` });
+    onClick(button, () => moveTo(j, Math.min(state.cal.max[j], Math.max(state.cal.min[j], state.status.a[j] + d))));
+    return button;
+  });
+  row.test = make("button", { className: "test", textContent: "Thử", ariaLabel: `Thử ${name}` });
+  onClick(row.test, async () => {
+    const { go, confirm } = await firstOn(j, state.status.a[j]);
+    if (go) post("test", { joint: j, ...(confirm && { confirm }) });
+  });
+  row.channel.onchange = async () => {
+    const channel = Number(row.channel.value), old = state.cal.map[j];
+    row.channelHeld = true;
+    const user = state.cal.map.indexOf(channel);
+    if (user >= 0) await ask(`CH${channel} đang dùng cho ${NAMES[user]}`, `Chuyển ${NAMES[user]} sang kênh trống trước, rồi chọn lại.`, "Đã hiểu");
+    else if (await ask(`Đổi ${name} từ CH${old} sang CH${channel}?`,
+      "Xung của tất cả servo sẽ bị cắt trước khi lưu. Tay máy có thể sụp, hãy đỡ tay máy.", "Cắt xung và lưu"))
+      await post("map", { joint: j, channel });
+    row.channelHeld = false;
+    render();
+  };
+  $("joints").append(make("div", { className: "joint" }, make("strong", { textContent: name }), row.channel, row.light, row.angle,
+    make("div", { className: "slide" }, row.low, row.slider, row.high), make("div", { className: "steps" }, ...row.steps, row.test)));
+
+  // hàng trong Cài đặt khớp
+  row.fields = Object.fromEntries(CAL_KEYS.map(k => [k, make("input", { type: k === "inv" ? "checkbox" : "number", ariaLabel: `${name} ${k}` })]));
+  const f = row.fields;
+  for (const k of CAL_KEYS) f[k].oninput = () => { row.dirty = true; render(); };
+  f.inv.onchange = () => { [f.min.value, f.max.value, f.home.value] = [180 - f.max.value, 180 - f.min.value, 180 - f.home.value]; };
+  row.save = make("button", { textContent: "Lưu", ariaLabel: `Lưu cài đặt ${name}` });
+  onClick(row.save, async () => {
+    if (!await ask(`Lưu cài đặt ${name}?`, "Xung của tất cả servo sẽ bị cắt trước khi lưu. Tay máy có thể sụp, hãy đỡ tay máy.", "Cắt xung và lưu")) return;
+    const values = Object.fromEntries(CAL_KEYS.map(k => [k, k === "inv" ? f.inv.checked : f[k].value === "" ? null : Number(f[k].value)]));
+    if (await post("cal", { joint: j, ...values })) { row.dirty = false; render(); }
+  });
+  $("calRows").append(make("tr", {}, make("td", {}, make("strong", { textContent: name })), ...CAL_KEYS.map(k => make("td", {}, f[k])), make("td", {}, row.save)));
+  return row;
+});
+
+// ---------- vẽ lại ----------
+function setStatus(kind, text) {
+  $("status").dataset.kind = kind;
+  if ($("status").textContent !== text) $("status").textContent = text;
+}
+function render() {
+  const link = linkReason(), board = boardReason(), idle = idleReason(), move = moveReason(), all = allReason();
+  const s = board ? null : state.status, cal = board ? null : state.cal;
+  if (offline || !state) setStatus("error", "Lỗi: Mất liên lạc với chương trình HMI. Chạy lại HMI trên máy tính. Nếu servo còn giữ, ngắt V+.");
+  else if (state.flash.running) setStatus("off", "Đang nạp, chưa kết nối. Giữ V+ tắt.");
+  else if (state.error) setStatus("error", "Lỗi: " + state.error);
+  else if (!state.connected) setStatus("off", "Chưa kết nối");
+  else if (s && s.on) setStatus("on", "Servo đang bật");
+  else setStatus("ready", "Đã kết nối, servo tắt");
+
+  const connected = !!state && state.connected, flashing = !!state && state.flash.running;
+  $("connect").textContent = connected ? "Ngắt" : "Kết nối";
+  lock($("connect"), offline || flashing ? link : connected || $("port").value ? "" : "Cắm cáp USB rồi bấm Quét.");
+  lock($("port"), connected || flashing ? "Ngắt kết nối trước khi đổi cổng." : "");
+  lock($("scan"), connected || flashing ? "Ngắt kết nối trước khi quét." : "");
+  lock($("enable"), board || (s.on ? "Servo đã bật." : ""));
+  lock($("cut"), link);
+
+  rows.forEach((row, j) => {
+    const light = s ? s.j[j] : 0;
+    row.light.dataset.s = light;
+    row.light.textContent = LIGHTS[light];
+    if (cal) {
+      if (row.slider.max != cal.max[j]) row.slider.max = cal.max[j];
+      if (row.slider.min != cal.min[j]) row.slider.min = cal.min[j];
+      row.low.textContent = cal.min[j]; row.high.textContent = cal.max[j];
+      [...row.channel.options].forEach((o, c) => {
+        const user = cal.map.indexOf(c), text = `CH${c}` + (user >= 0 && user !== j ? ` (J${user})` : "");
+        if (o.text !== text) o.text = text;
+      });
+      if (!row.channelHeld) row.channel.value = cal.map[j];
+      if (!row.dirty) for (const k of CAL_KEYS) k === "inv" ? row.fields.inv.checked = !!cal.inv[j] : row.fields[k].value = cal[k][j];
+    } else { row.dirty = false; row.held = false; }
+    if (s && !row.held) { row.slider.value = s.a[j]; row.angle.textContent = s.a[j] + "°"; }
+    if (!s) row.angle.textContent = "--";
+    lock(row.slider, move);
+    lock(row.channel, idle);
+    row.steps.forEach((b, i) => lock(b, move || (i < 2 ? s.a[j] <= cal.min[j] && "Đã ở góc nhỏ nhất." : s.a[j] >= cal.max[j] && "Đã ở góc lớn nhất.") || ""));
+    lock(row.test, move);
+    CAL_KEYS.forEach(k => lock(row.fields[k], idle));
+    lock(row.save, idle || (row.dirty ? "" : "Chưa có thay đổi."));
+  });
+  const grip = move || (!s.j[5] ? "Bật J5 Kẹp trước bằng thanh trượt hoặc Thử." : "");
+  lock($("home"), all); lock($("open"), grip); lock($("close"), grip);
+  $("moveReason").textContent = move || (all && "Về Home: " + all) || "";
+  $("calReason").textContent = idle;
+
+  const poses = state ? state.poses : [], key = JSON.stringify(poses.map(p => p.name)), list = $("poseList");
+  if (list.dataset.key !== key) {
+    const keep = list.value;
+    list.replaceChildren(...poses.map(p => make("option", { value: p.name, textContent: p.name })));
+    if (poses.some(p => p.name === keep)) list.value = keep;
+    list.dataset.key = key;
+  }
+  const none = poses.length ? "" : "Chưa có tư thế nào.";
+  lock(list, none);
+  lock($("poseSave"), all || ($("poseName").value.trim() ? "" : "Nhập tên tư thế trước."));
+  lock($("poseRun"), all || none); lock($("poseAll"), all || none);
+  lock($("poseDelete"), offline || !state ? link : none);
+  lock($("stop"), board || (s.busy ? "" : "Tay máy đang đứng yên."));
+  $("poseReason").textContent = s && s.busy && s.run[1] > 1 ? `Bước ${s.run[0]}/${s.run[1]}`
+    : all ? (move ? "" : "Cần bật đủ 6 khớp.") : none || ($("poseName").value.trim() ? "" : "Nhập tên để lưu.");
+
+  const belt = s && s.belt;
+  $("beltState").textContent = belt ? (belt.run ? "Đang chạy" : "Đang dừng") : "";
+  lock($("beltStart"), board || (belt.run ? "Băng tải đang chạy." : ""));
+  lock($("beltStop"), board || (belt.run ? "" : "Băng tải đang dừng."));
+  lock($("beltDir"), board || (belt.run ? "Dừng băng tải trước khi đổi chiều." : ""));
+  lock($("beltSpeed"), board);
+  if (belt) {
+    $("beltDir").value = belt.dir;
+    if (!beltHeld) $("beltSpeed").value = belt.spd;
+  }
+  $("beltPct").textContent = $("beltSpeed").value + "%";
+  $("beltReason").textContent = board || (belt.run ? "Dừng băng tải trước khi đổi chiều." : "");
+
+  if (state) {
+    const f = state.flash;
+    const why = offline ? link : f.running ? "Đang nạp." : !state.can_flash ? "Chưa có firmware HMI 2.0 để nạp." :
+      !$("port").value ? "Chọn cổng của board trước." : !$("vplus").checked ? "Tắt V+ và đánh dấu xác nhận trước." : "";
+    lock($("flashGo"), why);
+    lock($("vplus"), f.running ? "Đang nạp." : "");
+    $("flashReason").textContent = f.running ? "" : why;
+    $("flashBar").hidden = !f.running && !f.result;
+    $("flashBar").value = f.pct;
+    $("flashText").textContent = f.running ? `Đang nạp ${f.pct}%` : f.result === "ok" ? "Nạp thành công" : f.result === "fail" ? "Nạp thất bại" : "";
+    if (!$("logs").hidden) {
+      const text = state.log.join("\n"), box = $("log");
+      if (box.textContent !== text) {
+        const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
+        box.textContent = text;
+        if (atEnd) box.scrollTop = box.scrollHeight;
+      }
+    }
+  }
+}
+
+// ---------- nút ----------
+let beltHeld = false;
+$("port").onchange = render;
+$("poseName").oninput = render;
+$("vplus").onchange = render;
+onClick("scan", scan);
+onClick("cut", () => { if (answer) answer(false); post("off"); });
+onClick("stop", () => post("stop"));
+onClick("enable", () => post("enable"));
+onClick("connect", async () => {
+  if (!state.connected) return post("connect", { port: $("port").value });
+  if (state.status && state.status.on && !await ask("Cắt xung rồi ngắt kết nối?", "Tay máy có thể sụp khi cắt xung. Hãy đỡ tay máy.", "Cắt xung và ngắt")) return;
+  post("disconnect");
+});
+onClick("home", () => post("home"));
+onClick("open", () => post("gripper", { open: true }));
+onClick("close", () => post("gripper", { open: false }));
+onClick("poseSave", async () => {
+  const name = $("poseName").value.trim();
+  if (state.poses.some(p => p.name === name) && !await ask(`Ghi đè tư thế "${name}"?`, "Góc đã lưu trước đó sẽ mất.", "Ghi đè")) return;
+  if (await post("pose_save", { name })) { $("poseName").value = ""; $("poseList").value = name; render(); }
+});
+onClick("poseRun", () => post("pose_run", { name: $("poseList").value }));
+onClick("poseAll", () => post("pose_run"));
+onClick("poseDelete", async () => {
+  const name = $("poseList").value;
+  if (await ask(`Xóa tư thế "${name}"?`, "Không khôi phục lại được.", "Xóa")) post("pose_delete", { name });
+});
+onClick("beltStart", () => post("belt", { op: "START" }));
+onClick("beltStop", () => post("belt", { op: "STOP" }));
+$("beltDir").onchange = () => post("belt", { op: "DIR:" + $("beltDir").value });
+$("beltSpeed").oninput = () => { beltHeld = true; $("beltPct").textContent = $("beltSpeed").value + "%"; };
+$("beltSpeed").onchange = async () => { await post("belt", { op: "speed", value: Number($("beltSpeed").value) }); beltHeld = false; render(); };
+onClick("flashGo", async () => {
+  if (await post("flash", { vplus_off: true, port: $("port").value })) $("vplus").checked = false;
+  render();
+});
+document.querySelectorAll("nav button").forEach(tab => {
+  tab.setAttribute("aria-expanded", "false");
+  tab.onclick = () => {
+    document.querySelectorAll("nav button").forEach(t => {
+      const open = t === tab && $(t.dataset.panel).hidden;
+      $(t.dataset.panel).hidden = !open;
+      t.setAttribute("aria-expanded", String(open));
+      if (open) $(t.dataset.panel).scrollIntoView({ block: "nearest" });
+    });
+    render();
+  };
+});
+scan().then(poll);
+</script>
+</body>
+</html>
