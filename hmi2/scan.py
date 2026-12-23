@@ -10,6 +10,8 @@ from urllib.parse import urlsplit
 
 import requests
 
+import camera_setting
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -23,7 +25,7 @@ FROZEN_S = 15     # camera không ra hình mới thì coi là treo
 GONE_S = 1        # nhãn vừa đọc phải rời khung hình chừng này mới được đọc lại
 
 CAMERA_ERRORS = {
-    "none": "Không tìm thấy camera quét QR (USB VID_4A54 PID_5233). Cắm lại đúng camera đó rồi thử lại. Webcam khác không được dùng thay.",
+    "none": "Không tìm thấy camera quét QR (USB {}). Cắm lại đúng camera đó rồi thử lại, hoặc đổi camera trong Nâng cao. Webcam khác không được dùng thay.",
     "busy": "Không mở được camera. Đóng ứng dụng khác đang dùng camera (Zoom, Teams, OBS) rồi thử lại.",
     "lost": "Mất hình từ camera. Kiểm tra cáp rồi thử lại.",
     "frozen": "Camera không phản hồi. Rút camera ra, cắm lại rồi thử lại.",
@@ -47,8 +49,9 @@ def grams(value):
 
 
 class Scanner:
-    def __init__(self, worker=WORKER, config=ROOT / "config.yaml", labels=Path(__file__).with_name("nhan.json")):
-        self.worker, self.config, self.labels = worker, config, labels
+    def __init__(self, worker=WORKER, config=ROOT / "config.yaml", labels=Path(__file__).with_name("nhan.json"),
+                 setting=camera_setting.FILE):
+        self.worker, self.config, self.labels, self.setting = worker, config, labels, setting
         self.lock = threading.RLock()
         self.process = None
         self.frame, self.size = b"", ""
@@ -58,18 +61,23 @@ class Scanner:
         self.last_text, self.last_seen = "", 0.0
         self.box = 0  # tăng mỗi lần bắt đầu quét: kết quả của lần quét cũ về muộn thì bỏ
         self.taken = self.refused = ""  # mã nhận gần nhất; mã không được nhận cho kiện này
+        self.preview, self.cameras = "", []  # đang xem thử webcam nào để chọn; các webcam đang cắm
         self.token = ""  # phiên đăng nhập, chỉ giữ trong bộ nhớ
 
     # ---------- camera ----------
-    def start(self):
+    def start(self, preview=""):
+        """preview: mã USB của webcam xem thử trong Nâng cao. Khi xem thử thì không nhận mã nào."""
+        if preview != self.preview:
+            self.stop()
         with self.lock:
+            self.preview = preview
             self.error, self.order, self.seen, self.paused = "", None, "none", False
             self.box, self.refused = self.box + 1, ""
             self.asked = self.heard = time.monotonic()
             if self.process:
                 return
             self.frame = b""
-            self.process = subprocess.Popen(self.worker, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            self.process = subprocess.Popen(self.worker + (["--xem", preview] if preview else []), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             for job in (self._read, self._watch):
                 threading.Thread(target=job, args=(self.process,), daemon=True).start()
 
@@ -94,7 +102,8 @@ class Scanner:
             if not self.process or process not in (None, self.process):
                 return
             process, self.process = self.process, None
-            self.error, self.frame = error and CAMERA_ERRORS[error], b""
+            camera = camera_setting.label(self.preview or camera_setting.load(self.setting)) or "chưa chọn"
+            self.error, self.frame = error and CAMERA_ERRORS[error].format(camera), b""
         process.stdin.close()
         try:
             process.wait(CLOSE_S)
@@ -134,7 +143,7 @@ class Scanner:
                 return False
             now = self.heard = time.monotonic()
             self.frame, self.seen, self.size = frame, info["seen"], info["size"]
-            if info["seen"] not in ("valid", "foreign"):
+            if self.preview or info["seen"] not in ("valid", "foreign"):
                 return False
             repeated = info["text"] == self.last_text and now - self.last_seen < GONE_S
             self.last_text, self.last_seen = info["text"], now
@@ -267,6 +276,21 @@ class Scanner:
             return self._offline(code)
         return self.lookup(code)
 
+    # ---------- chọn camera ----------
+    def choose(self, name, body):
+        """camera_list, camera_preview, camera_save: chỉ nhận webcam đang cắm."""
+        camera, self.cameras = body.get("camera"), list(camera_setting.plugged())
+        if name == "camera_list":
+            return True
+        if camera not in self.cameras:
+            return False
+        if name == "camera_preview":
+            self.start(camera)
+        else:
+            self.stop()
+            camera_setting.save(camera, self.setting)
+        return True
+
     # ---------- trang web ----------
     def act(self, name, body):
         if name == "scan_start":
@@ -276,6 +300,8 @@ class Scanner:
         elif name == "scan_stop":
             self.stop()
             self.error = ""
+        elif name in ("camera_list", "camera_preview", "camera_save"):
+            return self.choose(name, body)
         elif name == "order_clear":
             self.order = None
         elif name == "order_assign":
@@ -299,7 +325,9 @@ class Scanner:
     def snapshot(self):
         with self.lock:
             return {"scan": {"on": self.process is not None, "ready": bool(self.frame), "error": self.error,
-                             "seen": self.seen, "box": self.box}, "order": self.order}
+                             "seen": self.seen, "box": self.box, "preview": self.preview,
+                             "camera": camera_setting.load(self.setting), "cameras": self.cameras}, "order": self.order}
 
 
-ACTIONS = ("scan_start", "scan_next_box", "scan_stop", "order_clear", "order_lookup", "order_login", "order_assign")
+ACTIONS = ("scan_start", "scan_next_box", "scan_stop", "order_clear", "order_lookup", "order_login", "order_assign",
+           "camera_list", "camera_preview", "camera_save")

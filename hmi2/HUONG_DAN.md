@@ -30,7 +30,9 @@ Dùng được cả khi chưa cắm tay máy.
 - Nhãn `P001|HN`: vùng thả lấy từ `config.yaml`, không cần cơ sở dữ liệu.
 - Nhãn có sẵn trên hộp: trang hiện nội dung, bạn chọn HN, HCM hoặc DN một lần, lần sau tự nhớ. Nhãn ghi "chưa gán nơi đến" thì không có vùng thả, đừng cho tay máy gắp. Bảng này nằm trong `hmi2\nhan.json` trên máy này, không đưa lên git.
 - Nhãn `PKG-...`: cần cơ sở dữ liệu đang chạy (xem `backend/README.md`) và đăng nhập một lần. Phiên đăng nhập mất khi đóng chương trình.
-- Trang chỉ dùng camera quét QR có mã USB `VID_4A54 PID_5233`. Thiếu camera này thì trang báo lỗi, không tự chuyển sang webcam khác. Camera tự tắt sau 5 giây khi rời màn quét.
+- Trang chỉ dùng đúng một webcam, nhận theo mã USB lưu trong `hmi2\camera.json` (hiện là `VID_1BCF PID_0D1A`, nhìn thẳng xuống băng tải). Thiếu camera này thì trang báo lỗi, không tự chuyển sang webcam khác.
+- Đổi camera: Nâng cao, **Đổi camera**, bấm **Xem** từng webcam rồi bấm **Dùng ... để quét QR**. Đừng xem webcam mà chương trình khác đang dùng.
+- Camera tự tắt sau 5 giây khi rời màn quét.
 - Khung hình được đọc ở 2560x1440 nếu camera cho phép. Một mã chỉ được nhận khi đọc giống nhau ở 2 khung hình.
 - In nhãn mới: chọn mức sửa lỗi Q. Bề rộng mã nên từ 1/15 bề rộng vùng camera nhìn thấy, ví dụ nhìn thấy 40 cm thì in mã khoảng 27 mm.
 - Thử với hộp thật: chạy `.venv\Scripts\python.exe tests\hmi2_qr_boxes.py`, đặt hộp, bấm phím cách. Khung hình nằm trong `dist\qr-hop` trên máy này.

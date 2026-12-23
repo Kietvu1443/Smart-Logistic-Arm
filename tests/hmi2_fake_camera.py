@@ -28,6 +28,8 @@ def picture(text="", level=170):
 
 
 def main(args):
+    if "--xem" in args:  # xem thử webcam: vẫn hiện các nhãn đó
+        args = args[:args.index("--xem")]
     out = sys.stdout.buffer
     if args[:1] in (["none"], ["busy"]):
         return camera_worker.send(out, {"error": args[0]})

@@ -286,6 +286,15 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
       <button id="prefsSave">Lưu</button>
     </div>
   </div>
+  <div class="card" id="cameraCard">
+    <h2>Camera quét QR</h2>
+    <p id="cameraNow"></p>
+    <div class="row" style="margin-top:10px" id="cameraPick"></div>
+    <div id="previewBox">
+      <div class="view" style="margin-top:14px"><span class="muted" id="previewWait"></span><canvas id="previewView" width="960" height="540" role="img" aria-label="Hình xem thử" hidden></canvas></div>
+      <div class="row" style="margin-top:10px"><button class="main" id="cameraSave"></button><button id="previewStop">Đóng hình</button></div>
+    </div>
+  </div>
   <div class="card wide" id="calCard">
     <h2>Từng khớp</h2>
     <p class="muted">Đổi kênh, xung hoặc đảo chiều sẽ tắt tay máy, và khớp đó phải cài đặt lại.</p>
@@ -595,11 +604,12 @@ async function openOrder() {
   if (!await post("order_clear")) return;
   view = "order"; $("orderCode").value = ""; render(); $("orderCode").focus();
 }
-async function film() {
+const watching = () => view === "scan" ? !state.scan.preview : view === "adv" && !!state.scan.preview;
+async function film(id) {
   if (filming) return;
   filming = true;
-  const canvas = $("camera"), img = new Image();  // vẽ khi hình đã tải xong, nên không bị nháy
-  while (view === "scan" && state.scan.on && !offline) {
+  const canvas = $(id), wanted = view, img = new Image();  // vẽ khi hình đã tải xong, nên không bị nháy
+  while (view === wanted && watching() && state.scan.on && !offline) {
     const ok = await new Promise(done => { img.onload = () => done(true); img.onerror = () => done(false); img.src = "/api/frame.jpg?" + Date.now(); });
     if (ok) { canvas.width = img.naturalWidth; canvas.height = img.naturalHeight; canvas.getContext("2d").drawImage(img, 0, 0); }
     canvas.hidden = !ok;
@@ -610,7 +620,7 @@ async function film() {
 }
 function renderScan() {
   const { on, ready, error, seen } = state.scan, slow = Date.now() - scanSince > 8000;
-  if (on) film();
+  if (on && watching()) film("camera");
   const stopped = !on && !busy;
   text("scanTitle", error || (stopped ? "Camera đã tắt" : "Đưa mã QR vào khung hình"));
   text("scanHint", stopped ? "" : seen === "dark" ? "Hình quá tối. Mở nắp che camera hoặc bật đèn."
@@ -736,7 +746,25 @@ function renderTeach(s, moving) {
   }
 }
 
+const usbName = id => id.toUpperCase().replace("&", " ");
+function renderCamera() {
+  const { on, ready, error, preview, camera, cameras } = state.scan;
+  text("cameraNow", `Đang dùng: ${camera ? usbName(camera) : "chưa chọn"}. Hai webcam trùng tên, nên hãy xem hình rồi chọn. Đừng xem webcam mà chương trình khác đang dùng.`);
+  const key = JSON.stringify([cameras, camera, preview, on]);
+  if ($("cameraPick").dataset.key !== key) {
+    $("cameraPick").dataset.key = key;
+    $("cameraPick").replaceChildren(
+      ...cameras.map(id => make("button", { textContent: "Xem " + usbName(id) + (id === camera ? " (đang dùng)" : ""), disabled: on && preview === id, onclick: () => post("camera_preview", { camera: id }) })),
+      make("button", { textContent: cameras.length ? "Tìm lại" : "Đổi camera", onclick: () => post("camera_list") }));
+  }
+  show("previewBox", !!preview && (on || !!error));
+  text("previewWait", error || (ready ? "" : "Đang mở camera…"));
+  text("cameraSave", `Dùng ${usbName(preview)} để quét QR`);
+  $("cameraSave").disabled = !ready || preview === camera;  // phải thấy hình rồi mới chọn được
+  if (on && preview) film("previewView");
+}
 function renderAdvanced(s) {
+  renderCamera();
   if (!prefsHeld) { $("speed").value = state.speed; $("pause").value = state.pause; }
   text("speedText", $("speed").value + "%");
   show("calCard", !!s); show("disconnect", !!state.fw);
@@ -802,10 +830,12 @@ $("goAdv").onclick = () => { view = "adv"; render(); };
 $("goTeach").onclick = $("firstTeach").onclick = async () => {
   if (state.sequences.length || await post("seq_new")) { view = "teach"; render(); }
 };
-document.querySelectorAll(".back").forEach(b => { b.onclick = () => { view = "ready"; render(); }; });
+document.querySelectorAll(".back").forEach(b => { b.onclick = () => { if (state && state.scan.preview && state.scan.on) post("scan_stop"); view = "ready"; render(); }; });
 for (const id of ["tiles", "startTiles"]) $(id).append(...TILES.map(t => make("button", { textContent: t.name, onclick: t.open })));
 
 $("scanRetry").onclick = openScan;
+$("previewStop").onclick = () => post("scan_stop");
+$("cameraSave").onclick = () => post("camera_save", { camera: state.scan.preview });
 $("scanType").onclick = async () => { await post("scan_stop"); openOrder(); };
 $("scanBack").onclick = async () => { await post("scan_stop"); view = "ready"; render(); };
 $("orderType").onclick = openOrder;

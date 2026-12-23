@@ -109,18 +109,54 @@ def test_late_lookup_of_the_old_box_is_dropped(camera, monkeypatch):
     assert scanner.order is None
 
 
-QR_CAMERA = r"\\?\USB#VID_4A54&PID_5233&MI_00#6&1&0&0000#{65e8773d}\global"
-OTHER_CAMERA = r"\\?\usb#vid_1bcf&pid_0d1a&mi_00#6&2&0&0000#{65e8773d}\global"
+QR_CAMERA = r"\\?\USB#VID_1BCF&PID_0D1A&MI_00#6&1&0&0000#{65e8773d}\global"
+OTHER_CAMERA = r"\\?\usb#vid_4a54&pid_5233&mi_00#6&2&0&0000#{65e8773d}\global"
 
 
 @pytest.mark.parametrize("paths, index", [((OTHER_CAMERA, QR_CAMERA), 1), ((QR_CAMERA, OTHER_CAMERA), 0),
                                           ((OTHER_CAMERA, None), None), ((), None)])
 def test_only_the_qr_camera_is_used(monkeypatch, paths, index):
     import camera_worker
+    plug(monkeypatch, *paths)
+    assert camera_worker.find_camera() == index
+
+
+def plug(monkeypatch, *paths):
     from tools.unified_hmi import camera_registry
     monkeypatch.setattr(camera_registry, "enumerate_windows_video_devices", lambda: [
         {"backend": "dshow", "index": i, "name": "Web Camera", "device_path": path} for i, path in enumerate(paths)])
-    assert camera_worker.find_camera() == index
+
+
+@pytest.mark.parametrize("broken", ["", "{", "[]", '{"qr_camera": 5}', '{"qr_camera": "Web Camera"}'])
+def test_broken_camera_setting_opens_nothing(monkeypatch, tmp_path, broken):
+    import camera_setting
+    file = tmp_path / "camera.json"
+    file.write_text(broken, encoding="utf-8")
+    plug(monkeypatch, QR_CAMERA, OTHER_CAMERA)
+    assert camera_setting.load(file) == "" and camera_setting.load(tmp_path / "khong-co.json") == ""
+    assert camera_setting.plugged().get(camera_setting.load(file)) is None
+
+
+def test_camera_is_changed_after_a_preview_that_reads_nothing(camera, monkeypatch, tmp_path):
+    import camera_setting
+    plug(monkeypatch, QR_CAMERA, OTHER_CAMERA)
+    scanner = camera("P001|HN")
+    scanner.setting = tmp_path / "camera.json"
+    camera_setting.save("vid_1bcf&pid_0d1a", scanner.setting)
+    watch(scanner, lambda: scanner.order)
+    old = scanner.process
+    for bad in ({}, {"camera": "vid_0000&pid_0000"}, {"camera": ["x"]}):
+        assert not scanner.act("camera_preview", bad) and not scanner.act("camera_save", bad)
+    assert scanner.act("camera_preview", {"camera": "vid_4a54&pid_5233"})
+    assert old.poll() is not None and scanner.process.args[-2:] == ["--xem", "vid_4a54&pid_5233"]
+    watch(scanner, lambda: scanner.seen == "valid")
+    assert scanner.order is None and scanner.snapshot()["scan"]["camera"] == "vid_1bcf&pid_0d1a"
+    preview = scanner.process
+    assert scanner.act("camera_save", {"camera": "vid_4a54&pid_5233"})
+    assert preview.poll() is not None and camera_setting.load(scanner.setting) == "vid_4a54&pid_5233"
+    scanner.act("scan_start", {})
+    assert "--xem" not in scanner.process.args and scanner.preview == ""
+    watch(scanner, lambda: scanner.order)
 
 
 def test_dark_picture_only_gives_a_hint(camera):
@@ -171,7 +207,7 @@ def test_only_our_labels_skip_the_table(offline):
     assert scanner.lookup(PRINTED)["title"] == scan.BAD_CODE  # gõ tay
 
 
-@pytest.mark.parametrize("mode, text", [("none", "Không tìm thấy camera"), ("busy", "Không mở được camera"), ("crash", "dừng đột ngột")])
+@pytest.mark.parametrize("mode, text", [("none", "VID_1BCF PID_0D1A"), ("busy", "Không mở được camera"), ("crash", "dừng đột ngột")])
 def test_camera_problems_are_said_plainly(camera, mode, text):
     scanner = camera(mode)
     watch(scanner, lambda: scanner.error)

@@ -4,6 +4,7 @@ Tách riêng để camera bị treo thì chỉ cần tắt tiến trình, không
 Mỗi khung hình là một dòng JSON {"seen", "text", "size", "jpeg": số byte} rồi tới ảnh JPEG. Lỗi là {"error": mã}.
 stdin đóng lại là lệnh dừng: phải thoát êm để trả camera về phơi sáng tự động.
 Tham số --luu THƯ_MỤC: lưu khung hình gốc, chỉ dùng khi đo tỉ lệ đọc.
+Tham số --xem MÃ_USB: xem thử một webcam để chọn camera, không đổi phơi sáng của nó.
 """
 import json
 import sys
@@ -17,22 +18,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
 import numpy as np
 
+import camera_setting
 import qr_blur
 import qr_reader
 from config import load_config
 
 MODES = ((2560, 1440), (1920, 1080), (1280, 720))
 SAVE_EVERY_S = 0.7
-CAMERA_ID = "usb#vid_4a54&pid_5233"  # camera quét QR. Windows đặt tên hai webcam giống nhau nên phải nhận theo mã USB
 
 
-def find_camera():
+def find_camera(camera=""):
     """Số thứ tự hiện tại của camera quét QR. Không thấy thì trả None, không bao giờ dùng webcam khác thay."""
-    from tools.unified_hmi.camera_registry import enumerate_windows_video_devices
-    for device in enumerate_windows_video_devices():
-        if device["backend"] == "dshow" and CAMERA_ID in (device["device_path"] or "").lower():
-            return device["index"]
-    return None
+    return camera_setting.plugged().get(camera or camera_setting.load())
 
 
 def send(out, info, jpeg=b""):
@@ -184,25 +181,28 @@ def open_camera(index):
 def main():
     out = sys.stdout.buffer
     save = sys.argv[2] if sys.argv[1:2] == ["--luu"] else ""
+    preview = sys.argv[2] if sys.argv[1:2] == ["--xem"] else ""
     hostname = load_config(Path(__file__).resolve().parents[1] / "config.yaml")["inspection"]["qr_hostname"]
-    index = find_camera()
+    index = find_camera(preview)
     if index is None:
         return send(out, {"error": "none"})
     capture = open_camera(index)
     if not capture.isOpened() or not any(capture.read()[0] for _ in range(20)):
         return send(out, {"error": "busy"})
-    exposure = Exposure(capture)
+    exposure = None if preview else Exposure(capture)
 
     def read():
         ok, frame = capture.read()
         if not ok:
             return None
-        exposure.look(frame[::16, ::16].mean())
+        if exposure:
+            exposure.look(frame[::16, ::16].mean())
         return frame
     try:
         run(read, out, hostname, save)
     finally:
-        exposure.auto()
+        if exposure:
+            exposure.auto()
         capture.release()
 
 
