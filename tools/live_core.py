@@ -53,7 +53,7 @@ def conf_color(conf):
 
 
 def zone_text(qr_text, origin_to_zone):
-    """'P001|HN' -> ('P001', 'HN', 'A'); sai định dạng -> None; nơi gửi lạ -> zone None."""
+    """'P001|HN' -> ('P001', 'HN', 'A'); sai định dạng -> None; nơi đến lạ -> zone None."""
     from qr.decoder import parse_payload, zone_for_origin
     p = parse_payload(qr_text) if qr_text else None
     return None if p is None else (p[0], p[1], zone_for_origin(p[1], origin_to_zone))

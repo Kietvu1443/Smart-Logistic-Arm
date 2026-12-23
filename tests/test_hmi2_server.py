@@ -490,3 +490,48 @@ def test_http_rejects_other_websites(hmi):
     finally:
         web.shutdown()
         web.server_close()
+
+
+# ---------- cân ----------
+class Clock:
+    """Đồng hồ giả của board: tua nhanh để không phải chờ cân đứng yên."""
+
+    def __init__(self):
+        self.ahead = 0
+
+    def __call__(self):
+        return time.monotonic() + self.ahead
+
+
+def test_scale_is_polled_only_while_watched_and_without_the_arm_on(hmi, bench):
+    board, clock = bench.boards["GIA-TOT"], Clock()
+    board.clock = clock
+    assert connect(hmi)
+    time.sleep(0.4)
+    assert hmi.scale is None and not any("SCALE" in c for c in board.received)
+    clock.ahead += 2
+    hmi.watch_scale()
+    wait(lambda: hmi.scale and hmi.scale["health"] == "ok")
+    assert hmi.scale["zero"] == 0 and hmi.scale["g"] is None
+    do(hmi, "scale_zero")
+    assert hmi.scale["zeroing"] == 1
+    refuse(hmi, "scale_cal", "chưa được đặt về 0", grams=500)
+    clock.ahead += 18  # kiện 500 g đã nằm yên
+    refuse(hmi, "scale_cal", "không khớp", grams=50)
+    refuse(hmi, "scale_cal", "số nguyên", grams="500")
+    do(hmi, "scale_cal", grams=510)
+    assert (hmi.scale["g"], hmi.scale["cal"], hmi.scale["stable"]) == (510, 1, 1)
+    assert hmi.snapshot()["scale"] == hmi.scale and hmi.status["on"] == 0
+    assert not any("SCALE:{" in line for line in hmi.log)
+    hmi.scale_until = 0
+    wait(lambda: hmi.scale is None)
+
+
+def test_scale_needs_the_board_and_forgets_the_number_when_unplugged(hmi, bench):
+    refuse(hmi, "scale_zero", "Chưa kết nối")
+    assert connect(hmi)
+    hmi.watch_scale()
+    wait(lambda: hmi.scale)
+    bench.boards["GIA-TOT"].unplugged = True
+    wait(lambda: hmi.link is None)
+    assert hmi.snapshot()["scale"] is None

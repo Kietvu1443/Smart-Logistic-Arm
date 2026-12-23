@@ -1,5 +1,6 @@
 // Chạy arm_logic.h thật trên PC. Đọc lệnh từ stdin, in kết quả, kết thúc mỗi lượt bằng ".".
 //   > dòng UART | t mili giây | fail off|start|pulse|save|read 0|1 | jam 0|1 | obj 0|1 | boot
+//   scale ok|off|stuck | raw số đếm của HX711
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -14,6 +15,10 @@ struct SimHal : Hal {
   bool object = false;
   bool jam = false;  // băng tải kẹt: có công suất nhưng không quay
   Cal nvs = {};
+  float nvsScale = 0;
+  std::string scale = "ok";
+  int32_t raw = 1000;
+  uint32_t weighedAt = 0;
   int forward = -1, reverse = -1;
   bool allOff() override {
     puts(failOff ? "OFF-FAIL" : "ALLOFF");
@@ -48,13 +53,22 @@ struct SimHal : Hal {
     return (int32_t)(reverse > 0 ? -delta : delta);
   }
   bool objectSeen() override { return object; }
+  bool weightReady() override { return scale == "stuck" || (scale == "ok" && now - weighedAt >= 100); }
+  int32_t weightRead() override {
+    weighedAt = now;
+    return raw;
+  }
+  bool saveScale(float factor) override {
+    if (!failSave) nvsScale = factor;
+    return !failSave;
+  }
   void print(const char *line) override { printf("< %s\n", line); }
 };
 
 int main() {
   SimHal hal;
   std::unique_ptr<Arm> arm(new Arm(hal));
-  arm->begin(hal.nvs, 0);
+  arm->begin(hal.nvs, hal.nvsScale, 0);
   puts(".");
   fflush(stdout);
   std::string line;
@@ -81,9 +95,13 @@ int main() {
       in >> hal.jam;
     } else if (op == "obj") {
       in >> hal.object;
+    } else if (op == "scale") {
+      in >> hal.scale;
+    } else if (op == "raw") {
+      in >> hal.raw;
     } else if (op == "boot") {
       arm.reset(new Arm(hal));
-      arm->begin(hal.nvs, hal.now);
+      arm->begin(hal.nvs, hal.nvsScale, hal.now);
     }
     puts(".");
     fflush(stdout);

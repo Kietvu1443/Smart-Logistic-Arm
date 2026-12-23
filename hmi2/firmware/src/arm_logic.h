@@ -14,6 +14,8 @@ constexpr size_t kLineMax = 900;  // RUN 30 bước dài khoảng 750 ký tự
 constexpr uint32_t kSilentMs = 2000;
 constexpr uint32_t kFrameMs = 20;
 constexpr uint32_t kSensorMs = 80;  // cảm biến vật phải ổn định chừng này mới tính
+constexpr uint32_t kWeightSilentMs = 1000;  // HX711 ra số khoảng 100 ms một lần
+constexpr float kCountsPerGram = 99.7130f;  // đo ngày 2026-12-11, dùng khi chưa hiệu chỉnh
 constexpr float kMinMoveMs = 320.0f;
 constexpr float kMaxSpeed[kJoints] = {80, 45, 45, 70, 100, 55};  // độ/giây
 
@@ -63,7 +65,104 @@ struct Hal {
   virtual void beltDuty(uint8_t forward, uint8_t reverse) = 0;
   virtual int32_t encoderDelta() = 0;                 // xung từ lần gọi trước
   virtual bool objectSeen() = 0;                      // cảm biến vật, chưa lọc nhiễu; đứt dây cũng là true
+  virtual bool weightReady() = 0;                     // HX711 có số mới
+  virtual int32_t weightRead() = 0;                   // đọc 24 bit, chỉ gọi khi weightReady
+  virtual bool saveScale(float factor) = 0;           // ghi NVS rồi đọc lại
   virtual void print(const char *line) = 0;
+};
+
+// Cân HX711. Mỗi lần tick đọc nhiều nhất một số đã sẵn sàng, không bao giờ chờ.
+class Weigher {
+ public:
+  const char *health = "starting";  // starting, ok, timeout, stuck, saturated
+  bool zeroed = false, zeroing = false, calibrated = false;
+  float factor = kCountsPerGram;  // số đếm trên mỗi gam
+
+  void begin(float stored, uint32_t now) {
+    calibrated = validFactor(stored);
+    if (calibrated) factor = stored;
+    lastAt_ = now;
+  }
+
+  void tick(Hal &hal, uint32_t now) {
+    if (!hal.weightReady()) {
+      if (now - lastAt_ >= kWeightSilentMs) fail("timeout");
+      return;
+    }
+    // Vừa đọc xong đã lại sẵn sàng nhiều lần liền: dây DT bị chập xuống GND.
+    if (now - lastAt_ >= 5) quick_ = 0;
+    else if (quick_ < 5) quick_++;
+    lastAt_ = now;
+    const int32_t raw = hal.weightRead();
+    if (quick_ >= 5) return fail("stuck");
+    if (raw == 8388607 || raw == -8388608) return fail("saturated");
+    sum_ += raw;
+    if (++reads_ < 10) return;
+    const int32_t average = sum_ / 10;
+    sum_ = reads_ = 0;
+    health = "ok";
+    if (zeroing) {
+      zeroing = false;
+      zeroed = true;
+      offset_ = average;
+    }
+    latest_ = window_[next_] = average;
+    next_ = (next_ + 1) % kWindow;
+    if (count_ < kWindow) count_++;
+  }
+
+  bool ok() const { return !strcmp(health, "ok"); }
+  bool hasGrams() const { return ok() && zeroed && !zeroing; }
+  float grams() const { return (latest_ - offset_) / factor; }
+
+  bool stable() const {  // 5 số trung bình liên tiếp lệch nhau không quá 2 g
+    if (!hasGrams() || count_ < kWindow) return false;
+    int32_t low = window_[0], high = low;
+    for (int32_t v : window_) {
+      if (v < low) low = v;
+      if (v > high) high = v;
+    }
+    return high - low <= 2 * fabsf(factor);
+  }
+
+  const char *zero() {
+    if (!ok()) return "ERR:SCALE_FAULT";
+    zeroing = true;
+    restart();
+    return "OK";
+  }
+
+  const char *calibrate(Hal &hal, int grams) {
+    if (!ok()) return "ERR:SCALE_FAULT";
+    if (!hasGrams()) return "ERR:SCALE_ZERO";
+    if (!stable()) return "ERR:SCALE_MOVE";
+    float delta = 0;
+    for (int32_t v : window_) delta += (float)(v - offset_) / kWindow;
+    if (fabsf(delta) < 2000) return "ERR:SCALE_LIGHT";
+    const float next = delta / grams;
+    if (!validFactor(next)) return "ERR:SCALE_WEIGHT";
+    if (!hal.saveScale(next)) return "ERR:SAVE";
+    factor = next;
+    calibrated = true;
+    return "OK";
+  }
+
+ private:
+  static constexpr int kWindow = 5;
+  // Cân 20 kg này cho khoảng 100. Lệch quá xa là gõ nhầm số gam. Số âm là hai dây tín hiệu đảo nhau.
+  static bool validFactor(float f) { return fabsf(f) >= 50 && fabsf(f) <= 200; }
+
+  void restart() { sum_ = reads_ = count_ = next_ = 0; }
+
+  void fail(const char *why) {
+    health = why;
+    zeroing = false;
+    restart();
+  }
+
+  int32_t window_[kWindow] = {}, sum_ = 0, latest_ = 0, offset_ = 0;
+  int reads_ = 0, count_ = 0, next_ = 0, quick_ = 0;
+  uint32_t lastAt_ = 0;
 };
 
 class Belt {
@@ -140,7 +239,8 @@ class Arm {
   Arm(Hal &hal) : hal_(hal) {}
 
   // Gọi sau khi main.cpp đã tắt 16 kênh. Không phát xung nào.
-  void begin(const Cal &stored, uint32_t now) {
+  void begin(const Cal &stored, float scaleFactor, uint32_t now) {
+    scale_.begin(scaleFactor, now);
     cal_ = validCal(stored) ? stored : defaultCal();
     for (int i = 0; i < kJoints; i++) angle_[i] = cal_.home[i];
     lastRx_ = rawAt_ = now;
@@ -173,6 +273,7 @@ class Arm {
 
   void tick(uint32_t now) {
     readSensor(now);
+    scale_.tick(hal_, now);
     if (belt_.running && belt_.untilObject && object_) {
       belt_.stop(hal_, now);
       hal_.print("EVT:OBJ");
@@ -215,6 +316,7 @@ class Arm {
   Hal &hal_;
   Cal cal_;
   Belt belt_;
+  Weigher scale_;
   bool on_ = false, moving_ = false, live_[kJoints] = {};
   float angle_[kJoints], from_[kJoints], goal_[kJoints] = {};
   uint8_t steps_[kMaxSteps][kJoints];
@@ -355,9 +457,16 @@ class Arm {
       return "OK";
     }
     if (!strcmp(c, "STATUS")) return status();
-    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.1.1";
+    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.2.0";
     if (!strcmp(c, "GETCAL")) return calText();
     if (!strcmp(c, "CHANNELS")) return channels();
+    if (!strcmp(c, "SCALE")) return scaleText();
+    if (!strcmp(c, "SCALE:ZERO")) return scale_.zero();
+    if ((p = after(c, "SCALE:CAL:"))) {
+      int grams;
+      if (!number(p, 0, grams) || grams < 1) return "ERR:BADNUM";
+      return moving_ ? "ERR:BUSY" : scale_.calibrate(hal_, grams);  // ghi flash làm khựng chuyển động
+    }
     if (!strcmp(c, "ENABLE")) {
       if (on_) return "OK";
       if (!hal_.pwmStart()) return "ERR:PCA";
@@ -583,6 +692,14 @@ class Arm {
     add(n, ",\"run\":[%d,%d],\"belt\":{\"run\":%d,\"dir\":\"%s\",\"spd\":%d,\"rpm\":%d,\"duty\":%d},\"obj\":%d}",
         moving_ ? step_ : 0, moving_ ? stepCount_ : 0, belt_.running, belt_.reverse ? "REV" : "FWD", belt_.speed,
         belt_.rpm(), belt_.duty(), object_);
+    return reply_;
+  }
+
+  const char *scaleText() {
+    size_t n = add(0, "SCALE:{\"health\":\"%s\",\"zero\":%d,\"zeroing\":%d,\"stable\":%d,\"cal\":%d,\"factor\":%.4f,\"g\":",
+                   scale_.health, scale_.zeroed, scale_.zeroing, scale_.stable(), scale_.calibrated, scale_.factor);
+    if (scale_.hasGrams()) add(n, "%.1f}", scale_.grams());
+    else add(n, "null}");
     return reply_;
   }
 

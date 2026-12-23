@@ -46,9 +46,11 @@ class FakeBoard:
                     "done": [0 if scenario == "GIA-MOI" else 1] * 6}
         self.object = False
         self.unplugged = False
+        self.scale_health, self.factor, self.calibrated = "ok", 99.713, 0
         self.reboot()
 
     def reboot(self):
+        self.booted, self.zero_at, self.had_zero = self.clock(), None, 0
         self.on = False
         self.live = [False] * 6
         self.angles = [float(a) for a in self.cal["home"]]
@@ -147,6 +149,20 @@ class FakeBoard:
         self._halt()
         self.on, self.live = False, [False] * 6
 
+    def _scale(self):
+        """Cân giả: đặt về 0 xong thì cứ 10 giây trống lại 14 giây có kiện 500 g."""
+        now = self.clock()
+        health = "starting" if now - self.booted < 1 else self.scale_health
+        since = -1 if self.zero_at is None else now - self.zero_at - 1
+        zeroing = self.zero_at is not None and since < 0
+        zero = int(self.had_zero or since >= 0)
+        phase = since % 24
+        counts, still = (500 * 99.713, phase - 10) if phase >= 10 else (0, phase)
+        good = health == "ok" and zero and not zeroing
+        return {"health": health, "zero": zero, "zeroing": int(zeroing), "stable": int(good and still >= 5),
+                "cal": self.calibrated, "factor": round(self.factor, 4),
+                "g": round(counts / self.factor, 1) if good else None}, counts
+
     # ----- lệnh -----
     def _line(self, line):
         self.last_rx = self.clock()
@@ -178,7 +194,7 @@ class FakeBoard:
     def _command(self, command):
         name, *args = command.split(":")
         if command == "HELLO":
-            return "HELLO:HMI2:2.1.1-gia"
+            return "HELLO:HMI2:2.2.0-gia"
         if command == "STATUS":
             moving = [bool(self.move) and abs(self.move[1][i] - self.move[0][i]) >= 0.5 for i in range(6)]
             joints = [0 if not live else 2 if m else 1 for live, m in zip(self.live, moving)]
@@ -191,6 +207,25 @@ class FakeBoard:
         if command == "CHANNELS":
             on = {self.cal["map"][j] for j in range(6) if self.live[j]}
             return "CHANNELS:" + "".join(str(int(c in on)) for c in range(16))
+        if name == "SCALE":
+            scale, counts = self._scale()
+            if not args:
+                return "SCALE:" + json.dumps(scale)
+            if args == ["ZERO"]:
+                if scale["health"] != "ok":
+                    raise Reject("SCALE_FAULT")
+                self.had_zero, self.zero_at = scale["zero"], self.clock()
+                return
+            if len(args) != 2 or args[0] != "CAL":
+                raise Reject("BADCMD")
+            grams = number(args[1], 1, 9999)
+            for wrong, code in ((self.move, "BUSY"), (scale["health"] != "ok", "SCALE_FAULT"), (scale["g"] is None, "SCALE_ZERO"),
+                                (not scale["stable"], "SCALE_MOVE"), (counts < 2000, "SCALE_LIGHT"),
+                                (not 50 <= counts / grams <= 200, "SCALE_WEIGHT")):
+                if wrong:
+                    raise Reject(code)
+            self.factor, self.calibrated = counts / grams, 1
+            return
         if command == "OFF":
             self._halt()
             self._stop_belt()

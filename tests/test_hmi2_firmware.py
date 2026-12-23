@@ -389,11 +389,104 @@ def test_belt_direction_needs_stop_and_waits_before_reversing(board):
     assert belt_duties(board.run(500))[-1][1] > 0
 
 
+# ---------- cân ----------
+def scale(board):
+    return json.loads(board.send("SCALE")[6:])
+
+
+def zeroed(board):
+    board.run(1500)
+    assert board.send("SCALE:ZERO") == "OK" and scale(board)["zeroing"] == 1 and scale(board)["g"] is None
+    board.run(1500)
+
+
+def test_scale_weighs_only_after_zero_and_settles(board):
+    assert scale(board)["health"] == "starting"
+    board.run(1500)
+    assert scale(board) == {"health": "ok", "zero": 0, "zeroing": 0, "stable": 0, "cal": 0, "factor": 99.713, "g": None}
+    zeroed(board)
+    board.run(5000)
+    assert scale(board)["g"] == 0 and scale(board)["stable"] == 1
+    board.do(f"raw {1000 + 49857}")
+    board.run(2500)
+    assert scale(board)["g"] == 500 and scale(board)["stable"] == 0  # vừa đặt lên
+    board.run(5000)
+    assert scale(board)["g"] == 500 and scale(board)["stable"] == 1
+    board.do("raw -98713")
+    board.run(3000)
+    assert scale(board)["g"] == -1000
+
+
+@pytest.mark.parametrize("fault,health", [("scale off", "timeout"), ("scale stuck", "stuck"),
+                                          ("raw 8388607", "saturated"), ("raw -8388608", "saturated")])
+def test_scale_faults_hide_the_number_and_recover(board, fault, health):
+    zeroed(board)
+    board.do(fault)
+    board.run(1500)
+    assert scale(board)["health"] == health and scale(board)["g"] is None and scale(board)["stable"] == 0
+    assert board.send("SCALE:ZERO") == board.send("SCALE:CAL:500") == "ERR:SCALE_FAULT"
+    board.do("scale ok"), board.do("raw 1000")
+    board.run(2500)
+    assert scale(board)["health"] == "ok" and scale(board)["g"] == 0
+
+
+def test_scale_calibration_is_guarded_and_survives_a_reset(board):
+    board.run(1500)
+    assert board.send("SCALE:CAL:500") == "ERR:SCALE_ZERO"
+    zeroed(board)
+    assert board.send("SCALE:CAL:500") == "ERR:SCALE_MOVE"
+    board.run(5000)
+    assert board.send("SCALE:CAL:500") == "ERR:SCALE_LIGHT"
+    board.do("raw 51798")  # 500 g với hệ số 101,596
+    board.run(7000)
+    assert board.send("SCALE:CAL:50") == board.send("SCALE:CAL:5000") == "ERR:SCALE_WEIGHT"
+    board.do("fail save 1")
+    assert board.send("SCALE:CAL:500") == "ERR:SAVE" and scale(board)["cal"] == 0
+    board.do("fail save 0")
+    before = board.cal
+    assert board.send("SCALE:CAL:500") == "OK"
+    assert scale(board)["g"] == 500 and scale(board)["factor"] == 101.596 and board.cal == before
+    board.do("boot")
+    assert scale(board)["factor"] == 101.596 and scale(board)["cal"] == 1 and scale(board)["zero"] == 0
+
+
+def test_scale_never_touches_servos_or_belt(board):
+    lines = board.do("> SCALE") + board.run(1500) + board.do("> SCALE:ZERO") + board.run(7000)
+    board.do("raw 50857")
+    lines += board.run(7000) + board.do("> SCALE:CAL:500") + board.run(500)
+    assert not [line for line in lines if line.startswith(("P ", "B ", "ALLOFF", "SAVED"))]
+    board.all_on()
+    assert board.send("SERVO:0:60") == "OK" and board.send("SCALE:CAL:500") == "ERR:BUSY"
+
+
+def test_broken_scale_does_not_slow_motion_or_the_cut(board):
+    board.all_on()
+    times = []
+    for mode in ("ok", "off", "stuck"):
+        board.do("scale " + mode)
+        board.run(1500)
+        assert board.send("SERVO:0:60") == "OK"
+        ms = 0
+        while board.status["busy"]:
+            board.do("t 10")
+            ms += 10
+        times.append(ms)
+        assert board.send("SERVO:0:95") == "OK"
+        board.run(3000)
+    assert max(times) - min(times) <= 10
+    assert board.send("OFF") == "OK" and board.send("CHANNELS") == "CHANNELS:" + "0" * 16
+
+
+def test_scale_pins():
+    code = (FIRMWARE / "src" / "main.cpp").read_text(encoding="utf-8")
+    assert "kScaleDt = 15, kScaleSck = 16" in code and "INPUT_PULLUP" in code
+
+
 def test_fake_board_answers_like_the_firmware(board):
     fake = FakeBoard("GIA-MOI")
     fake.read(1000)
     board.do("t 100")
-    for command in ["STATUS", "GETCAL", "SERVO:0:90", "ENABLE", "SERVO:0:90", "TEST:1", "HOME", "SERVO:0:181:ON",
+    for command in ["SCALE", "SCALE:ZERO", "SCALE:CAL:500", "SCALE:CAL:0", "SCALE:CAL:99999", "SCALE:X", "STATUS", "GETCAL", "SERVO:0:90", "ENABLE", "SERVO:0:90", "TEST:1", "HOME", "SERVO:0:181:ON",
                     "SERVO:0:90:ON", "BELT:START", "BELT:DIR:REV", "BELT:SPEED:55", "STATUS", "OFF", "STATUS", "BELT:DIR:REV",
                     "SETMAP:0,0,2,3,4,5", "SETMAP:7,1,2,3,4,5", "ENABLE", "CHANNELS", "SERVO:0:90:ON", "CHANNELS", "OFF", "CHANNELS", "SETCAL:5:75:110:90:1000:2000:1:1", "SETCAL:5:75:110:95:1000:2000:1:2",
                     "SETCAL:5:75:110:120:1000:2000:1:2", "SPEED:50", "SPEED:20", "PAUSE:100", "PAUSE:9999", "GETCAL", "STATUS",
@@ -455,7 +548,7 @@ def test_server_drives_the_real_firmware_logic(board, tmp_path, monkeypatch):
         assert app.act(action, body), (action, body, app.error)
     try:
         do("start")
-        assert app.fw == "2.1.1" and app.cal["done"] == [0] * 6
+        assert app.fw == "2.2.0" and app.cal["done"] == [0] * 6
         do("setup_begin")
         for joint in range(6):
             do("setup_on")
@@ -480,6 +573,8 @@ def test_server_drives_the_real_firmware_logic(board, tmp_path, monkeypatch):
         do("map", joint=0, channel=9)
         assert app.cal["map"][0] == 9 and app.cal["done"] == [0, 1, 1, 1, 1, 1]
         do("belt", op="START"), do("belt", op="STOP")
+        app.watch_scale(), do("scale_zero")
+        assert app.scale["zeroing"] == 1
         board.do("fail off 1")
         assert not app.act("off", {}) and app.error == hmi2.OFF_FAILED
     finally:

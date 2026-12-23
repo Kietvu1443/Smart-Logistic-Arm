@@ -32,6 +32,16 @@ Dùng được cả khi chưa cắm tay máy.
 - Trang dùng camera USB đầu tiên của máy, bỏ qua camera ảo. Camera tự tắt sau 5 giây khi rời màn quét.
 - Đo tỉ lệ đọc: xem đầu tệp `tests/hmi2_qr_webcam.py`.
 
+## Cân
+Cân HX711 nối chung bo mạch với tay máy: DT vào chân 15, SCK vào chân 16, GND vào GND, **VCC vào 3V3, không cắm 5V**. Không cần bật tay máy.
+1. Bấm **Cân**. Nếu báo "Chưa kết nối cân" thì cắm cáp USB rồi bấm **Kết nối**.
+2. Lấy hết đồ ra, bấm **Cân đang trống**. Làm lại bước này mỗi khi bo mạch khởi động lại.
+3. Đặt kiện lên và chờ khoảng 5 giây. Số màu vàng là chưa đứng yên, số màu xanh là đã cân xong.
+
+- Cân trống mà không về 0 thì bấm **Đặt lại về 0**.
+- Hiệu chỉnh một lần trước khi dùng: Nâng cao, **Hiệu chỉnh cân**, với một vật đã biết khối lượng (nên từ 500 g). Kết quả được lưu trên bo mạch.
+- Khi tập không có tay máy, trang dùng cân giả và luôn ghi "Cân giả để tập". `run.bat` không bao giờ dùng cân giả.
+
 ## Cần biết
 - **DỪNG** giữ tay máy tại chỗ. **CẮT XUNG SERVO** làm tay máy thả lỏng và dừng băng tải.
 - Đóng cửa sổ khi chưa **Tắt tay máy**: chuyển động và băng tải tự dừng sau khoảng 2 giây, nhưng servo vẫn giữ.
@@ -55,5 +65,6 @@ Trang luôn nói một câu và đưa một nút để sửa. Nếu vẫn chưa 
 | Không thấy mạch servo (PCA9685) | Kiểm tra SDA 10, SCL 11, GND chung và nguồn mạch. |
 | Chưa tắt được servo | Ngắt công tắc nguồn servo ngay. |
 | Không tìm thấy hoặc không mở được camera | Cắm lại camera, đóng Zoom, Teams, OBS, và cho phép ứng dụng dùng camera trong Cài đặt Windows. |
+| Chưa kết nối cân, hoặc cân chưa đọc được | Kiểm tra dây HX711: VCC 3V3, GND, DT 15, SCK 16. |
 | Kẹp không chạy dù đã thử ổ khác | Kiểm tra servo, giắc cắm và dây. Phần mềm không sửa được lỗi này. |
 | Băng tải bị kẹt nhưng vẫn quay | Kiểm tra dây encoder ở chân 5 và 6. |

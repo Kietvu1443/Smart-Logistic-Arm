@@ -133,9 +133,9 @@ class Scanner:
         return {
             "kind": "ok" if zone else "warn", "code": code, "action": "scan",
             "title": f"Kiện {legacy['parcel_id']}",
-            "rows": [["Nơi gửi", legacy["origin"]], ["Vùng thả", zone or "Chưa có"]],
+            "rows": [["Nơi đến", legacy["origin"]], ["Vùng thả", zone or "Chưa có"]],
             "note": "Đọc từ nhãn, không cần cơ sở dữ liệu." if zone else
-                    f"Nơi gửi {legacy['origin']} chưa được gán vùng thả. Đừng cho tay máy gắp kiện này.",
+                    f"Nơi đến {legacy['origin']} chưa được gán vùng thả. Đừng cho tay máy gắp kiện này.",
         }
 
     @staticmethod

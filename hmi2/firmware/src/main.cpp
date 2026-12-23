@@ -11,9 +11,11 @@ constexpr uint8_t kSda = 10, kScl = 11, kPca = 0x40;
 constexpr uint8_t kBeltForward = 2, kBeltReverse = 4;  // BTS7960 RPWM, LPWM
 constexpr uint8_t kEncoderA = 5, kEncoderB = 6;
 constexpr uint8_t kSensor = 19;  // LM393, LOW = có vật
+constexpr uint8_t kScaleDt = 15, kScaleSck = 16;  // HX711, cấp nguồn 3V3
 constexpr uint8_t kLed0 = 0x06, kAllLedOffH = 0xFD, kFullOff = 0x10;
 
 Adafruit_PWMServoDriver pwm(kPca);
+portMUX_TYPE scaleLock = portMUX_INITIALIZER_UNLOCKED;
 
 // Bit "full off" của ALL_LED tắt cả 16 kênh. Chỉ ghi một thanh ghi, vì auto-increment còn tắt khi mới cấp nguồn.
 bool cutAllChannels() {
@@ -75,6 +77,31 @@ struct BoardHal : Hal {
 
   bool objectSeen() override { return digitalRead(kSensor) == LOW; }
 
+  bool weightReady() override { return digitalRead(kScaleDt) == LOW; }
+
+  // Khoảng 50 micro giây. Chặn ngắt vì SCK ở mức cao quá 60 micro giây thì HX711 tự tắt.
+  int32_t weightRead() override {
+    uint32_t raw = 0;
+    portENTER_CRITICAL(&scaleLock);
+    for (int i = 0; i < 25; i++) {  // xung thứ 25 chọn kênh A, khuếch đại 128
+      digitalWrite(kScaleSck, HIGH);
+      delayMicroseconds(1);
+      if (i < 24) raw = raw << 1 | digitalRead(kScaleDt);
+      digitalWrite(kScaleSck, LOW);
+      delayMicroseconds(1);
+    }
+    portEXIT_CRITICAL(&scaleLock);
+    return (int32_t)(raw << 8) >> 8;
+  }
+
+  bool saveScale(float factor) override {
+    Preferences store;
+    if (!store.begin("hmi2", false)) return false;
+    const bool ok = store.putFloat("scale", factor) == sizeof factor && store.getFloat("scale", 0) == factor;
+    store.end();
+    return ok;
+  }
+
   void print(const char *line) override { Serial.println(line); }
 
  private:
@@ -123,15 +150,20 @@ void setup() {
   setupBelt();
   setupEncoder();
   pinMode(kSensor, INPUT_PULLDOWN);  // đứt dây thì đọc LOW, coi như có vật nên băng tải không tự chạy
+  digitalWrite(kScaleSck, LOW);
+  pinMode(kScaleSck, OUTPUT);
+  pinMode(kScaleDt, INPUT_PULLUP);  // chưa cắm cân thì đọc HIGH, không ra số
   Serial.setRxBufferSize(1024);  // phải gọi trước begin()
   Serial.begin(115200);
   Cal stored = {};
+  float scaleFactor = 0;
   Preferences store;
   if (store.begin("hmi2", true)) {
     if (store.getBytesLength("cal") == sizeof stored) store.getBytes("cal", &stored, sizeof stored);
+    scaleFactor = store.getFloat("scale", 0);
     store.end();
   }
-  arm.begin(stored, millis());
+  arm.begin(stored, scaleFactor, millis());
 }
 
 void loop() {

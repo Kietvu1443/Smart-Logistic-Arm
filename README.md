@@ -29,12 +29,12 @@ Test: `pytest -q`.
 
 ## Cấu hình (`config.yaml`)
 - `zones`: vùng thả A/B/C/REJECT (mm).
-- `origin_to_zone`: nơi gửi trong QR → vùng, vd `HN: A`.
+- `origin_to_zone`: nơi đến trong QR → vùng, vd `HN: A`.
 - `thresholds.max_weight_kg`: **giá trị tạm 2 kg – hãy đặt tải trọng thật**. `reject_risk: 60`, `qr_max_failures: 3`.
 - `coords`: đổi pixel → mm tuyến tính (`mm_per_px`, `origin_x`, `origin_y`). Camera nghiêng thì cần homography.
 - `serial`, `backend`, `yolo.weights`, `camera.source`.
 
-QR có dạng `P001|HN` (mã kiện | nơi gửi). Nơi gửi lạ, sai định dạng hoặc không đọc được = lỗi QR; 3 lần lỗi → ERROR → vùng REJECT.
+QR có dạng `P001|HN` (mã kiện | nơi đến). Nơi đến lạ, sai định dạng hoặc không đọc được = lỗi QR; 3 lần lỗi → ERROR → vùng REJECT.
 
 ## Logic mờ
 Đầu vào: cân nặng 0–5 kg, độ tin cậy YOLO 0–1. Đầu ra: risk 0–100 (> 60 thì REJECT), lực kẹp %, tốc độ %. Lớp `bag` kẹp nhẹ hơn `box` (×0.7); `damaged` đi thẳng REJECT. Dùng scikit-fuzzy, lỗi thì tự chuyển sang luật viết tay; biến `fuzzy.controller.engine` cho biết bộ nào đang chạy (`skfuzzy` hoặc `fallback`).

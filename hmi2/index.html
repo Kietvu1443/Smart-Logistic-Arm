@@ -107,6 +107,8 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
 #orderRows { display: grid; grid-template-columns: max-content 1fr; gap: 8px 22px; font-size: 20px; }
 #orderRows dt { color: var(--muted); }
 #orderRows dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+#grams { font-size: 128px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--amber); }
+#grams[data-kind=ok] { color: var(--green); }
 .field { display: grid; gap: 6px; width: min(460px, 100%); text-align: left; }
 .field input { min-height: 56px; font-size: 20px; }
 
@@ -247,6 +249,15 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
   <div class="row"><button id="orderType">Nhập mã khác</button><button id="orderBack">Quay lại</button></div>
 </section>
 
+<section id="scale" class="center">
+  <p class="warn" id="scaleFake">Cân giả để tập. Đây không phải số thật.</p>
+  <div id="grams"></div>
+  <h1 id="scaleTitle"></h1>
+  <p id="scaleHint"></p>
+  <button class="main" id="scaleGo"></button>
+  <div class="row"><button id="scaleAgain">Đặt lại về 0</button><button class="back">Quay lại</button></div>
+</section>
+
 <section id="belt" class="center">
   <h1 id="beltTitle"></h1>
   <button class="main" id="beltGo"></button>
@@ -279,6 +290,12 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
     <p class="muted">Đổi kênh, xung hoặc đảo chiều sẽ tắt tay máy, và khớp đó phải cài đặt lại.</p>
     <table><thead><tr><th>Khớp</th><th>Kênh</th><th>Nhỏ nhất</th><th>Lớn nhất</th><th>Home</th><th>Xung min (µs)</th><th>Xung max (µs)</th><th>Đảo</th><th></th><th></th></tr></thead><tbody id="calRows"></tbody></table>
   </div>
+  <div class="card" id="scaleCard">
+    <h2>Hiệu chỉnh cân</h2>
+    <p class="muted">Đặt cân về 0 ở màn Cân. Đặt lên một vật đã biết khối lượng, nên từ 500 g, chờ số đứng yên rồi nhập số gam.</p>
+    <p id="scaleNow"></p>
+    <div class="row" style="margin-top:10px"><label for="scaleGrams">Khối lượng thật (g)</label><input type="number" id="scaleGrams" min="1" max="9999"><button id="scaleCal">Hiệu chỉnh</button></div>
+  </div>
   <div class="card">
     <h2>Bo mạch</h2>
     <p class="muted" id="boardInfo"></p>
@@ -301,7 +318,8 @@ const NAMES = ["Đế", "Vai", "Khuỷu", "Cổ tay", "Xoay", "Kẹp"];
 const CAL_KEYS = ["min", "max", "home", "pmin", "pmax", "inv"];
 const FIX = { start: "Thử lại", flash: "Cài phần mềm", off: "Cắt lại" };
 // Ô lớn ở màn Sẵn sàng (Quét QR, Tra đơn, Cân, Kiểm tra hộp). Chỉ thêm vào đây khi chức năng đã chạy được: {name, open}.
-const TILES = [{ name: "Quét QR", open: () => openScan() }, { name: "Tra đơn", open: () => openOrder() }];
+const TILES = [{ name: "Quét QR", open: () => openScan() }, { name: "Tra đơn", open: () => openOrder() },
+  { name: "Cân", open: () => { view = "scale"; render(); } }];
 let state = null, busy = false, offline = false, view = "ready", again = false, current = "";
 
 const make = (tag, props = {}, ...children) => {
@@ -372,7 +390,7 @@ async function post(action, body = {}) {
   return ok;
 }
 async function poll() {
-  try { accept(await (await fetch("/api/state" + ($("adv").hidden ? "" : "?log=1"))).json()); }
+  try { accept(await (await fetch("/api/state" + (!$("adv").hidden ? "?log=1" : !$("scale").hidden ? "?scale=1" : ""))).json()); }
   catch { offline = true; }
   render();
   setTimeout(poll, 250);
@@ -459,7 +477,7 @@ function screenName() {
   if (offline || !state) return "start";
   if (state.flash.running) return "flash";
   if (state.fix === "off") return "start";  // chưa cắt được: chỉ còn một việc để làm
-  if (["scan", "order", "adv"].includes(view) && !state.setup) return view;
+  if (["scan", "order", "scale", "adv"].includes(view) && !state.setup) return view;
   if (!state.fw || !state.status) return "start";
   if (state.setup) return "setup";
   if (!state.cal.done.every(Boolean)) return "intro";
@@ -562,6 +580,7 @@ function render() {
   }
   if (name === "scan") renderScan();
   if (name === "order") renderOrder();
+  if (name === "scale") renderScale();
   if (name === "adv") renderAdvanced(s);
 }
 
@@ -617,6 +636,43 @@ function renderOrder() {
   show("codeField", !order); show("loginFields", action === "login"); show("orderType", !!order);
   text("orderGo", busy ? "Đang tra…" : { type: "Tra đơn", scan: "Quét mã khác", retry: "Thử lại", login: "Đăng nhập" }[action]);
   $("orderGo").disabled = busy;
+}
+
+// ---------- cân ----------
+const WIRES = "VCC vào 3V3, GND vào GND, DT vào chân 15, SCK vào chân 16.";
+const SCALE = {
+  offline: ["Chưa kết nối cân", "Cân nối chung bo mạch với tay máy. Cắm cáp USB rồi bấm Kết nối. Tay máy sẽ không động đậy."],
+  starting: ["Đang đọc cân…", ""],
+  timeout: ["Chưa kết nối cân", "Bo mạch không thấy cân. Kiểm tra dây HX711: " + WIRES],
+  stuck: ["Cân chưa đọc được", "Dây DT có thể bị chập. Kiểm tra dây HX711: " + WIRES],
+  saturated: ["Cân bị quá tải hoặc lỏng dây", "Lấy đồ ra khỏi cân. Nếu vẫn báo, kiểm tra dây cảm biến."],
+  empty: ["Lấy hết đồ ra khỏi cân", "Mặt cân trống thì bấm nút dưới đây để đặt về 0."],
+  zeroing: ["Đang đặt về 0…", "Đừng chạm vào cân."],
+  moving: ["Chờ số đứng yên…", "Đừng chạm vào cân."],
+  negative: ["Số đang âm", "Lấy hết đồ ra rồi bấm Đặt lại về 0."],
+  ready: ["Đặt kiện lên cân", ""],
+  done: ["Đã cân xong", ""],
+};
+function scaleStep() {
+  const s = state.scale;
+  if (!state.fw) return "offline";
+  if (!s) return "starting";
+  if (s.health !== "ok") return s.health;
+  if (s.zeroing) return "zeroing";
+  if (!s.zero) return "empty";
+  return !s.stable ? "moving" : s.g <= -5 ? "negative" : s.g < 5 ? "ready" : "done";
+}
+function renderScale() {
+  const step = scaleStep(), weighed = ["moving", "negative", "ready", "done"].includes(step);
+  const [title, hint] = SCALE[step];
+  text("scaleTitle", title);
+  text("scaleHint", hint || (step === "done" && !state.scale.cal ? "Cân chưa được hiệu chỉnh nên số có thể lệch vài phần trăm. Xem Nâng cao." : ""));
+  show("scaleHint", !!$("scaleHint").textContent); show("scaleFake", state.fw.endsWith("-gia"));
+  show("grams", weighed); text("grams", weighed ? `${Math.round(state.scale.g) || 0} g` : "");
+  $("grams").dataset.kind = ["ready", "done"].includes(step) ? "ok" : "wait";
+  show("scaleGo", ["offline", "empty"].includes(step)); show("scaleAgain", weighed);
+  text("scaleGo", step === "empty" ? "Cân đang trống" : busy ? "Đang kết nối…" : "Kết nối");
+  $("scaleGo").disabled = $("scaleAgain").disabled = busy;
 }
 
 function renderSetup(s) {
@@ -680,6 +736,11 @@ function renderAdvanced(s) {
   if (!prefsHeld) { $("speed").value = state.speed; $("pause").value = state.pause; }
   text("speedText", $("speed").value + "%");
   show("calCard", !!s); show("disconnect", !!state.fw);
+  show("scaleCard", !!state.fw);
+  if (state.fw) {
+    const w = state.scale, step = scaleStep();
+    text("scaleNow", w && w.g !== null ? `Cân đang báo ${w.g} g, ${w.stable ? "đã đứng yên" : "chưa đứng yên"}. Hệ số ${w.factor}, ${w.cal ? "đã hiệu chỉnh" : "chưa hiệu chỉnh"}.` : SCALE[step][0] + (step === "empty" ? " rồi đặt về 0 ở màn Cân." : ""));
+  }
   text("boardInfo", state.fw ? `${state.port}, phần mềm ${state.fw}` : "Chưa kết nối.");
   text("raw", s ? JSON.stringify(s) : "Chưa có");
   if (s) calRows.forEach((row, j) => {
@@ -753,6 +814,9 @@ $("orderGo").onclick = async () => {
   await post("order_login", { code, username: $("loginName").value.trim().toLowerCase(), password: $("loginPass").value });
   $("loginPass").value = "";
 };
+$("scaleGo").onclick = () => post(state.fw ? "scale_zero" : "start");
+$("scaleCal").onclick = () => post("scale_cal", { grams: Number($("scaleGrams").value) });
+$("scaleAgain").onclick = async () => { if (await box("Cân đã trống chưa?", "Lấy hết đồ ra trước. Nếu còn đồ trên cân, các số sau sẽ sai.", [["Đã trống, đặt về 0", true], ["Hủy", null]])) post("scale_zero"); };
 for (const id of ["orderCode", "loginName", "loginPass"]) $(id).onkeydown = e => { if (e.key === "Enter") $("orderGo").click(); };
 
 $("seqPick").onchange = $("teachPick").onchange = e => { current = e.target.value; render(); };

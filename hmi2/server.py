@@ -49,6 +49,11 @@ ERRORS = {
     "SAVE": "Bo mạch không lưu được cài đặt. Thử lại; nếu vẫn lỗi, rút cáp USB rồi cắm lại.",
     "PCA": "Không liên lạc được với mạch servo. Kiểm tra dây và nguồn của mạch.",
     "BELT_RUN": "Dừng băng tải trước khi đổi chiều.",
+    "SCALE_FAULT": "Chưa đọc được cân. Kiểm tra dây của cân.",
+    "SCALE_ZERO": "Cân chưa được đặt về 0. Mở màn Cân và đặt về 0 trước.",
+    "SCALE_MOVE": "Số trên cân chưa đứng yên. Chờ khoảng 5 giây rồi thử lại.",
+    "SCALE_LIGHT": "Vật trên cân quá nhẹ. Dùng vật nặng từ 100 g trở lên.",
+    "SCALE_WEIGHT": "Số gam này không khớp với vật trên cân. Kiểm tra lại số đã nhập.",
     "OBJ": "Đang có vật ở cảm biến. Lấy vật ra trước.",
 }
 EVENTS = {
@@ -99,6 +104,7 @@ class Hmi:
         self.step = ""          # việc đang làm khi bấm Bắt đầu
         self.cut = ""           # "" | "cut" | "parked": vì sao tay máy đang tắt
         self.parking = False    # đang về tư thế nghỉ để tắt
+        self.scale, self.scale_until = None, 0.0  # số của cân, chỉ hỏi khi trang đang cần
         self.setup = None       # {"joint", "stage", ...} khi đang cài đặt lần đầu
         self.sent_speed = None
         self.flash = {"running": False, "pct": 0, "line": "", "result": ""}
@@ -119,6 +125,11 @@ class Hmi:
                 return
             with self.lock:
                 self.status = status
+        elif body.startswith("SCALE:{"):
+            try:
+                self.scale = json.loads(body[6:])
+            except ValueError:
+                pass
         else:
             self.log.append("< " + line)
             if body.startswith("EVT:") and body[4:] in EVENTS:
@@ -147,7 +158,7 @@ class Hmi:
                 self.seq += 1
                 number = self.seq
                 self.waiters[number] = waiter
-            if command != "STATUS":
+            if command not in ("STATUS", "SCALE"):
                 self.log.append(f"> @{number} {command}")
             sent = link.send(f"@{number} {command}")
         try:
@@ -174,6 +185,10 @@ class Hmi:
             if link.is_open and self.fw:
                 try:
                     self.call("STATUS", 0.5)
+                    if time.monotonic() < self.scale_until:
+                        self.call("SCALE", 0.5)
+                    else:
+                        self.scale = None
                     misses = 0
                 except Refused:
                     misses += 1
@@ -193,7 +208,7 @@ class Hmi:
         with self.send_lock:
             if self.link is not link:
                 return
-            self.link, self.fw, self.status, self.cal = None, "", None, None
+            self.link, self.fw, self.status, self.cal, self.scale = None, "", None, None, None
             self.setup, self.parking, self.sent_speed, self.cut = None, False, None, ""
         if link:
             link.close()
@@ -210,7 +225,7 @@ class Hmi:
                 reply = self.call("HELLO", 0.7)
             except Refused:
                 continue
-            if reply.startswith("HELLO:HMI2:2.1"):
+            if reply.startswith("HELLO:HMI2:2.2"):
                 self._read_cal()
                 self.call("STATUS")
                 self.fw = reply[11:]
@@ -312,6 +327,20 @@ class Hmi:
     def do_stop(self, body, gen):
         self._ready()
         self.call("STOP")
+
+    # ---------- cân ----------
+    def watch_scale(self):
+        self.scale_until = time.monotonic() + 2
+
+    def do_scale_zero(self, body, gen):
+        self._ready()
+        self.call("SCALE:ZERO", gen=gen)
+        self.call("SCALE")
+
+    def do_scale_cal(self, body, gen):
+        self._ready()
+        self.call(f"SCALE:CAL:{integer(body.get('grams'), 1, 9999, 'Khối lượng')}", gen=gen)
+        self.call("SCALE")
 
     # ---------- chuyển động ----------
     def _speed(self, percent, gen):
@@ -798,7 +827,7 @@ class Hmi:
             self.version += 1
             state = {
                 "version": self.version, "connected": self.link is not None, "port": self.port, "fw": self.fw,
-                "status": self.status, "cal": self.cal, "error": self.error, "fix": self.fix,
+                "status": self.status, "cal": self.cal, "scale": self.scale, "error": self.error, "fix": self.fix,
                 "step": self.step, "cut": self.cut, "parking": self.parking, "at_home": self._at_home(),
                 "may_jump": self._may_jump(), "setup": dict(self.setup) if self.setup else None,
                 "sequences": self.sequences, "speed": self.speed, "pause": self.pause,
@@ -840,7 +869,9 @@ class Handler(BaseHTTPRequestHandler):
         hmi = self.server.hmi
         if self.path == "/":
             return self._reply(200, (HERE / "index.html").read_bytes(), "text/html")
-        if self.path in ("/api/state", "/api/state?log=1"):
+        if self.path in ("/api/state", "/api/state?log=1", "/api/state?scale=1"):
+            if self.path != "/api/state":  # Nâng cao và màn Cân
+                hmi.watch_scale()
             return self._reply(200, hmi.snapshot(self.path.endswith("log=1")) | self.server.scan.snapshot())
         if self.path.startswith("/api/frame.jpg"):
             frame = self.server.scan.picture()
