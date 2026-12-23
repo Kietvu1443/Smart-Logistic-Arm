@@ -23,13 +23,14 @@ from config import load_config
 
 MODES = ((2560, 1440), (1920, 1080), (1280, 720))
 SAVE_EVERY_S = 0.7
+CAMERA_ID = "usb#vid_4a54&pid_5233"  # camera quét QR. Windows đặt tên hai webcam giống nhau nên phải nhận theo mã USB
 
 
 def find_camera():
-    """Số thứ tự camera USB đầu tiên. Bỏ camera ảo (OBS, điện thoại): chúng có hình cả khi không quay gì."""
+    """Số thứ tự hiện tại của camera quét QR. Không thấy thì trả None, không bao giờ dùng webcam khác thay."""
     from tools.unified_hmi.camera_registry import enumerate_windows_video_devices
     for device in enumerate_windows_video_devices():
-        if device["backend"] == "dshow" and "usb#" in (device["device_path"] or "").lower():
+        if device["backend"] == "dshow" and CAMERA_ID in (device["device_path"] or "").lower():
             return device["index"]
     return None
 

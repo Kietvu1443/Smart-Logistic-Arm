@@ -74,6 +74,55 @@ def test_same_label_still_in_view_is_not_read_again(camera):
     assert scanner.order["title"] == "Kiện P002"
 
 
+def test_next_box_never_reuses_the_old_code(camera):
+    scanner = camera("P001|HN", "P002|HCM")
+    watch(scanner, lambda: scanner.order)
+    old, box = scanner.process, scanner.box
+    assert scanner.act("scan_next_box", {})  # camera giả chạy lại từ đầu nên P001 hiện ra lần nữa
+    assert scanner.order is None and scanner.box == box + 1
+    assert old.poll() is not None and scanner.process is not old
+    watch(scanner, lambda: scanner.seen == "repeat")
+    assert scanner.order is None
+    watch(scanner, lambda: scanner.order)
+    assert scanner.order["title"] == "Kiện P002" and scanner.snapshot()["scan"]["box"] == box + 1
+
+
+def test_unread_box_does_not_forget_the_last_code(camera):
+    scanner = camera("P001|HN")
+    watch(scanner, lambda: scanner.order)
+    scanner.next_box()
+    scanner.next_box()
+    watch(scanner, lambda: scanner.seen == "repeat")
+    assert scanner.order is None
+
+
+def test_late_lookup_of_the_old_box_is_dropped(camera, monkeypatch):
+    scanner = camera("dark")
+    asked, go = threading.Event(), threading.Event()
+    monkeypatch.setattr(scanner, "lookup", lambda code: asked.set() or go.wait(10) and {"title": code})
+    late = threading.Thread(target=scanner.act, args=("order_lookup", {"code": "P001|HN"}))
+    late.start()
+    assert asked.wait(5)
+    scanner.next_box()
+    go.set()
+    late.join()
+    assert scanner.order is None
+
+
+QR_CAMERA = r"\\?\USB#VID_4A54&PID_5233&MI_00#6&1&0&0000#{65e8773d}\global"
+OTHER_CAMERA = r"\\?\usb#vid_1bcf&pid_0d1a&mi_00#6&2&0&0000#{65e8773d}\global"
+
+
+@pytest.mark.parametrize("paths, index", [((OTHER_CAMERA, QR_CAMERA), 1), ((QR_CAMERA, OTHER_CAMERA), 0),
+                                          ((OTHER_CAMERA, None), None), ((), None)])
+def test_only_the_qr_camera_is_used(monkeypatch, paths, index):
+    import camera_worker
+    from tools.unified_hmi import camera_registry
+    monkeypatch.setattr(camera_registry, "enumerate_windows_video_devices", lambda: [
+        {"backend": "dshow", "index": i, "name": "Web Camera", "device_path": path} for i, path in enumerate(paths)])
+    assert camera_worker.find_camera() == index
+
+
 def test_dark_picture_only_gives_a_hint(camera):
     dark = camera("dark")
     watch(dark, lambda: dark.seen == "dark")

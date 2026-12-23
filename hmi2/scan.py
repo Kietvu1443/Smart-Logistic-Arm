@@ -23,7 +23,7 @@ FROZEN_S = 15     # camera không ra hình mới thì coi là treo
 GONE_S = 1        # nhãn vừa đọc phải rời khung hình chừng này mới được đọc lại
 
 CAMERA_ERRORS = {
-    "none": "Không tìm thấy camera. Cắm camera USB vào máy tính rồi thử lại.",
+    "none": "Không tìm thấy camera quét QR (USB VID_4A54 PID_5233). Cắm lại đúng camera đó rồi thử lại. Webcam khác không được dùng thay.",
     "busy": "Không mở được camera. Đóng ứng dụng khác đang dùng camera (Zoom, Teams, OBS) rồi thử lại.",
     "lost": "Mất hình từ camera. Kiểm tra cáp rồi thử lại.",
     "frozen": "Camera không phản hồi. Rút camera ra, cắm lại rồi thử lại.",
@@ -56,12 +56,15 @@ class Scanner:
         self.paused = False
         self.asked = self.heard = 0.0
         self.last_text, self.last_seen = "", 0.0
+        self.box = 0  # tăng mỗi lần bắt đầu quét: kết quả của lần quét cũ về muộn thì bỏ
+        self.taken = self.refused = ""  # mã nhận gần nhất; mã không được nhận cho kiện này
         self.token = ""  # phiên đăng nhập, chỉ giữ trong bộ nhớ
 
     # ---------- camera ----------
     def start(self):
         with self.lock:
             self.error, self.order, self.seen, self.paused = "", None, "none", False
+            self.box, self.refused = self.box + 1, ""
             self.asked = self.heard = time.monotonic()
             if self.process:
                 return
@@ -69,6 +72,21 @@ class Scanner:
             self.process = subprocess.Popen(self.worker, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             for job in (self._read, self._watch):
                 threading.Thread(target=job, args=(self.process,), daemon=True).start()
+
+    def next_box(self):
+        """Cho chế độ tự động: quét kiện mới từ đầu, trả về số của lần quét ("box" trong snapshot).
+
+        Gọi khi kiện cũ đã rời khung hình. Mở lại camera để không còn hình hay mã đang đọc dở của kiện cũ.
+        Mã trùng với mã nhận gần nhất không được nhận, "seen" là "repeat": người dùng phải xử lý kiện đó.
+        Phải gọi picture() đều đặn trong lúc chờ, nếu không camera tự tắt sau UNWATCHED_S.
+        """
+        with self.lock:
+            self.order = None
+        self.stop()
+        with self.lock:
+            self.start()
+            self.refused = self.taken
+            return self.box
 
     def stop(self, error="", process=None):
         """process: chỉ dừng nếu vẫn là tiến trình này."""
@@ -120,9 +138,12 @@ class Scanner:
                 return False
             repeated = info["text"] == self.last_text and now - self.last_seen < GONE_S
             self.last_text, self.last_seen = info["text"], now
+            if info["text"] == self.refused:
+                self.seen = "repeat"
+                return False
             if repeated or self.paused:
                 return False
-            self.paused = True
+            self.paused, self.taken = True, info["text"]
             return True
 
     # ---------- tra đơn ----------
@@ -250,6 +271,8 @@ class Scanner:
     def act(self, name, body):
         if name == "scan_start":
             self.start()
+        elif name == "scan_next_box":
+            self.next_box()
         elif name == "scan_stop":
             self.stop()
             self.error = ""
@@ -262,7 +285,11 @@ class Scanner:
             if not all(isinstance(t, str) and len(t) <= 300 for t in texts):
                 return False
             code, username, password = texts
-            self.order = self.login(username, password, code) if name == "order_login" else self.lookup(code)
+            box = self.box
+            order = self.login(username, password, code) if name == "order_login" else self.lookup(code)
+            with self.lock:
+                if box == self.box:
+                    self.order = order
         return True
 
     def picture(self):
@@ -272,7 +299,7 @@ class Scanner:
     def snapshot(self):
         with self.lock:
             return {"scan": {"on": self.process is not None, "ready": bool(self.frame), "error": self.error,
-                             "seen": self.seen}, "order": self.order}
+                             "seen": self.seen, "box": self.box}, "order": self.order}
 
 
-ACTIONS = ("scan_start", "scan_stop", "order_clear", "order_lookup", "order_login", "order_assign")
+ACTIONS = ("scan_start", "scan_next_box", "scan_stop", "order_clear", "order_lookup", "order_login", "order_assign")
