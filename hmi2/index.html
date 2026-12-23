@@ -240,6 +240,7 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
 <section id="order" class="center">
   <h1 id="orderTitle"></h1>
   <div class="card" id="orderCard"><dl id="orderRows"></dl><p id="orderNote"></p></div>
+  <div class="row" id="orderAssign"><span id="assignTitle"></span><button data-place="HN">HN</button><button data-place="HCM">HCM</button><button data-place="DN">DN</button></div>
   <label class="field" id="codeField">Mã trên nhãn<input type="text" id="orderCode" maxlength="200" autocomplete="off" spellcheck="false" placeholder="P001|HN hoặc PKG-0123456789AB"></label>
   <div id="loginFields" class="field">
     <label class="field">Tên đăng nhập<input type="text" id="loginName" autocomplete="username" spellcheck="false"></label>
@@ -612,11 +613,10 @@ function renderScan() {
   if (on) film();
   const stopped = !on && !busy;
   text("scanTitle", error || (stopped ? "Camera đã tắt" : "Đưa mã QR vào khung hình"));
-  text("scanHint", stopped ? "" : seen === "foreign" ? "Mã này không phải nhãn Kilo-Arm. Thử nhãn khác."
-    : seen === "dark" ? "Hình quá tối. Mở nắp che camera hoặc bật đèn."
-    : seen === "valid" ? "Đã đọc được, đang tra đơn…"
+  text("scanHint", stopped ? "" : seen === "dark" ? "Hình quá tối. Mở nắp che camera hoặc bật đèn."
+    : ["valid", "foreign"].includes(seen) ? "Đã đọc được, đang tra đơn…"
     : slow ? "Chưa đọc được. Đưa nhãn gần hơn, giữ yên và tránh lóa." : "Giữ nhãn cách camera khoảng 15 đến 30 cm.");
-  $("scanHint").className = ["foreign", "dark"].includes(seen) ? "warn" : "";
+  $("scanHint").className = seen === "dark" ? "warn" : "";
   text("cameraWait", ready || stopped ? "" : "Đang mở camera…");
   show("scanRetry", stopped);
 }
@@ -633,6 +633,10 @@ function renderOrder() {
   }
   text("orderNote", order ? order.note : "");
   show("orderRows", !!order && order.rows.length > 0); show("orderNote", !!order && !!order.note);
+  const assign = order && order.assign;  // "" là chưa gán, undefined là nhãn không cần gán
+  show("orderAssign", assign !== undefined && !!order);
+  text("assignTitle", assign ? "Đổi nơi đến:" : "Gán nơi đến:");
+  document.querySelectorAll("#orderAssign button").forEach(b => { b.disabled = busy || b.dataset.place === assign; });
   show("codeField", !order); show("loginFields", action === "login"); show("orderType", !!order);
   text("orderGo", busy ? "Đang tra…" : { type: "Tra đơn", scan: "Quét mã khác", retry: "Thử lại", login: "Đăng nhập" }[action]);
   $("orderGo").disabled = busy;
@@ -805,6 +809,7 @@ $("scanRetry").onclick = openScan;
 $("scanType").onclick = async () => { await post("scan_stop"); openOrder(); };
 $("scanBack").onclick = async () => { await post("scan_stop"); view = "ready"; render(); };
 $("orderType").onclick = openOrder;
+document.querySelectorAll("#orderAssign button").forEach(b => { b.onclick = () => post("order_assign", { code: state.order.code, place: b.dataset.place }); });
 $("orderBack").onclick = () => { view = "ready"; render(); };
 $("orderGo").onclick = async () => {
   const { action, code } = state.order || { action: "type" };

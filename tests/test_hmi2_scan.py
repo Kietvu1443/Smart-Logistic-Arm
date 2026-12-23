@@ -45,7 +45,7 @@ def camera(offline):
     made = []
 
     def make(*shows):
-        made.append(scan.Scanner(FAKE + list(shows), offline))
+        made.append(scan.Scanner(FAKE + list(shows), offline, offline.with_name("nhan.json")))
         made[-1].start()
         return made[-1]
     yield make
@@ -74,11 +74,52 @@ def test_same_label_still_in_view_is_not_read_again(camera):
     assert scanner.order["title"] == "Kiện P002"
 
 
-def test_foreign_and_dark_pictures_only_give_hints(camera):
-    foreign, dark = camera("https://example.com/khac"), camera("dark")
-    watch(foreign, lambda: foreign.seen == "foreign")
+def test_dark_picture_only_gives_a_hint(camera):
+    dark = camera("dark")
     watch(dark, lambda: dark.seen == "dark")
-    assert foreign.order is None and dark.order is None
+    assert dark.order is None
+
+
+PRINTED = "https://example.com/khac"
+
+
+def test_printed_label_is_assigned_once(camera, offline):
+    scanner = camera(PRINTED)
+    watch(scanner, lambda: scanner.order)
+    assert scanner.order["kind"] == "warn" and ["Nơi đến", "chưa gán nơi đến"] in scanner.order["rows"]
+    assert "Vùng thả" not in dict(scanner.order["rows"])
+    for body in ({"code": PRINTED, "place": "XX"}, {"code": "khác", "place": "HN"}, {"code": PRINTED, "place": ["HN"]}, {}):
+        assert not scanner.act("order_assign", body)
+    assert not scanner.labels.exists()
+    assert scanner.act("order_assign", {"code": PRINTED, "place": "HCM"})
+    again = scan.Scanner(config=offline, labels=scanner.labels)  # mở lại chương trình
+    for order in (scanner.order, again.lookup(PRINTED, scanned=True), again.lookup(PRINTED)):
+        assert order["kind"] == "ok" and dict(order["rows"])["Vùng thả"] == "B"
+
+
+def test_place_without_a_zone_is_not_ok(offline):
+    scanner = scan.Scanner(config=offline, labels=offline.with_name("nhan.json"))
+    scanner.order = scanner.lookup(PRINTED, scanned=True)
+    assert scanner.act("order_assign", {"code": PRINTED, "place": "DN"})  # cấu hình thử không có vùng cho DN
+    assert scanner.order["kind"] == "warn" and "Vùng thả" not in dict(scanner.order["rows"])
+
+
+@pytest.mark.parametrize("broken", ["{", "[]", '{"a": "XX"}', '{"a": []}'])
+def test_broken_label_table_is_kept_and_assigns_nothing(offline, broken):
+    labels = offline.with_name("nhan.json")
+    labels.write_text(broken, encoding="utf-8")
+    scanner = scan.Scanner(config=offline, labels=labels)
+    scanner.order = scanner.lookup(PRINTED, scanned=True)
+    assert not scanner.act("order_assign", {"code": PRINTED, "place": "HN"})
+    assert scanner.order["kind"] == "warn" and scanner.order["note"] == scan.BROKEN
+    assert labels.read_text(encoding="utf-8") == broken
+
+
+def test_only_our_labels_skip_the_table(offline):
+    scanner = scan.Scanner(config=offline, labels=offline.with_name("nhan.json"))
+    assert "assign" not in scanner.lookup("P001|HN", scanned=True)
+    assert "assign" not in scanner.lookup(PKG, scanned=True)
+    assert scanner.lookup(PRINTED)["title"] == scan.BAD_CODE  # gõ tay
 
 
 @pytest.mark.parametrize("mode, text", [("none", "Không tìm thấy camera"), ("busy", "Không mở được camera"), ("crash", "dừng đột ngột")])

@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
 import numpy as np
 
+import qr_blur
 import qr_reader
 from config import load_config
 
@@ -63,6 +64,9 @@ class Decoder:
                 continue
             gray = max(grays, key=qr_reader.sharpness)
             text, corners, _ = qr_reader.read(gray, self.hostname)
+            if not text and gray.mean() >= 12:
+                text, found, *_ = qr_blur.read(gray)
+                corners = found if text else corners
             agreed = agreement.add(text)
             seen = "none" if not agreed else "valid" if qr_reader.ours(text, self.hostname) else "foreign"
             if seen == "none" and gray.mean() < 12:
@@ -124,11 +128,17 @@ class Exposure:
     Camera nhớ nấc đã đặt kể cả sau khi đóng, nên luôn phải gọi auto() khi thoát.
     """
     LONGEST, SHORTEST, DARK, BRIGHT, WAIT = -4, -8, 40, 85, 6
+    PATIENCE = 5      # tối liền chừng này lần xem mới về tự động: tay che ống kính một lúc thì không tính
+    RETRY = 200       # về tự động rồi thì sau chừng này khung hình lại thử phơi sáng ngắn
 
     def __init__(self, capture):
-        self.capture, self.step, self.frames = capture, -5, 0
+        self.capture, self.frames, self.dark = capture, 0, 0
         self.auto()
-        self.manual = bool(capture.set(cv2.CAP_PROP_EXPOSURE, self.step))
+        self.short()
+
+    def short(self):
+        self.step, self.dark = -5, 0
+        self.manual = self.supported = bool(self.capture.set(cv2.CAP_PROP_EXPOSURE, self.step))
 
     def auto(self):
         self.manual = False
@@ -136,12 +146,19 @@ class Exposure:
 
     def look(self, level):
         self.frames += 1
-        if not self.manual or self.frames < self.WAIT:
+        if self.frames < (self.WAIT if self.manual else self.RETRY):
             return
         self.frames = 0
+        if not self.manual:
+            if self.supported:
+                self.short()
+            return
         step = self.step + (1 if level < self.DARK else -1 if level > self.BRIGHT else 0)
-        if step > self.LONGEST:
+        self.dark = self.dark + 1 if step > self.LONGEST else 0
+        if self.dark >= self.PATIENCE:
             self.auto()
+        elif self.dark:
+            return
         elif step != self.step and step >= self.SHORTEST:
             self.step = step
             self.capture.set(cv2.CAP_PROP_EXPOSURE, step)

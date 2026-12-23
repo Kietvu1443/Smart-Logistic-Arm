@@ -1,5 +1,6 @@
 """Quét QR bằng camera và tra đơn. Không dùng chung khóa hay lỗi với phần điều khiển tay máy."""
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -30,6 +31,9 @@ CAMERA_ERRORS = {
 }
 STATUSES = {"ACTIVE": "Đang hoạt động", "INACTIVE": "Tạm ngưng", "RETIRED": "Đã hủy"}
 BAD_CODE = "Mã không đúng dạng. Ví dụ: PKG-0123456789AB hoặc P001|HN."
+UNASSIGNED = "chưa gán nơi đến"
+PLACES = ("HN", "HCM", "DN")
+BROKEN = "File nhan.json bị hỏng. Sửa hoặc đổi tên file rồi thử lại."
 OFFLINE = "Chưa tra được vì cơ sở dữ liệu đang tắt."
 
 
@@ -43,8 +47,8 @@ def grams(value):
 
 
 class Scanner:
-    def __init__(self, worker=WORKER, config=ROOT / "config.yaml"):
-        self.worker, self.config = worker, config
+    def __init__(self, worker=WORKER, config=ROOT / "config.yaml", labels=Path(__file__).with_name("nhan.json")):
+        self.worker, self.config, self.labels = worker, config, labels
         self.lock = threading.RLock()
         self.process = None
         self.frame, self.size = b"", ""
@@ -99,7 +103,7 @@ class Scanner:
                 if len(frame) < info["jpeg"]:
                     break
                 if self._take(process, info, frame):
-                    order = self.lookup(info["text"])
+                    order = self.lookup(info["text"], scanned=True)
                     with self.lock:
                         if self.process is process and self.paused:
                             self.order = order
@@ -112,7 +116,7 @@ class Scanner:
                 return False
             now = self.heard = time.monotonic()
             self.frame, self.seen, self.size = frame, info["seen"], info["size"]
-            if info["seen"] != "valid":
+            if info["seen"] not in ("valid", "foreign"):
                 return False
             repeated = info["text"] == self.last_text and now - self.last_seen < GONE_S
             self.last_text, self.last_seen = info["text"], now
@@ -122,7 +126,44 @@ class Scanner:
             return True
 
     # ---------- tra đơn ----------
-    def lookup(self, text):
+    def _places(self):
+        """nhan.json: {nội dung nhãn có sẵn: nơi đến}. Chỉ nằm trên máy này. None là file hỏng."""
+        try:
+            places = json.loads(self.labels.read_text(encoding="utf-8"))
+            return places if isinstance(places, dict) and all(p in PLACES for p in places.values()) else None
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError, TypeError):
+            return None
+
+    def _printed_label(self, code, config):
+        """Nhãn có sẵn trên hộp: nơi đến do người dùng gán một lần. Chưa gán thì không có vùng thả, tay máy không được gắp."""
+        places = self._places()
+        place = (places or {}).get(code, "")
+        zone = config["origin_to_zone"].get(place)
+        return {
+            "kind": "ok" if zone else "warn", "code": code, "action": "scan", "title": "Nhãn có sẵn trên hộp",
+            "rows": [["Nội dung", code], ["Nơi đến", place or UNASSIGNED]] + ([["Vùng thả", zone]] if zone else []),
+            "note": BROKEN if places is None else "" if zone else "Đừng cho tay máy gắp kiện này."
+                    + ("" if place else " Chọn nơi đến một lần, lần sau tự nhớ."),
+            "assign": place,
+        }
+
+    def assign(self, code, place):
+        """Gán nơi đến cho nhãn đang hiện trên trang."""
+        with self.lock:
+            order, places = self.order, self._places()
+            if place not in PLACES or not order or "assign" not in order or order["code"] != code:
+                return False
+            if places is not None:
+                temp = self.labels.with_name(self.labels.name + ".tmp")
+                temp.write_text(json.dumps({**places, code: place}, ensure_ascii=False, indent=1), encoding="utf-8")
+                os.replace(temp, self.labels)
+            self.order = self._printed_label(code, load_config(self.config))
+            return places is not None
+
+    def lookup(self, text, scanned=False):
+        """scanned: mã do camera đọc. Gõ tay một mã lạ thì chỉ nhận nếu đã có trong bảng, để gõ nhầm không thành nhãn mới."""
         from qr.staged_decoder import STATUS_VALID, validate_payload  # nạp OpenCV, chỉ khi cần
         from backend.app.qr_contract import PUBLIC_ID
         config = load_config(self.config)
@@ -131,6 +172,8 @@ class Scanner:
             return self._from_database(code.upper(), config)
         status, public_id, legacy = validate_payload(code, hostname=config["inspection"]["qr_hostname"])
         if status != STATUS_VALID:
+            if code and (scanned or code in (self._places() or {})):
+                return self._printed_label(code, config)
             return problem(BAD_CODE, code[:60])
         if public_id:
             return self._from_database(public_id, config)
@@ -212,6 +255,8 @@ class Scanner:
             self.error = ""
         elif name == "order_clear":
             self.order = None
+        elif name == "order_assign":
+            return self.assign(body.get("code"), body.get("place"))
         else:
             texts = [body.get(k, "") for k in ("code", "username", "password")]
             if not all(isinstance(t, str) and len(t) <= 300 for t in texts):
@@ -230,4 +275,4 @@ class Scanner:
                              "seen": self.seen}, "order": self.order}
 
 
-ACTIONS = ("scan_start", "scan_stop", "order_clear", "order_lookup", "order_login")
+ACTIONS = ("scan_start", "scan_stop", "order_clear", "order_lookup", "order_login", "order_assign")
