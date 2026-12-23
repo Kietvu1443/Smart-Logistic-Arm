@@ -30,7 +30,9 @@ Dùng được cả khi chưa cắm tay máy.
 - Nhãn `P001|HN`: vùng thả lấy từ `config.yaml`, không cần cơ sở dữ liệu.
 - Nhãn `PKG-...`: cần cơ sở dữ liệu đang chạy (xem `backend/README.md`) và đăng nhập một lần. Phiên đăng nhập mất khi đóng chương trình.
 - Trang dùng camera USB đầu tiên của máy, bỏ qua camera ảo. Camera tự tắt sau 5 giây khi rời màn quét.
-- Đo tỉ lệ đọc: xem đầu tệp `tests/hmi2_qr_webcam.py`.
+- Khung hình được đọc ở 2560x1440 nếu camera cho phép. Một mã chỉ được nhận khi đọc giống nhau ở 2 khung hình.
+- In nhãn mới: chọn mức sửa lỗi Q. Bề rộng mã nên từ 1/15 bề rộng vùng camera nhìn thấy, ví dụ nhìn thấy 40 cm thì in mã khoảng 27 mm.
+- Đo tỉ lệ đọc: chạy `.venv\Scripts\python.exe tests\hmi2_qr_webcam.py`. Lệnh này lưu khung hình gốc vào `dist\qr-test\khung-hinh` trên máy này; xóa thư mục đó khi không cần nữa.
 
 ## Cân
 Cân HX711 nối chung bo mạch với tay máy: DT vào chân 15, SCK vào chân 16, GND vào GND, **VCC vào 3V3, không cắm 5V**. Không cần bật tay máy.

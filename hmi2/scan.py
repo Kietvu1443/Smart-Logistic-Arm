@@ -17,6 +17,7 @@ from config import load_config
 
 WORKER = [sys.executable, str(Path(__file__).with_name("camera_worker.py"))]
 UNWATCHED_S = 5   # trang không xin hình nữa thì tắt camera
+CLOSE_S = 2       # chờ camera tự đóng, để nó trả lại phơi sáng tự động
 FROZEN_S = 15     # camera không ra hình mới thì coi là treo
 GONE_S = 1        # nhãn vừa đọc phải rời khung hình chừng này mới được đọc lại
 
@@ -46,7 +47,7 @@ class Scanner:
         self.worker, self.config = worker, config
         self.lock = threading.RLock()
         self.process = None
-        self.frame = b""
+        self.frame, self.size = b"", ""
         self.error, self.seen, self.order = "", "none", None
         self.paused = False
         self.asked = self.heard = 0.0
@@ -61,7 +62,7 @@ class Scanner:
             if self.process:
                 return
             self.frame = b""
-            self.process = subprocess.Popen(self.worker, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            self.process = subprocess.Popen(self.worker, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             for job in (self._read, self._watch):
                 threading.Thread(target=job, args=(self.process,), daemon=True).start()
 
@@ -72,8 +73,12 @@ class Scanner:
                 return
             process, self.process = self.process, None
             self.error, self.frame = error and CAMERA_ERRORS[error], b""
-        process.kill()
-        process.wait()
+        process.stdin.close()
+        try:
+            process.wait(CLOSE_S)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
 
     def _watch(self, process):
         while self.process is process:
@@ -106,7 +111,7 @@ class Scanner:
             if self.process is not process:
                 return False
             now = self.heard = time.monotonic()
-            self.frame, self.seen = frame, info["seen"]
+            self.frame, self.seen, self.size = frame, info["seen"], info["size"]
             if info["seen"] != "valid":
                 return False
             repeated = info["text"] == self.last_text and now - self.last_seen < GONE_S
