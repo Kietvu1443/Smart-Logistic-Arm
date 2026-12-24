@@ -116,6 +116,18 @@ int main(int argc, char **argv) {
       in >> hal.scale;
     } else if (op == "raw") {
       in >> hal.raw;
+    } else if (op == "nvs") {  // nạp nguyên bộ cài đặt đọc từ bo thật, dạng hex
+      std::string hex;
+      in >> hex;
+      if (hex.size() != 2 * sizeof hal.nvs) return 1;
+      for (size_t i = 0; i < sizeof hal.nvs; i++) ((uint8_t *)&hal.nvs)[i] = (uint8_t)std::stoi(hex.substr(2 * i, 2), nullptr, 16);
+    } else if (op == "nvs2") {  // như trên, bản lưu cũ của phần mềm 2.3
+      std::string hex;
+      in >> hex;
+      CalV2 old;
+      if (hex.size() != 2 * sizeof old) return 1;
+      for (size_t i = 0; i < sizeof old; i++) ((uint8_t *)&old)[i] = (uint8_t)std::stoi(hex.substr(2 * i, 2), nullptr, 16);
+      hal.nvs = upgradeCal(old);
     } else if (op == "boot") {
       boot();
     }

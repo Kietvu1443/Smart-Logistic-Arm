@@ -1,5 +1,6 @@
 """HMI 2.0: hai tay máy trên cùng bo mạch, chạy với board giả và với arm_logic.h thật."""
 import json
+import struct
 import subprocess
 import threading
 
@@ -517,3 +518,79 @@ def test_server_drives_two_real_firmware_arms(two, tmp_path):
         assert app.status["on"] == app.second.status["on"] == 0
     finally:
         app.close()
+
+
+# ---------- cài đặt có sẵn trên bo của tay 1, khớp Xoay 270 độ ----------
+# NVS "cal" đọc từ bản sao lưu flash ngày 2026-12-24 (phần mềm 2.4.0)
+BOARD_CAL = ("0300" + "e803" * 6 + "d007" * 6 + "0000" * 6 + "b400b400b400b4000e015000" + "68005100b40036005e005000"
+             + "000102030405" + "00" * 6 + "01" * 6)
+
+
+def test_the_settings_already_on_the_board_are_kept(two):
+    two.do("nvs " + BOARD_CAL)
+    two.do("boot")
+    assert two.cal == {"map": [0, 1, 2, 3, 4, 5], "min": [0] * 6, "max": [180, 180, 180, 180, 270, 80], "home": [104, 81, 180, 54, 94, 80],
+                       "pmin": [1000] * 6, "pmax": [2000] * 6, "inv": [0] * 6, "done": [1] * 6}
+    assert json.loads(two.send("A2:GETCAL").split("CAL:")[1])["done"] == [0] * 4
+
+
+def test_settings_from_firmware_2_3_are_upgraded(two):
+    old = struct.pack("<13H36B", 2, *[1000] * 6, *[2000] * 6, *range(6), *[0] * 5, 70, *[180] * 5, 105, 95, 90, 180, 54, 82, 90, *[0] * 6, *[1] * 6)
+    two.do("nvs2 " + old.hex())
+    two.do("boot")
+    assert two.cal["home"] == [95, 90, 180, 54, 82, 90] and two.cal["max"] == [180] * 5 + [105] and two.cal["done"] == [1] * 6
+
+
+def test_only_wrist_roll_of_arm_1_reaches_270(two):
+    two.do("nvs " + BOARD_CAL)
+    two.do("boot")
+    assert two.send("A2:SAFE") == "A2:OK"
+    arm_on(two, "", two.cal["home"])
+    assert two.send("SERVO:4:271") == "ERR:LIMIT" and two.send("RUN:104,81,180,54,270,80") == "OK"
+    lines = two.run(4000)
+    assert pulses(lines)[-1] == (4, 512) and max(ticks for _, ticks in pulses(lines)) == 512  # 2500 µs
+    assert two.status["a"][4] == 270
+    assert two.send("SETCAL:4:0:271:94:1000:2000:0:1") == "ERR:BADNUM"
+    assert two.send("SETCAL:4:0:270:94:1000:2100:0:1") == "ERR:BADNUM"  # sẽ vượt 2500 µs
+    for joint in (0, 1, 2, 3, 5):
+        assert two.send(f"SETCAL:{joint}:0:181:80:1000:2000:0:1") == "ERR:BADNUM"
+    for joint in range(4):
+        assert two.send(f"A2:SETCAL:{joint}:0:181:80:1000:2000:0:1") == "A2:ERR:BADNUM"
+    fake = FakeBoard("GIA-HAI-TAY")
+    for command in ("SETCAL:4:0:271:94:1000:2000:0:1", "SETCAL:4:0:270:94:1000:2100:0:1", "SETCAL:4:0:270:94:1000:2000:0:1",
+                    "SETCAL:4:0:270:94:1000:2000:1:1", "SETCAL:0:0:181:80:1000:2000:0:1", "A2:SETCAL:0:0:181:80:1000:2000:0:1"):
+        fake.write(b"@7 " + command.encode() + b"\n")
+        assert fake.read(1000).decode().strip() == two.send("@7 " + command), command
+
+
+def test_server_accepts_270_only_for_wrist_roll_of_arm_1(both):
+    values = {"min": 0, "home": 82, "pmin": 1000, "pmax": 2000, "inv": False}
+    do(both, "cal", joint=4, max=270, **values)
+    do(both, "servo", joint=4, angle=200)
+    still(both)
+    assert both.status["a"][4] == 200
+    refuse(both, "cal", "tới 225", joint=4, max=270, **{**values, "pmax": 2125, "pmin": 625})
+    refuse(both, "cal", "đến 180", joint=3, max=181, **values)
+    refuse(both.second, "cal", "đến 180", joint=2, max=181, **{**values, "home": 90})
+    do(both, "seq_import", name="x", steps=[[90, 90, 90, 90, 270, 90]])
+    refuse(both.second, "seq_import", "đến 180", name="x", steps=[[90, 90, 90, 181]])
+
+
+def test_server_still_works_with_the_one_arm_firmware_on_the_board(hmi, bench, monkeypatch):
+    original = FakeBoard._command
+
+    def old(self, command):
+        if command == "HELLO":
+            return "HELLO:HMI2:2.4.0"
+        reply = original(self, command)
+        if command == "STATUS":
+            status = json.loads(reply[7:])
+            return "STATUS:" + json.dumps({k: v for k, v in status.items() if k not in ("two", "rest", "safe")})
+        return reply
+    monkeypatch.setattr(FakeBoard, "_command", old)
+    assert connect(hmi) and hmi.fw == "2.4.0" and hmi.snapshot()["old_fw"]
+    do(hmi, "power")
+    do(hmi, "set_home")
+    do(hmi, "stop")
+    do(hmi, "off")
+    assert not any("A2" in c or "REST" in c or "A1" in c for c in sent(bench))

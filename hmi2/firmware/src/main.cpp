@@ -122,7 +122,10 @@ Arm arm(hal), arm2(hal2, true);
 
 Cal loadCal(Preferences &store, const char *key) {
   Cal cal = {};
-  if (store.getBytesLength(key) == sizeof cal) store.getBytes(key, &cal, sizeof cal);
+  CalV2 old = {};
+  const size_t size = store.getBytesLength(key);
+  if (size == sizeof cal) store.getBytes(key, &cal, sizeof cal);
+  else if (size == sizeof old && store.getBytes(key, &old, sizeof old) == sizeof old) cal = upgradeCal(old);
   return cal;
 }
 

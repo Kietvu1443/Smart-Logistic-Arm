@@ -22,17 +22,49 @@ constexpr float kMaxSpeed[kJoints] = {80, 45, 45, 70, 100, 55};  // độ/giây
 constexpr float kMaxSpeed2[kJoints] = {60, 45, 45, 55};  // tay 2: MG996R và kẹp MG90S, chưa đo trên máy thật
 constexpr float kSnapSpeed = 300;  // độ/giây, ước lượng để chờ khớp chạy thẳng tới nơi; servo không báo vị trí thật
 
+constexpr int kMaxAngle[kJoints] = {180, 180, 180, 180, 270, 180};  // Xoay dùng servo 270 độ. Tay 2 chỉ dùng 4 số đầu
+constexpr int kPulseLow = 500, kPulseHigh = 2500;  // micro giây, không khớp nào được phát ngoài khoảng này
+
+// pmin..pmax luôn ứng với góc 0..180. Góc trên 180 đi tiếp cùng tỉ lệ, nên góc đã dạy không đổi vị trí.
 struct Cal {
   uint16_t version;
   uint16_t pmin[kJoints], pmax[kJoints];  // micro giây
-  uint8_t map[kJoints], low[kJoints], high[kJoints], home[kJoints], inv[kJoints];
+  uint16_t low[kJoints], high[kJoints], home[kJoints];
+  uint8_t map[kJoints], inv[kJoints];
   uint8_t done[kJoints];  // 0 chưa cài đặt, 1 đã cài, 2 đã cài và góc lớn là mở kẹp
 };
+
+// Bản lưu của phần mềm 2.3 trở về trước: góc chỉ có 8 bit.
+struct CalV2 {
+  uint16_t version;
+  uint16_t pmin[kJoints], pmax[kJoints];
+  uint8_t map[kJoints], low[kJoints], high[kJoints], home[kJoints], inv[kJoints];
+  uint8_t done[kJoints];
+};
+static_assert(sizeof(CalV2) != sizeof(Cal), "main.cpp phân biệt hai bản bằng kích thước");
+
+inline Cal upgradeCal(const CalV2 &old) {
+  Cal c;
+  memset(&c, 0, sizeof c);
+  if (old.version != 2) return c;  // version 0: validCal sẽ loại
+  c.version = 3;
+  for (int i = 0; i < kJoints; i++) {
+    c.pmin[i] = old.pmin[i];
+    c.pmax[i] = old.pmax[i];
+    c.low[i] = old.low[i];
+    c.high[i] = old.high[i];
+    c.home[i] = old.home[i];
+    c.map[i] = old.map[i];
+    c.inv[i] = old.inv[i];
+    c.done[i] = old.done[i];
+  }
+  return c;
+}
 
 inline Cal defaultCal() {
   Cal c;
   memset(&c, 0, sizeof c);
-  c.version = 2;
+  c.version = 3;
   const uint8_t home[kJoints] = {95, 90, 180, 54, 82, 90};
   for (int i = 0; i < kJoints; i++) {
     c.pmin[i] = 1000;
@@ -57,11 +89,18 @@ inline Cal defaultCal2() {
   return c;
 }
 
+// Xung ở góc a có nằm trong khoảng cho phép không. Nhân 180 để tính bằng số nguyên.
+inline bool safePulse(const Cal &c, int j, int a) {
+  const int32_t us180 = c.pmin[j] * 180 + (c.inv[j] ? 180 - a : a) * (c.pmax[j] - c.pmin[j]);
+  return us180 >= kPulseLow * 180 && us180 <= kPulseHigh * 180;
+}
+
 inline bool validCal(const Cal &c, int joints = kJoints) {
-  if (c.version != 2) return false;
+  if (c.version != 3) return false;
   for (int i = 0; i < joints; i++) {
-    if (c.map[i] > 15 || c.high[i] > 180 || c.low[i] >= c.high[i] || c.home[i] < c.low[i] || c.home[i] > c.high[i] ||
-        c.pmin[i] < 500 || c.pmax[i] > 2500 || c.pmin[i] >= c.pmax[i] || c.inv[i] > 1 || c.done[i] > 2)
+    if (c.map[i] > 15 || c.high[i] > kMaxAngle[i] || c.low[i] >= c.high[i] || c.home[i] < c.low[i] || c.home[i] > c.high[i] ||
+        c.pmin[i] < kPulseLow || c.pmax[i] > kPulseHigh || c.pmin[i] >= c.pmax[i] || c.inv[i] > 1 || c.done[i] > 2 ||
+        !safePulse(c, i, c.low[i]) || !safePulse(c, i, c.high[i]))
       return false;
     for (int k = 0; k < i; k++)
       if (c.map[k] == c.map[i]) return false;
@@ -360,7 +399,7 @@ class Arm {
   Weigher scale_;
   bool on_ = false, moving_ = false, live_[kJoints] = {};
   float angle_[kJoints] = {}, from_[kJoints] = {}, goal_[kJoints] = {};
-  uint8_t steps_[kMaxSteps][kJoints];
+  uint16_t steps_[kMaxSteps][kJoints];
   int step_ = 0, stepCount_ = 0;
   uint32_t lastRx_ = 0, frameAt_ = 0, moveAt_ = 0;
   float moveMs_ = 0;
@@ -453,7 +492,7 @@ class Arm {
 
   // Một khớp tới một góc, các khớp khác đứng yên.
   void singleStep(int index, int joint, int goal) {
-    for (int i = 0; i < joints_; i++) steps_[index][i] = (uint8_t)lroundf(angle_[i]);
+    for (int i = 0; i < joints_; i++) steps_[index][i] = (uint16_t)lroundf(angle_[i]);
     steps_[index][joint] = goal;
   }
 
@@ -546,7 +585,7 @@ class Arm {
     if (!strcmp(c, "GETCAL")) return calText();
     if (!strcmp(c, "CHANNELS")) return channels();
     if (second_ && (after(c, "HELLO") || after(c, "SCALE") || after(c, "BELT:"))) return "ERR:BADCMD";
-    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.3.0";
+    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.5.0";
     if (!strcmp(c, "SCALE")) return scaleText();
     if (!strcmp(c, "SCALE:ZERO")) return scale_.zero();
     if ((p = after(c, "SCALE:CAL:"))) {
@@ -566,7 +605,7 @@ class Arm {
     }
     if (!strcmp(c, "HOME")) {
       if (const char *why = motionReady(-1, false)) return why;
-      memcpy(steps_[0], cal_.home, kJoints);
+      memcpy(steps_[0], cal_.home, sizeof steps_[0]);
       startSteps(1, now);
       return "OK";
     }
@@ -707,7 +746,7 @@ class Arm {
     for (int i = 0; i < 8; i++)
       if (!number(p, i < 7 ? ':' : 0, v[i])) return "ERR:BADNUM";
     const int j = v[0];
-    if (j >= joints_ || v[1] > 180 || v[2] > 180 || v[3] > 180 || v[6] > 1 || v[7] > 2) return "ERR:BADNUM";
+    if (j >= joints_ || v[1] > kMaxAngle[j] || v[2] > kMaxAngle[j] || v[3] > kMaxAngle[j] || v[6] > 1 || v[7] > 2) return "ERR:BADNUM";
     Cal next = cal_;
     next.low[j] = v[1];
     next.high[j] = v[2];

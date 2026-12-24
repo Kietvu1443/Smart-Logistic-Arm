@@ -33,6 +33,8 @@ MARGIN = 3           # giới hạn lưu cách điểm chạm chừng này độ
 SMALL_FIRST = 5      # phải nhích 1 độ mấy lần rồi mới được nhích 3 độ
 HOLD_S = 8           # giữ gần cuối hành trình lâu hơn thì tự lùi lại
 BACK_OFF = 5
+MAX_ANGLE = [180, 180, 180, 180, 270, 180]  # Xoay dùng servo 270 độ; phải khớp kMaxAngle trong arm_logic.h
+PULSE_LOW, PULSE_HIGH = 500, 2500  # µs, bo mạch không phát ngoài khoảng này
 GRIP_RANGE = (70, 105)  # khoảng khởi điểm của kẹp, chưa kiểm chứng trên tay máy
 
 LOST = "Mất kết nối với bo mạch. Kiểm tra cáp USB. Nếu tay máy còn cứng, ngắt công tắc nguồn servo."
@@ -84,6 +86,12 @@ def integer(value, low, high, name):
     if type(value) is not int or not low <= value <= high:
         raise Refused(f"{name} phải là số nguyên từ {low} đến {high}.")
     return value
+
+
+def top_angle(joint, pmin, pmax, inv):
+    """Góc lớn nhất khớp này tới được mà xung vẫn trong 500-2500 µs. pmin..pmax ứng với góc 0..180."""
+    room = pmin - PULSE_LOW if inv else PULSE_HIGH - pmax
+    return min(MAX_ANGLE[joint], 180 + room * 180 // (pmax - pmin))
 
 
 class Hmi:
@@ -268,7 +276,7 @@ class Hmi:
                 reply = self.call("HELLO", 0.7)
             except Refused:
                 continue
-            if reply.startswith("HELLO:HMI2:2.3"):
+            if re.match(r"HELLO:HMI2:2\.[45]\.", reply):
                 self._read_cal()
                 self._refresh()
                 self.fw = reply[11:]
@@ -596,7 +604,7 @@ class Hmi:
         joint = setup["joint"]
         self._speed(SLOW, gen)
         self.call("STATUS", gen=gen)
-        low, high = GRIP_RANGE if joint == self.grip else (0, 180)
+        low, high = GRIP_RANGE if joint == self.grip else (0, top_angle(joint, *(self.cal[k][joint] for k in ("pmin", "pmax", "inv"))))
         if self.status["j"][joint]:  # làm lại một khớp đang bật
             low, high = min(low, self.status["a"][joint]), max(high, self.status["a"][joint])
         self._save_cal(joint, gen, min=low, max=high, home=min(high, max(low, self.cal["home"][joint])), done=0)
@@ -773,8 +781,8 @@ class Hmi:
 
     def do_cal(self, body, gen):
         joint = self._joint(body)
-        low = integer(body.get("min"), 0, 180, "Góc nhỏ nhất")
-        high = integer(body.get("max"), 0, 180, "Góc lớn nhất")
+        low = integer(body.get("min"), 0, MAX_ANGLE[joint], "Góc nhỏ nhất")
+        high = integer(body.get("max"), 0, MAX_ANGLE[joint], "Góc lớn nhất")
         if low >= high:
             raise Refused("Góc nhỏ nhất phải nhỏ hơn góc lớn nhất.")
         values = [low, high, integer(body.get("home"), low, high, "Home"),
@@ -782,6 +790,9 @@ class Hmi:
                   integer(body.get("pmax"), 500, 2500, "Xung lớn nhất"), int(body.get("inv") is True)]
         if values[3] >= values[4]:
             raise Refused("Xung nhỏ nhất phải nhỏ hơn xung lớn nhất.")
+        top = top_angle(joint, *values[3:])
+        if high > top:
+            raise Refused(f"Với xung và chiều này, góc lớn nhất chỉ được tới {top}, để xung không vượt {PULSE_LOW}-{PULSE_HIGH} µs.")
         change = dict(zip(("min", "max", "home", "pmin", "pmax", "inv"), values))
         if any(change[k] != self.cal[k][joint] for k in ("pmin", "pmax", "inv")):
             change["done"] = 0  # cùng một góc nay là vị trí khác, nên phải tìm lại giới hạn
@@ -820,8 +831,8 @@ class Hmi:
                 if not isinstance(item["name"], str) or not all(len(step) == self.n for step in item["steps"]):
                     raise ValueError
                 for step in item["steps"]:
-                    for angle in step:
-                        integer(angle, 0, 180, "Góc")
+                    for joint, angle in enumerate(step):
+                        integer(angle, 0, MAX_ANGLE[joint], "Góc")
             self.speed = integer(data["speed"], 25, 100, "Tốc độ")
             self.pause = integer(data["pause"], 0, 3000, "Thời gian nghỉ")
             smooth = [integer(v, 0, 1, "Chạy mượt") for v in data.get("smooth", self.smooth)]  # file cũ chưa có mục này
@@ -874,7 +885,7 @@ class Hmi:
             raise Refused(f"File không đúng định dạng. Cần \"steps\" gồm 1 đến {MAX_STEPS} bước, mỗi bước {self.n} góc.")
         for number, step in enumerate(steps, 1):
             for joint, angle in enumerate(step):
-                integer(angle, 0, 180, f"Bước {number}, góc {self.names[joint]}")
+                integer(angle, 0, MAX_ANGLE[joint], f"Bước {number}, góc {self.names[joint]}")
         base = (name.strip() if isinstance(name, str) else "")[:30].strip() or "Kịch bản"
         name = next(n for n in [base] + [f"{base[:26]} {k}" for k in range(2, MAX_SEQUENCES + 2)] if n not in names)
         self._store(self.sequences + [{"name": name, "steps": steps}])
@@ -916,7 +927,7 @@ class Hmi:
         angles = body.get("angles")
         if not isinstance(angles, list) or len(angles) != self.n:
             raise Refused(f"Cần đủ {self.n} góc.")
-        low, high = (self.cal["min"], self.cal["max"]) if self.cal else ([0] * self.n, [180] * self.n)
+        low, high = (self.cal["min"], self.cal["max"]) if self.cal else ([0] * self.n, MAX_ANGLE)
         angles = [integer(a, low[j], high[j], f"Góc {self.names[j]}") for j, a in enumerate(angles)]
 
         def change(steps):

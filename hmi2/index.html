@@ -515,7 +515,7 @@ const calRows = NAMES.map((name, j) => {
     f[k] = make("input", { type: k === "inv" ? "checkbox" : "number", ariaLabel: `${name} ${k}` });
     f[k].oninput = () => { row.dirty = true; render(); };
   }
-  f.inv.onchange = () => { [f.min.value, f.max.value, f.home.value] = [180 - f.max.value, 180 - f.min.value, 180 - f.home.value]; };
+  f.inv.onchange = () => { [f.min.value, f.max.value, f.home.value] = [f.max.value, f.min.value, f.home.value].map(a => Math.max(0, 180 - a)); };
   row.save = make("button", { textContent: "Lưu", onclick: async () => {
     const v = Object.fromEntries(CAL_KEYS.map(k => [k, k === "inv" ? f.inv.checked : f[k].value === "" ? null : Number(f[k].value)]));
     const cuts = v.pmin !== state.cal.pmin[j] || v.pmax !== state.cal.pmax[j] || v.inv !== !!state.cal.inv[j];
