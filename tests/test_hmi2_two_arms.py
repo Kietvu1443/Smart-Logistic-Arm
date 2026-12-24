@@ -1,8 +1,12 @@
-"""HMI 2.0: hai tay máy trên cùng bo mạch, chạy với board giả."""
+"""HMI 2.0: hai tay máy trên cùng bo mạch, chạy với board giả và với arm_logic.h thật."""
 import json
+import subprocess
+import threading
 
 import pytest
 
+from tests.hmi2_fake_board import FakeBoard
+from tests.test_hmi2_firmware import Board, SimSerial, board, exe, pulses  # noqa: F401 (fixture)
 from tests.test_hmi2_server import bench, connect, do, hmi, quick, refuse, sent, wait  # noqa: F401 (fixture)
 
 
@@ -132,3 +136,376 @@ def test_without_the_second_board_arm_1_is_unchanged_and_arm_2_says_what_to_chec
     do(hmi, "power")
     do(hmi, "off")
     assert not hmi.snapshot()["two"] and sent(bench)[-1] == "OFF"
+
+
+# ---------- logic firmware thật ----------
+class TwoBoard(Board):
+    def __init__(self, exe, boards="two"):
+        self.process = subprocess.Popen([exe, boards], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        self.boot = self._read()
+
+
+@pytest.fixture
+def two(exe):
+    """Bo mạch có cả hai mạch servo."""
+    b = TwoBoard(exe)
+    yield b
+    b.close()
+
+
+@pytest.fixture
+def only2(exe):
+    """Mạch servo của tay 1 không trả lời."""
+    b = TwoBoard(exe, "only2")
+    yield b
+    b.close()
+
+
+HOME_1, HOME_2 = [95, 90, 180, 54, 82, 90], [90, 90, 90, 90]
+
+
+def arm_on(board, prefix, home):
+    assert board.send(prefix + "ENABLE") == prefix + "OK"
+    for joint, angle in enumerate(home):
+        assert board.send(f"{prefix}SERVO:{joint}:{angle}:ON") == prefix + "OK"
+
+
+def both_at_rest(board):
+    """Bật tay 1 khi tay 2 đã được xác nhận an toàn, rồi bật tay 2 khi tay 1 ở tư thế nghỉ."""
+    assert board.send("A2:SAFE") == "A2:OK"
+    arm_on(board, "", HOME_1)
+    assert board.send("REST:1") == "OK"
+    arm_on(board, "A2:", HOME_2)
+    assert board.send("A2:REST:1") == "A2:OK"
+
+
+def two_status(board, prefix="A2:"):
+    return json.loads(board.send(prefix + "STATUS").split("STATUS:")[1])
+
+
+def test_two_arms_send_no_pulse_at_boot_and_refuse_until_the_other_is_safe(two):
+    assert not [line for line in two.boot + two.run(1000) if line.startswith("P")]
+    assert two.status["two"] == 1
+    assert two.send("ENABLE") == "ERR:OTHER" and two.send("A2:ENABLE") == "A2:ERR:OTHER"
+    both_at_rest(two)
+    assert two.send("SAFE") == "ERR:ON"  # đang bật thì không được khai là an toàn
+
+
+def test_only_one_arm_moves_and_only_while_the_other_is_at_its_taught_rest(two):
+    both_at_rest(two)
+    assert two.send("SERVO:0:60") == "OK"
+    assert two.send("A2:SERVO:0:60") == "A2:ERR:BUSY"
+    two.run(3000)
+    lines = two.do("> A2:SERVO:0:60") + two.do("> A2:HOME") + two.do("> A2:RUN:80,80,80,80") + two.do("> A2:TEST:1")
+    assert [line for line in lines if line.startswith("<")] == ["< A2:ERR:OTHER"] * 4 and not any(line.startswith("P") for line in lines)
+    assert two.send("HOME") == "OK"
+    two.run(3000)
+    assert two.send("A2:SERVO:0:60") == "A2:OK"
+    lines = two.run(3000)
+    assert any(line.startswith("P2 0 ") for line in lines) and not pulses(lines)
+    assert two_status(two)["a"] == [60, 90, 90, 90]
+    assert two.send("SERVO:0:60") == "ERR:OTHER"
+
+
+def test_rest_must_be_taught_again_after_home_changes_or_reboot(two):
+    both_at_rest(two)
+    assert two.send("A2:SETCAL:0:0:180:90:1000:2000:0:1") == "A2:OK" and two.send("SERVO:0:94") == "OK"  # Home giữ nguyên
+    two.run(1000)
+    two.send("HOME")
+    two.run(1000)
+    assert two.send("A2:SETCAL:0:0:180:91:1000:2000:0:1") == "A2:OK"
+    assert two.send("SERVO:0:60") == "ERR:OTHER"
+    two.do("boot")
+    assert two_status(two)["rest"] == two_status(two)["safe"] == two.status["rest"] == 0
+
+
+@pytest.mark.parametrize("command", ["STOP", "A2:STOP"])
+def test_stop_holds_whichever_arm_is_moving(two, command):
+    both_at_rest(two)
+    for move, prefix in (("A2:SERVO:0:20", "A2:"), ("SERVO:0:20", "")):
+        two.send("A2:HOME")
+        two.run(3000)
+        assert two.send(move).endswith("OK")
+        two.run(500)
+        two.send(command)
+        status = two_status(two, prefix)
+        assert status["busy"] == 0 and all(status["j"]) and 20 < status["a"][0] < 90 + 5
+        assert not [line for line in two.run(1000) if line.startswith("P")]
+
+
+def test_off_cuts_both_and_one_broken_bus_never_blocks_the_other(two):
+    both_at_rest(two)
+    lines = two.do("> OFF")
+    assert "ALLOFF" in lines and "ALLOFF2" in lines and lines[-1] == "< OK"
+    for broken, code in (("fail", "PCA"), ("fail2", "PCA2")):
+        both_at_rest(two)
+        two.do(f"{broken} off 1")
+        lines = two.do("> OFF")
+        assert lines[-1] == f"< ERR:{code}"
+        first, second = two.status["on"], two_status(two)["on"]
+        assert (first, second) == ((1, 0) if broken == "fail" else (0, 1))  # chỉ tay hỏng còn báo bật
+        two.do(f"{broken} off 0")
+        assert two.send("OFF") == "OK"
+
+
+def test_a_bus_that_dies_while_moving_cuts_that_arm_and_locks_the_other_until_confirmed(two):
+    both_at_rest(two)
+    two.send("A2:SERVO:0:20")
+    two.do("fail2 pulse 1")
+    two.do("fail2 off 1")
+    lines = two.run(500)
+    assert "< EVT:PCA2" in lines and "< EVT:PCA" not in lines
+    assert two.status["j"] == [1] * 6 and two.send("SERVO:0:60") == "ERR:OTHER"
+    assert two.send("A2:SAFE") == "A2:OK"  # người dùng đã ngắt nguồn tay 2 và nhìn tận nơi
+    assert two.send("SERVO:0:60") == "OK"
+    two.run(3000)
+    assert two.send("OFF") == "OK" and two.status["on"] == 0
+
+
+def test_cutting_one_arm_stops_the_other_and_leaves_its_servos_holding(two):
+    both_at_rest(two)
+    two.send("SERVO:0:20")
+    two.run(300)
+    lines = two.do("> A2:OFF")
+    assert "ALLOFF2" in lines and "ALLOFF" not in lines
+    status = two.status
+    assert status["busy"] == 0 and status["j"] == [1] * 6
+    assert two.send("HOME") == "ERR:OTHER" and two.send("A2:SAFE") == "A2:OK" and two.send("HOME") == "OK"
+    two.run(3000)
+    lines = two.do("> A1:OFF")
+    assert "ALLOFF" in lines and "ALLOFF2" not in lines
+
+
+def test_arm_1_works_alone_without_the_second_board(board):
+    assert board.status["two"] == 0
+    assert board.send("SAFE") == "OK" and board.send("A2:ENABLE") == "A2:ERR:PCA"
+    board.all_on()
+    assert board.send("SERVO:0:60") == "OK"
+    board.run(3000)
+    assert board.status["a"][0] == 60 and board.send("A2:STOP") == "A2:OK" and board.send("OFF") == "OK"
+
+
+def test_arm_2_keeps_its_own_calibration_and_has_four_joints(two):
+    before = two.cal
+    assert "SAVED2" in two.do("> A2:SETCAL:3:75:100:80:1000:2000:0:1")
+    assert two.cal == before
+    two.do("boot")
+    cal = json.loads(two.send("A2:GETCAL").split("CAL:")[1])
+    assert cal["map"] == [0, 1, 2, 3] and (cal["min"][3], cal["max"][3], cal["home"][3]) == (75, 100, 80)
+    both_at_rest(two)  # RUN chỉ được đọc khi tay đang bật, giống tay 1
+    for bad in ("SERVO:4:90", "SETMAP:0,1,2,3,4,5", "SMOOTH:1,1,1,1,1,1", "RUN:90,90,90,90,90,90"):
+        assert two.send("A2:" + bad) == "A2:ERR:BADNUM", bad
+    for shared in ("HELLO", "SCALE", "BELT:START"):
+        assert two.send("A2:" + shared) == "A2:ERR:BADCMD"
+
+
+def test_silence_stops_arm_2(two):
+    both_at_rest(two)
+    two.send("A2:SPEED:25")
+    two.send("A2:SERVO:0:0")
+    assert "< EVT:SILENT" in two.do("t 2500")
+    assert two_status(two)["busy"] == 0 and two_status(two)["j"] == [1] * 4
+
+
+def outputs(lines):
+    """Xung servo của cả hai tay."""
+    return [line for line in lines if line.startswith("P")]
+
+
+def belt_runs(board):
+    assert board.send("BELT:START") == "OK"
+    board.run(2000)
+    assert board.status["belt"]["run"] == 1 and board.status["belt"]["duty"] > 0
+
+
+@pytest.mark.parametrize("command", ["STOP", "A2:STOP"])
+def test_stop_also_stops_the_belt_while_an_arm_moves(two, command):
+    both_at_rest(two)
+    for prefix, home in (("", 95), ("A2:", 90)):
+        belt_runs(two)
+        assert two.send(prefix + "SERVO:0:20") == prefix + "OK"
+        two.run(500)
+        lines = two.do("> " + command)
+        assert "B 0 0" in lines and not outputs(lines)
+        assert outputs(two.run(1500)) == []
+        assert two.status["belt"]["run"] == two.status["belt"]["duty"] == 0
+        status = two_status(two, prefix)
+        assert status["busy"] == 0 and all(status["j"]) and 20 < status["a"][0] < home
+        assert all(two.status["j"]) and all(two_status(two)["j"])  # cả hai tay vẫn giữ
+        assert two.send(prefix + "HOME") == prefix + "OK"
+        two.run(4000)
+
+
+def test_stop_and_off_with_arm_2_board_missing(board):
+    board.all_on()
+    belt_runs(board)
+    board.send("SERVO:0:20")
+    board.run(500)
+    assert "B 0 0" in board.do("> STOP")
+    status = board.status
+    assert (status["busy"], status["belt"]["run"], status["j"]) == (0, 0, [1] * 6) and 20 < status["a"][0] < 95
+    belt_runs(board)
+    lines = board.do("> OFF")
+    assert "B 0 0" in lines and "ALLOFF" in lines and lines[-1] == "< OK" and board.status["on"] == 0
+
+
+def test_stop_and_off_with_arm_1_board_missing(only2):
+    assert only2.send("ENABLE") == "ERR:OTHER" and only2.send("A2:SAFE") == "A2:OK" and only2.send("ENABLE") == "ERR:PCA"
+    arm_on(only2, "A2:", HOME_2)
+    belt_runs(only2)
+    assert only2.send("A2:SERVO:0:20") == "A2:OK"
+    only2.run(500)
+    assert "B 0 0" in only2.do("> STOP")
+    status = two_status(only2)
+    assert (status["busy"], only2.status["belt"]["run"], status["j"]) == (0, 0, [1] * 4) and 20 < status["a"][0] < 90
+    belt_runs(only2)
+    lines = only2.do("> OFF")
+    assert "B 0 0" in lines and "ALLOFF2" in lines and lines[-1] == "< OK" and two_status(only2)["on"] == 0
+
+
+def test_nothing_resumes_after_a_reset(two):
+    both_at_rest(two)
+    belt_runs(two)
+    assert two.send("A2:RUN:80,80,80,80|60,60,60,80") == "A2:OK"
+    two.run(300)
+    lines = two.do("boot") + two.run(5000)
+    assert outputs(lines) == [] and [line for line in lines if line.startswith("B")] == ["B 0 0"]
+    assert two.status["on"] == two_status(two)["on"] == two.status["belt"]["run"] == 0
+    for command in ("SERVO:0:90:ON", "HOME", "A2:SERVO:0:90:ON", "A2:HOME", "A2:RUN:80,80,80,80"):
+        lines = two.do("> " + command)
+        assert lines[-1].endswith("ERR:OFF") and not outputs(lines)
+    assert two.send("A2:SAFE") == "A2:OK"
+    assert outputs(two.do("> ENABLE") + two.run(1000)) == []  # bật mạch mà chưa bật khớp thì vẫn chưa có xung
+    lines = two.do("> SERVO:0:95:ON")
+    assert [line.split()[0:2] for line in outputs(lines)] == [["P", "0"]]
+
+
+def test_fake_board_answers_like_the_firmware_with_two_arms(two):
+    fake = FakeBoard("GIA-HAI-MOI")
+    fake.read(1000)
+    two.do("t 100")
+    rest = [f"SERVO:{j}:{a}:ON" for j, a in enumerate(HOME_1)]
+    rest2 = [f"A2:SERVO:{j}:{a}:ON" for j, a in enumerate(HOME_2)]
+    for command in ["STATUS", "A2:STATUS", "A2:GETCAL", "ENABLE", "A2:ENABLE", "A2:HELLO", "A2:SCALE", "A2:BELT:START", "SAFE", "A2:SAFE",
+                    "A2:STATUS", "ENABLE", "SAFE", *rest, "A2:ENABLE", "REST:1", "A2:ENABLE", *rest2, "A2:REST:1", "STATUS", "A2:STATUS", "A2:CHANNELS",
+                    "SERVO:0:20", "A2:SERVO:0:20", "A2:ENABLE", "A2:SETCAL:0:0:180:80:1000:2000:0:1", "A2:SETMAP:3,2,1,0", "SCALE:CAL:500", "A2:STOP",
+                    "A2:SERVO:0:20", "A2:HOME", "A2:SERVO:4:20", "A2:SERVO:3:20", "A1:OFF", "A2:SERVO:0:20", "SAFE", "A2:SERVO:0:20", "STOP", "A2:SETCAL:0:0:180:80:1000:2000:0:1",
+                    "ENABLE", "OFF", "STATUS", "A2:STATUS", "A2:SMOOTH:1,1,1,0", "A2:SMOOTH:1,1,1,1,1,0", "A2:SETMAP:3,2,1,0", "A2:GETCAL", "A2:OFF", "A2:XYZ"]:
+        fake.write(b"@7 " + command.encode() + b"\n")
+        replies = [fake.read(1000).decode().strip(), two.send("@7 " + command)]
+        if "{" in replies[1]:
+            replies = [json.loads("{" + r.split("{", 1)[1]) for r in replies]
+            for reply in replies:
+                if "belt" in reply:
+                    reply["belt"].pop("rpm"), reply["belt"].pop("duty")
+        assert replies[0] == replies[1], command
+
+
+@pytest.mark.parametrize("prefix, home", [("", 95), ("A2:", 90)])
+def test_fake_board_and_firmware_reach_exactly_the_same_angle(two, prefix, home):
+    """Board giả từng dùng số khớp làm hệ số của đường cong, nên tay 2 đi 91 độ lại ra 89."""
+    now = [0.0]
+    fake = FakeBoard("GIA-HAI-TAY", clock=lambda: now[0])
+    fake.cal["done"] = [0] * 6
+
+    def both_boards(command):
+        fake.write(b"@7 " + command.encode() + b"\n")
+        return fake.read(1000).decode().strip(), two.send("@7 " + command)
+
+    def angles():
+        return [json.loads(r.split("STATUS:")[1])["a"] for r in both_boards(prefix + "STATUS")]
+    both_boards("SAFE" if prefix else "A2:SAFE")
+    both_boards(prefix + "ENABLE")
+    for joint, angle in enumerate(HOME_2 if prefix else HOME_1):
+        both_boards(f"{prefix}SERVO:{joint}:{angle}:ON")
+    for speed in (100, 25):
+        both_boards(f"{prefix}SPEED:{speed}")
+        for goal in (home + 1, home - 1, home - 40, home):
+            assert both_boards(f"{prefix}SERVO:0:{goal}") == (f"@7 {prefix}OK",) * 2
+            for _ in range(25):
+                now[0] += 0.2
+                two.do("t 200")
+                angles()
+            fake_angles, real = angles()
+            assert fake_angles[0] == real[0] == goal
+
+
+# ---------- máy chủ ----------
+@pytest.mark.parametrize("page", [1, 2])
+def test_stop_button_stops_belt_and_arm_from_either_page(both, page):
+    app = both if page == 1 else both.second
+    for arm in (both, both.second):
+        do(both, "belt", op="START")
+        do(arm, "servo", joint=0, angle=20)
+        do(app, "stop")
+        assert both.status["belt"]["run"] == 0 and not arm.status["busy"] and arm.status["a"][0] > 20
+        assert all(both.status["j"]) and all(both.second.status["j"])
+        do(arm, "home")
+        still(arm)
+
+
+def test_stop_cancels_the_joints_that_are_still_waiting_to_turn_on(hmi, bench, monkeypatch):
+    import server
+    connect(hmi, "GIA-HAI-TAY")
+    confirm(hmi, 1)
+    monkeypatch.setattr(server, "JOINT_GAP_S", 0.2)
+    result = []
+    worker = threading.Thread(target=lambda: result.append(hmi.second.act("power", {})))
+    worker.start()
+    wait(lambda: hmi.second.status["j"][1])
+    do(hmi, "stop")
+    worker.join(3)
+    assert result == [False] and hmi.second.status["j"][3] == 0
+
+
+def test_after_a_board_reset_the_server_turns_nothing_on(both):
+    do(both, "belt", op="START")
+    board = both.board
+    count = len(board.received)
+    board.reboot()
+    board.out += b"EVT:BOOT\n"
+    wait(lambda: both.status["on"] == 0 and both.second.status["on"] == 0)
+    wait(lambda: len(board.received) > count + 8)
+    assert all("STATUS" in line for line in board.received[count:])
+    assert both.status["belt"]["run"] == 0
+
+
+def test_arm_2_runs_when_arm_1_board_is_missing(hmi, bench):
+    board = bench.boards["GIA-HAI-TAY"]
+    board.broken = True
+    board.reboot()
+    connect(hmi, "GIA-HAI-TAY")
+    second = hmi.second
+    do(second, "power")
+    do(hmi, "belt", op="START")
+    do(second, "servo", joint=0, angle=20)
+    do(hmi, "stop")
+    assert not second.status["busy"] and hmi.status["belt"]["run"] == 0
+    do(hmi, "off")
+    assert second.status["on"] == 0
+
+
+def test_server_drives_two_real_firmware_arms(two, tmp_path):
+    """Nút bấm -> máy chủ -> arm_logic.h thật."""
+    import server
+    app = server.Hmi(tmp_path, lambda port: SimSerial(two), lambda: [{"device": "COM9", "description": "", "arm": True}])
+    try:
+        do(app, "start")
+        for arm in (app, app.second):
+            confirm(app, 3 - arm.number)
+            do(arm, "setup_skip")
+            if arm is app.second:
+                do(app, "power")
+                do(app, "set_home")
+            do(arm, "power")
+            do(arm, "set_home")
+            do(arm, "nudge", joint=0, delta=1)
+            do(arm, "home")
+            still(arm)
+            if arm is app:
+                do(app, "off")
+        assert app.snapshot()["at_home"] and app.second.snapshot()["at_home"]
+        do(app, "off")
+        assert app.status["on"] == app.second.status["on"] == 0
+    finally:
+        app.close()

@@ -1,7 +1,8 @@
 // Chạy arm_logic.h thật trên PC. Đọc lệnh từ stdin, in kết quả, kết thúc mỗi lượt bằng ".".
 //   > dòng UART | t mili giây | fail off|start|pulse|save|read 0|1 | jam 0|1 | obj 0|1 | boot
 //   scale ok|off|stuck | raw số đếm của HX711 | fail2 ... như fail, cho tay 2
-// Chạy với tham số "two" thì có mạch của tay 2; xung của nó in là "P2".
+// Tham số "two": có cả hai mạch servo. "only2": chỉ có mạch của tay 2. Không có tham số: chỉ có mạch của tay 1.
+// xung của nó in là "P2".
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -71,14 +72,16 @@ struct SimHal : Hal {
 int main(int argc, char **argv) {
   SimHal hal, hal2;
   hal2.second = true;
-  hal2.present = argc > 1 && std::string(argv[1]) == "two";
+  const std::string boards = argc > 1 ? argv[1] : "";
+  hal.present = boards != "only2";
+  hal2.present = boards != "";
   std::unique_ptr<Arm> arm, arm2;
   auto boot = [&] {
     arm.reset(new Arm(hal));
     arm2.reset(new Arm(hal2, true));
     arm->pair(*arm2);
     arm2->begin(hal2.nvs, 0, hal.now, hal2.present && !hal2.failOff);
-    arm->begin(hal.nvs, hal.nvsScale, hal.now);
+    arm->begin(hal.nvs, hal.nvsScale, hal.now, hal.present && !hal.failOff);
   };
   boot();
   puts(".");

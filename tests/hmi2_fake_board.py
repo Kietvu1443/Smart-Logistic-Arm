@@ -54,13 +54,16 @@ class FakeBoard:
                         "pmin": [1000] * 4, "pmax": [2000] * 4, "inv": [0] * 4, "done": [int(scenario != "GIA-HAI-MOI")] * 4}
         self.object = False
         self.unplugged = False
-        self.other = first or (FakeBoard(scenario, clock, self) if scenario.startswith("GIA-HAI") else None)
+        self.other = first or FakeBoard(scenario, clock, self)
+        if first:
+            self.broken = not scenario.startswith("GIA-HAI")  # không cắm mạch của tay 2
         self.scale_health, self.factor, self.calibrated = "ok", 99.713, 0
         self.reboot()
 
     def reboot(self):
         self.rest = self.safe = self.lost = 0
-        if not self.first and self.other:
+        self.seen = not self.broken
+        if not self.first:
             self.other.reboot()
         self.booted, self.zero_at, self.had_zero = self.clock(), None, 0
         self.on = False
@@ -123,7 +126,7 @@ class FakeBoard:
         self.move = (list(self.angles), target, now, max(0.32, need))
 
     def _tick(self):
-        if self.other and not self.first:
+        if not self.first:
             self.other.last_rx = self.last_rx
             self.other._tick()
             self.out, self.other.out = self.out + self.other.out, b""
@@ -141,7 +144,7 @@ class FakeBoard:
             # Máy tính im lặng 2 giây khi đang chạy: dừng tại chỗ và giữ.
             silent = now - self.last_rx > 2
             t = min(1.0, ((self.last_rx + 2 if silent else now) - began) / length)
-            eased = t * t * t * (t * (t * self.n - 15) + 10)
+            eased = t * t * t * (t * (t * 6 - 15) + 10)
             self.angles = [a + (b - a) * (eased if m else 1) for a, b, m in zip(start, target, self.smooth)]
             if self.scenario == "GIA-RUT-CAP" and now - began > 0.3:
                 self.unplugged = True
@@ -165,21 +168,22 @@ class FakeBoard:
 
     def _cut(self):
         self._halt()
-        self.lost = int(self.broken)
-        if self.broken:
+        self.lost = int(self.broken or self.scenario == "GIA-LOI-CAT")
+        if self.lost:
             return False
+        self.seen = True
         self.on, self.live = False, [False] * self.n
         return True
 
     def _clear(self):
         """Tay này không cản tay kia: đã xác nhận an toàn, hoặc đứng yên ở tư thế nghỉ."""
-        return self.safe or (self.on and not self.move and not self.lost and self.rest and all(self.live)
+        return not self.seen or self.safe or (self.on and not self.move and not self.lost and self.rest and all(self.live)
                              and [round(a) for a in self.angles] == self.cal["home"])
 
     def _check_other(self):
-        if self.other and self.other.move:
+        if self.other.move:
             raise Reject("BUSY")
-        if self.other and not self.other._clear():
+        if not self.other._clear():
             raise Reject("OTHER")
 
     def _scale(self):
@@ -207,15 +211,10 @@ class FakeBoard:
         try:
             if command.startswith("A2:"):
                 prefix += " A2:"
-                if not self.other and command in ("A2:OFF", "A2:STOP"):
-                    reply = "OK"
-                elif not self.other:
-                    raise Reject("PCA" if command == "A2:ENABLE" else "BADCMD")
-                else:
-                    reply = self.other._command(command[3:]) or "OK"
-            elif command == "OFF" and self.other:
+                reply = self.other._command(command[3:]) or "OK"
+            elif command == "OFF":
                 self._stop_belt()
-                results = [arm._cut() or arm.safe for arm in (self, self.other)]
+                results = [arm._cut() or arm.safe or not arm.seen for arm in (self, self.other)]
                 if not all(results):
                     raise Reject("PCA2" if results[0] else "PCA")
                 reply = "OK"
@@ -247,12 +246,12 @@ class FakeBoard:
         if self.first and name in ("HELLO", "SCALE", "BELT"):
             raise Reject("BADCMD")
         if command == "HELLO":
-            return "HELLO:HMI2:2.4.0-gia"
+            return "HELLO:HMI2:2.3.0-gia"
         if command == "STATUS":
             moving = [bool(self.move) and abs(self.move[1][i] - self.move[0][i]) >= 0.5 for i in range(self.n)]
             joints = [0 if not live else 2 if m else 1 for live, m in zip(self.live, moving)]
             step = self.total - len(self.path) if self.move else 0
-            station = {} if self.first else {"two": int(bool(self.other)), "belt": self.belt, "obj": int(self.object)}
+            station = {} if self.first else {"two": int(self.other.seen), "belt": self.belt, "obj": int(self.object)}
             return "STATUS:" + json.dumps({
                 "rest": self.rest, "safe": self.safe, "on": int(self.on), "busy": int(bool(self.move)), "j": joints, "a": [round(a) for a in self.angles],
                 "run": [step, self.total if self.move else 0], **station})
@@ -289,19 +288,15 @@ class FakeBoard:
             self.factor, self.calibrated = counts / grams, 1
             return
         if command == "OFF":
-            self._halt()
             self._stop_belt()
-            if self.other:
-                self.other._halt()
-            if self.scenario == "GIA-LOI-CAT":
-                raise Reject("PCA")
-            if not self._cut() and not self.safe:
+            self.other._halt()
+            if not self._cut() and not self.safe and self.seen:
                 raise Reject("PCA2" if self.first else "PCA")
             return
         if command == "STOP":
+            (self.first or self)._stop_belt()
             self._halt()
-            if self.other:
-                self.other._halt()
+            self.other._halt()
             return
         if command == "ENABLE":
             if self.on:
@@ -309,7 +304,7 @@ class FakeBoard:
             self._check_other()
             if self.broken:
                 raise Reject("PCA")
-            self.on, self.safe, self.lost = True, 0, 0
+            self.on, self.safe, self.lost, self.seen = True, 0, 0, True
             return
         if command == "HOME":
             self._motion_ready()

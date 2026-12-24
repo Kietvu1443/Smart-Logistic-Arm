@@ -147,7 +147,8 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
 
 <section id="missing" class="center">
   <h1>Không thấy mạch servo của tay 2</h1>
-  <p>Kiểm tra dây SDA vào GPIO8, SCL vào GPIO9, VCC vào 3V3 và GND chung. Tay 1 vẫn dùng bình thường.</p>
+  <p id="missingOld">Phần mềm đang nằm trên bo mạch chỉ điều khiển được tay 1. Cần cài bản mới.</p>
+  <p id="missingWire">Kiểm tra dây SDA vào GPIO8, SCL vào GPIO9, VCC vào 3V3 và GND chung. Tay 1 vẫn dùng bình thường.</p>
   <button class="main" id="missingFind">Tìm lại</button>
 </section>
 
@@ -195,10 +196,12 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
 <section id="ask" class="split">
   <div class="art"></div>
   <div class="stack">
-    <h1>Tay máy đang gần giống hình này, và không có ai trong tầm với?</h1>
+    <h1>Bạn đang đỡ tay máy, và nó nằm gần tư thế nghỉ?</h1>
+    <p class="warn">Bo mạch không biết góc thật của các khớp. Ngay khi bật, mỗi khớp sẽ giật về góc Home. Lấy tay đỡ tay máy, đưa nó về gần tư thế nghỉ, và không để ai trong tầm với.</p>
+    <p id="askHome"></p>
     <p class="warn" id="askWarn">Lần trước tay máy không được tắt ở tư thế nghỉ, nên có thể giật khi bật. Hãy đỡ và đưa tay máy về gần giống hình trước.</p>
     <p class="muted" id="askNote">Công tắc nguồn servo phải đang bật. Các khớp sẽ được bật lần lượt.</p>
-    <div class="row"><button class="main" id="askYes">Đúng, bật tay máy</button><button id="askNo">Chưa</button></div>
+    <div class="row"><button class="main" id="askYes">Đang đỡ, bật tay máy</button><button id="askNo">Chưa</button></div>
   </div>
 </section>
 
@@ -553,7 +556,7 @@ function render() {
   show("goAdv", ["start", "intro", "off", "ask", "ready"].includes(name) && !offline);
 
   let kind = "wait", line = "";
-  if (error) { kind = "error"; line = name === "start" ? "Có lỗi" : error; }
+  if (error) { kind = "error"; line = name === "start" ? "Có lỗi" : state && state.fix === "safe" ? `Tay ${3 - ARM} chưa ở chỗ an toàn` : error; }
   else if (name === "start") line = !state ? "Đang mở…" : state.step === "find" ? "Đang tìm bo mạch…" : state.step ? "Đang kết nối…" : "Chưa kết nối";
   else if (name === "flash") line = `Đang cài phần mềm ${state.flash.pct}%`;
   else if (state.other_busy) line = `Tay ${3 - ARM} đang chạy…`;
@@ -586,15 +589,17 @@ function render() {
     text("introTitle", count ? `Tay máy chưa cài đặt xong (${count}/${NAMES.length} khớp)` : "Cài đặt tay máy lần đầu");
     text("introGo", count ? "Làm tiếp" : "Bắt đầu cài đặt");
   }
+  if (name === "missing") { show("missingOld", state.old_fw); show("missingWire", !state.old_fw); show("missingFind", !state.old_fw); }
   if (name === "setup") renderSetup(s);
   if (name === "off") {
     text("offTitle", state.cut === "parked" ? "Tay máy đã tắt ở tư thế nghỉ" : "Đã cắt xung. Tay máy đang thả lỏng.");
     text("offText", state.cut === "parked" ? "Có thể tắt công tắc nguồn servo và đóng chương trình." : "Kiểm tra xung quanh tay máy trước khi bật lại.");
   }
   if (name === "ask") {
+    text("askHome", "Tư thế nghỉ (Home): " + NAMES.map((n, j) => `${n} ${state.cal.home[j]}°`).join(" · "));
     show("askWarn", state.may_jump && !s.on);
     $("askYes").disabled = busy;
-    text("askYes", busy ? "Đang bật…" : "Đúng, bật tay máy");
+    text("askYes", busy ? "Đang bật…" : "Đang đỡ, bật tay máy");
     show("askNo", !busy);
   }
   if (name === "park") {
@@ -746,13 +751,13 @@ function renderSetup(s) {
   text("setupTitle", `Khớp ${joint + 1}/${NAMES.length}: ${name}`);
   const care = "Dừng ngay khi khớp vừa chạm hoặc bắt đầu gồng. Đừng đẩy tới cùng.";
   text("setupText", {
-    on: `Đỡ tay máy. Khớp ${name} có thể giật khi bật.`,
+    on: `Lấy tay đỡ tay máy và đưa nó về gần tư thế nghỉ. Bo mạch không biết góc thật, nên khi bật khớp ${name} sẽ giật tới ${cal.home[joint]}°.`,
     low: grip ? `Bấm giữ ◀ hoặc ▶ để mở kẹp hết cỡ. ${care}` : `Bấm giữ ◀ để đưa khớp đang sáng về một phía. ${care}`,
     high: grip ? `Giờ đóng kẹp lại. ${care}` : `Bấm giữ ▶ để đi hết phía kia. ${care}`,
     home: "Đưa khớp về giống trong hình. Đây là tư thế nghỉ, tay máy sẽ về đây khi tắt.",
     done: `Xong khớp ${name}. Đã lưu trên bo mạch.` }[stage]);
   text("setupGo", busy && !holding ? "Đang làm…" : {
-    on: "Bật khớp này", low: grip ? "Đặt làm MỞ" : "Đặt làm giới hạn", high: grip ? "Đặt làm ĐÓNG" : "Đặt làm giới hạn",
+    on: "Đang đỡ, bật khớp này", low: grip ? "Đặt làm MỞ" : "Đặt làm giới hạn", high: grip ? "Đặt làm ĐÓNG" : "Đặt làm giới hạn",
     home: "Đặt làm Home", done: cal.done.every(Boolean) ? "Hoàn tất" : "Tiếp" }[stage]);
   $("setupGo").disabled = busy;
   show("setupNudge", moves);
@@ -844,7 +849,7 @@ function renderAdvanced(s) {
     const w = state.scale, step = scaleStep();
     text("scaleNow", w && w.g !== null ? `Cân đang báo ${w.g} g, ${w.stable ? "đã đứng yên" : "chưa đứng yên"}. Hệ số ${w.factor}, ${w.cal ? "đã hiệu chỉnh" : "chưa hiệu chỉnh"}.` : SCALE[step][0] + (step === "empty" ? " rồi đặt về 0 ở màn Cân." : ""));
   }
-  text("boardInfo", state.fw ? `${state.port}, phần mềm ${state.fw}` : "Chưa kết nối.");
+  text("boardInfo", state.fw ? `${state.port}, phần mềm ${state.fw}${state.old_fw ? " (chỉ một tay)" : " (hai tay)"}` : "Chưa kết nối.");
   text("raw", s ? JSON.stringify(s) : "Chưa có");
   if (s) calRows.forEach((row, j) => {
     if (!row.held) row.channel.value = state.cal.map[j];

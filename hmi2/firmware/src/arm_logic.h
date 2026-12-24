@@ -524,7 +524,9 @@ class Arm {
       if (other_) other_->moving_ = false;  // tay này sắp rơi khỏi chỗ nghỉ, nên tay kia đứng lại
       return turnOff() ? "OK" : second_ ? "ERR:PCA2" : "ERR:PCA";
     }
-    if (!strcmp(c, "STOP")) {
+    if (!strcmp(c, "STOP")) {  // Dừng: băng tải đứng, cả hai tay giữ tại chỗ. Không cần mạch servo nào trả lời.
+      Arm &station = second_ && other_ ? *other_ : *this;
+      station.belt_.stop(station.hal_, now);
       moving_ = false;
       if (other_) other_->moving_ = false;
       return "OK";
@@ -544,7 +546,7 @@ class Arm {
     if (!strcmp(c, "GETCAL")) return calText();
     if (!strcmp(c, "CHANNELS")) return channels();
     if (second_ && (after(c, "HELLO") || after(c, "SCALE") || after(c, "BELT:"))) return "ERR:BADCMD";
-    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.4.0";
+    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.3.0";
     if (!strcmp(c, "SCALE")) return scaleText();
     if (!strcmp(c, "SCALE:ZERO")) return scale_.zero();
     if ((p = after(c, "SCALE:CAL:"))) {

@@ -240,8 +240,9 @@ class Hmi:
         """Hỏi trạng thái của mọi tay đang có."""
         self.main.call("STATUS", timeout)
         for arm in self.arms[1:]:
-            if arm.cal is None:
+            if arm.cal is None:  # vừa thấy tay 2
                 arm._read_cal()
+                self.main._tell_rest()
             arm.call("STATUS", timeout)
 
     def _drop(self, link):
@@ -267,7 +268,7 @@ class Hmi:
                 reply = self.call("HELLO", 0.7)
             except Refused:
                 continue
-            if reply.startswith("HELLO:HMI2:2.4"):
+            if reply.startswith("HELLO:HMI2:2.3"):
                 self._read_cal()
                 self._refresh()
                 self.fw = reply[11:]
@@ -290,7 +291,7 @@ class Hmi:
             taught = json.loads(self.safe_path.read_text(encoding="utf-8")) == self.cal["home"]
         except (OSError, ValueError):
             taught = False
-        if taught:
+        if taught and len(self.arms) == 2:  # một tay thì không có gì phải khóa
             self.call("REST:1", gen=gen)
 
     # ---------- hành động từ trang web ----------
@@ -400,6 +401,8 @@ class Hmi:
         arm = self.main if integer(body.get("which"), 1, 2, "Tay") == 1 else self.main.second
         arm.call("SAFE", gen=gen)
         arm.off_failed, arm.parking = False, False
+        for each in self.arms:  # thông báo "chưa tắt được" có thể nằm ở trang của tay kia
+            each.error = each.fix = ""
         arm.cut = arm.cut or "cut"
 
     def do_find(self, body, gen):
@@ -411,8 +414,9 @@ class Hmi:
             raise Refused(ERRORS["PCA2"])
 
     def do_stop(self, body, gen):
-        self._ready()
-        self.call("STOP")
+        """Dừng băng tải, giữ cả hai tay tại chỗ và bỏ mọi lệnh đang chờ."""
+        self.main._ready()
+        self.main.call("STOP", is_off=True)
 
     # ---------- cân ----------
     def watch_scale(self):
@@ -1025,7 +1029,7 @@ class Hmi:
                 "may_jump": self._may_jump(), "setup": dict(self.setup) if self.setup else None,
                 "sequences": self.sequences, "speed": self.speed, "pause": self.pause, "smooth": self.smooth,
                 "flash": main.flash, "can_flash": main.flash_cmd is not None,
-                "arm": self.number, "two": len(arms) == 2, "failed": failed.number if failed else 0,
+                "arm": self.number, "two": len(arms) == 2, "old_fw": bool(main.status) and "two" not in main.status, "failed": failed.number if failed else 0,
                 "other_busy": any(arm is not self and arm.status and arm.status["busy"] for arm in arms),
             }
             if failed:

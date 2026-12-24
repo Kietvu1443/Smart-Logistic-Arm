@@ -409,7 +409,7 @@ def test_set_home_saves_the_current_pose_without_motion(hmi, bench):
     count = len(sent(bench))
     do(hmi, "set_home")
     assert hmi.cal["home"] == [100, 85, 180, 54, 82, 90] and all(hmi.cal["done"])
-    assert all(c.startswith(("SETCAL", "GETCAL", "REST:1")) for c in sent(bench)[count:])
+    assert all(c.startswith(("SETCAL", "GETCAL")) for c in sent(bench)[count:])
     do(hmi, "nudge", joint=0, delta=5), do(hmi, "home")
     assert hmi._settle(hmi.off_gen)["a"] == hmi.cal["home"]
 

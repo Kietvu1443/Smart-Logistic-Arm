@@ -1,6 +1,6 @@
 # HMI 2.0: hướng dẫn nhanh
 
-**An toàn:** nút đỏ CẮT XUNG SERVO luôn ở góc trên bên phải. Nút này tắt tín hiệu, không ngắt điện, và tay máy sẽ thả lỏng nên có thể sụp. Luôn để công tắc nguồn servo trong tầm tay.
+**An toàn:** nút đỏ CẮT XUNG luôn ở góc trên bên phải. Nút này tắt tín hiệu, không ngắt điện, và tay máy sẽ thả lỏng nên có thể sụp. Luôn để công tắc nguồn servo trong tầm tay.
 
 ## Làm thử trong 1 phút (tay máy đã cài đặt)
 1. Cắm cáp USB, bật công tắc nguồn servo, mở `run.bat`.
@@ -36,6 +36,14 @@ Ban đầu chỉ Kẹp tắt. Cài đặt lần đầu và **Tắt tay máy** lu
 
 ## Chỉnh góc kẹp
 Ở màn **Dạy tay máy**, gõ **Góc mở** và **Góc đóng** rồi bấm **Lưu góc kẹp**. Nút **Mở kẹp**, **Đóng kẹp** và thanh trượt dùng hai góc này. Nới mỗi lần vài độ, dừng khi kẹp kêu hoặc gồng.
+
+## Hai tay máy
+- Bấm **Tay 1** hoặc **Tay 2** ở trên cùng để đổi trang. Mỗi tay có cài đặt, Home và bài riêng.
+- Dây tay 2: SDA vào GPIO8, SCL vào GPIO9, VCC vào 3V3, GND chung. Không thấy tay 2 thì tay 1 vẫn dùng bình thường.
+- Mỗi lúc chỉ một tay chạy, và tay kia phải nằm ở tư thế nghỉ đã bấm **Đặt làm Home**, hoặc đã tắt và được bạn xác nhận an toàn.
+- **DỪNG** dừng băng tải và giữ cả hai tay. **CẮT XUNG CẢ 2 TAY** làm cả hai tay rơi. **Tắt tay máy** chỉ tắt tay đang chọn.
+- Trước khi bật, hãy đỡ tay máy và đưa nó về gần tư thế nghỉ: bo mạch không biết góc thật của khớp.
+- Lỡ ngắt nguồn servo khi tay đang bật thì bấm **CẮT XUNG** trước khi cấp nguồn lại, nếu không khớp sẽ giật về góc cũ.
 
 ## Cài đặt lần đầu
 Sau khi bấm **BẮT ĐẦU**, trang tự dẫn qua 6 khớp. Với mỗi khớp: bật, đi về một phía, đi về phía kia, rồi đưa về giống trong hình.
@@ -73,7 +81,7 @@ Cân HX711 nối chung bo mạch với tay máy: DT vào chân 15, SCK vào châ
 - Khi tập không có tay máy, trang dùng cân giả và luôn ghi "Cân giả để tập". `run.bat` không bao giờ dùng cân giả.
 
 ## Cần biết
-- **DỪNG** giữ tay máy tại chỗ. **CẮT XUNG SERVO** làm tay máy thả lỏng và dừng băng tải.
+- **DỪNG** giữ tay máy tại chỗ. **CẮT XUNG** làm tay máy thả lỏng và dừng băng tải.
 - Đóng cửa sổ khi chưa **Tắt tay máy**: chuyển động và băng tải tự dừng sau khoảng 2 giây, nhưng servo vẫn giữ.
 - Bài đã dạy nằm trong `bai.json` trên máy tính này. Cài đặt khớp nằm trên bo mạch.
 - Tốc độ, kênh, xung, nhật ký và cài phần mềm bo mạch nằm trong **Nâng cao**.
