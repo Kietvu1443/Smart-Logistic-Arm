@@ -460,7 +460,7 @@ def test_stop_cancels_the_joints_that_are_still_waiting_to_turn_on(hmi, bench, m
 
 def test_stop_holds_the_gripper_of_arm_2_by_default(both):
     second = both.second
-    assert second.smooth == [1, 1, 1, 1] and both.smooth == [1, 1, 1, 1, 1, 0]
+    assert second.smooth == [1, 1, 1, 1] and both.smooth == [1] * 6
     do(second, "gripper", open=True)
     do(both, "stop")
     assert 70 < second.status["a"][3] <= 90 and second.status["j"][3] and both.snapshot()["other_on"]

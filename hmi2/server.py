@@ -126,8 +126,7 @@ class Hmi:
         self.parking = False    # đang về tư thế nghỉ để tắt
         self.setup = None       # {"joint", "stage", ...} khi đang cài đặt lần đầu
         self.sent_speed = self.sent_smooth = None
-        # 1: chạy mượt; 0: chạy thẳng tới góc. Kẹp tay 2 chạy mượt để nút Dừng dừng kịp.
-        self.smooth = [1] * self.grip + [int(self.number == 2)]
+        self.smooth = [1] * self.n  # 1: chạy mượt, nút Dừng dừng kịp; 0: chạy thẳng tới góc
         self.speed, self.pause, self.sequences, self.seq_broken = 60, 500, [], False
         self._load_sequences()
 

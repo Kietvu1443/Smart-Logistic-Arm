@@ -387,7 +387,7 @@ def test_bad_grip_range_never_reaches_the_board(hmi, bench, opened, closed):
 def test_smooth_choice_is_saved_and_park_is_always_smooth(hmi, bench, tmp_path):
     all_on(hmi)
     do(hmi, "servo", joint=5, angle=80)
-    assert "SMOOTH:1,1,1,1,1,0" in sent(bench)
+    assert "SMOOTH:1,1,1,1,1,1" in sent(bench)
     hmi._settle(hmi.off_gen)
     do(hmi, "smooth", joint=1, on=False), do(hmi, "smooth", joint=5, on=True)
     do(hmi, "servo", joint=1, angle=80)
