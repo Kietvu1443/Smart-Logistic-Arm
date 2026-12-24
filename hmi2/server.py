@@ -126,7 +126,8 @@ class Hmi:
         self.parking = False    # đang về tư thế nghỉ để tắt
         self.setup = None       # {"joint", "stage", ...} khi đang cài đặt lần đầu
         self.sent_speed = self.sent_smooth = None
-        self.smooth = [1] * self.grip + [0]  # 1: chạy mượt; 0: chạy thẳng tới góc
+        # 1: chạy mượt; 0: chạy thẳng tới góc. Kẹp tay 2 chạy mượt để nút Dừng dừng kịp.
+        self.smooth = [1] * self.grip + [int(self.number == 2)]
         self.speed, self.pause, self.sequences, self.seq_broken = 60, 500, [], False
         self._load_sequences()
 
@@ -1030,6 +1031,7 @@ class Hmi:
                 "sequences": self.sequences, "speed": self.speed, "pause": self.pause, "smooth": self.smooth,
                 "flash": main.flash, "can_flash": main.flash_cmd is not None,
                 "arm": self.number, "two": len(arms) == 2, "old_fw": bool(main.status) and "two" not in main.status, "failed": failed.number if failed else 0,
+                "other_on": any(arm is not self and arm.status and arm.status["on"] for arm in arms),
                 "other_busy": any(arm is not self and arm.status and arm.status["busy"] for arm in arms),
             }
             if failed:
