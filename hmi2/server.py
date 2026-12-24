@@ -27,6 +27,7 @@ POLL_S = 0.25
 JOINT_GAP_S = 0.4    # nghỉ giữa hai khớp khi bật lần lượt
 
 # Cài đặt lần đầu
+ALL_SMOOTH = [1] * 6  # cài đặt và tắt máy luôn chạy mượt
 SLOW = 25            # % tốc độ khi cài đặt và khi về tư thế nghỉ
 MARGIN = 3           # giới hạn lưu cách điểm chạm chừng này độ
 SMALL_FIRST = 5      # phải nhích 1 độ mấy lần rồi mới được nhích 3 độ
@@ -106,7 +107,8 @@ class Hmi:
         self.parking = False    # đang về tư thế nghỉ để tắt
         self.scale, self.scale_until = None, 0.0  # số của cân, chỉ hỏi khi trang đang cần
         self.setup = None       # {"joint", "stage", ...} khi đang cài đặt lần đầu
-        self.sent_speed = None
+        self.sent_speed = self.sent_smooth = None
+        self.smooth = [1, 1, 1, 1, 1, 0]  # 1: chạy mượt; 0: chạy thẳng tới góc
         self.flash = {"running": False, "pct": 0, "line": "", "result": ""}
         self.log = deque(maxlen=200)
         self.speed, self.pause, self.sequences, self.seq_broken = 60, 500, [], False
@@ -209,7 +211,7 @@ class Hmi:
             if self.link is not link:
                 return
             self.link, self.fw, self.status, self.cal, self.scale = None, "", None, None, None
-            self.setup, self.parking, self.sent_speed, self.cut = None, False, None, ""
+            self.setup, self.parking, self.sent_speed, self.sent_smooth, self.cut = None, False, None, None, ""
         if link:
             link.close()
 
@@ -225,7 +227,7 @@ class Hmi:
                 reply = self.call("HELLO", 0.7)
             except Refused:
                 continue
-            if reply.startswith("HELLO:HMI2:2.2"):
+            if reply.startswith("HELLO:HMI2:2.3"):
                 self._read_cal()
                 self.call("STATUS")
                 self.fw = reply[11:]
@@ -343,7 +345,10 @@ class Hmi:
         self.call("SCALE")
 
     # ---------- chuyển động ----------
-    def _speed(self, percent, gen):
+    def _speed(self, percent, gen, smooth=ALL_SMOOTH):
+        if self.sent_smooth != smooth:
+            self.call("SMOOTH:" + ",".join(map(str, smooth)), gen=gen)
+            self.sent_smooth = list(smooth)
         if self.sent_speed != percent:
             self.call(f"SPEED:{percent}", gen=gen)
             self.sent_speed = percent
@@ -417,14 +422,14 @@ class Hmi:
     def do_servo(self, body, gen):
         joint = self._joint(body)
         angle = integer(body.get("angle"), self.cal["min"][joint], self.cal["max"][joint], f"Góc {JOINTS[joint]}")
-        self._speed(self.speed, gen)
+        self._speed(self.speed, gen, self.smooth)
         self.call(f"SERVO:{joint}:{angle}", gen=gen)
 
     def do_nudge(self, body, gen):
         """Nhích một khớp rồi chờ xong, để giữ nút thì các lần nhích nối tiếp nhau."""
         joint = self._joint(body)
         delta = integer(body.get("delta"), -5, 5, "Bước nhích")
-        self._speed(self.speed, gen)
+        self._speed(self.speed, gen, self.smooth)
         now = self._settle(gen)["a"][joint]
         goal = min(self.cal["max"][joint], max(self.cal["min"][joint], now + delta))
         if goal != now:
@@ -432,15 +437,40 @@ class Hmi:
 
     def do_home(self, body, gen):
         self._ready()
-        self._speed(self.speed, gen)
+        self._speed(self.speed, gen, self.smooth)
         self.call("HOME", gen=gen)
+
+    def do_set_home(self, body, gen):
+        """Lấy tư thế hiện tại làm Home của cả 6 khớp. Không làm tay máy chạy."""
+        self._ready()
+        status = self._settle(gen)
+        if not all(status["j"]):
+            raise Refused(ERRORS["NOT_ALL"])
+        for joint, angle in enumerate(status["a"]):
+            if angle != self.cal["home"][joint]:
+                self._save_cal(joint, gen, home=angle)
 
     def do_gripper(self, body, gen):
         self._ready()
-        self._speed(self.speed, gen)
+        self._speed(self.speed, gen, self.smooth)
         opens_at = "max" if self.cal["done"][5] == 2 else "min"
         closes_at = "min" if opens_at == "max" else "max"
         self.call(f"SERVO:5:{self.cal[opens_at if body.get('open') is True else closes_at][5]}", gen=gen)
+
+    def do_grip_range(self, body, gen):
+        """Đặt góc mở và góc đóng của kẹp. Đây cũng là giới hạn của kẹp, nên thanh trượt đi giữa hai góc này."""
+        self._ready()
+        opened, closed = integer(body.get("open"), 0, 180, "Góc mở"), integer(body.get("close"), 0, 180, "Góc đóng")
+        low, high = min(opened, closed), max(opened, closed)
+        if high - low < 5:
+            raise Refused("Góc mở và góc đóng phải cách nhau ít nhất 5°.")
+        now = self._settle(gen)["a"][5]
+        goal = min(high, max(low, now))
+        if self.status["j"][5] and goal != now:  # đang nằm ngoài khoảng mới: nới ra, đi vào trong, rồi mới lưu
+            self._save_cal(5, gen, min=min(low, self.cal["min"][5]), max=max(high, self.cal["max"][5]))
+            self._speed(SLOW, gen)
+            self._move(5, goal, gen)
+        self._save_cal(5, gen, min=low, max=high, home=min(high, max(low, self.cal["home"][5])), done=2 if opened > closed else 1)
 
     # ---------- cài đặt lần đầu ----------
     # Mỗi khớp: on -> low -> high -> home -> done. Với kẹp, low là "mở hết", high là "đóng hết".
@@ -580,6 +610,15 @@ class Hmi:
             self.do_off(body, gen)
         self.setup = None
 
+    def do_setup_skip(self, body, gen):
+        """Bỏ qua cài đặt: khớp chưa xong dùng luôn giới hạn đang lưu, chưa kiểm chứng. Không làm khớp nào chạy."""
+        self._ready()
+        self._settle(gen)
+        for joint in range(6):
+            if not self.cal["done"][joint]:
+                self._save_cal(joint, gen, done=1)
+        self.setup = None
+
     def do_setup_swap(self, body, gen):
         """Sai khớp: đổi kênh của khớp đang cài với khớp vừa động. Bo mạch cắt xung trước khi lưu."""
         setup = self._setup("on", "low", "high", "home")
@@ -662,6 +701,12 @@ class Hmi:
         speed = integer(body.get("speed"), 25, 100, "Tốc độ")
         self._store(self.sequences, speed, integer(body.get("pause"), 0, 3000, "Thời gian nghỉ"))
 
+    def do_smooth(self, body, gen):
+        """Chọn một khớp chạy mượt hay chạy thẳng tới góc. Áp dụng từ lần di chuyển sau."""
+        smooth = list(self.smooth)
+        smooth[integer(body.get("joint"), 0, 5, "Khớp")] = int(body.get("on") is not False)
+        self._store(self.sequences, smooth=smooth)
+
     def do_belt(self, body, gen):
         self._ready()
         op = body.get("op")
@@ -674,7 +719,7 @@ class Hmi:
 
     # ---------- bài (chuỗi bước) ----------
     def _load_sequences(self):
-        """bai.json: {"speed", "pause", "items": [{"name", "steps": [[6 góc], ...]}]}. File hỏng thì không ghi đè."""
+        """bai.json: {"speed", "pause", "smooth", "items": [{"name", "steps": [[6 góc], ...]}]}. File hỏng thì không ghi đè."""
         if not self.seq_path.exists():
             return
         try:
@@ -687,19 +732,24 @@ class Hmi:
                         integer(angle, 0, 180, "Góc")
             self.speed = integer(data["speed"], 25, 100, "Tốc độ")
             self.pause = integer(data["pause"], 0, 3000, "Thời gian nghỉ")
+            smooth = [integer(v, 0, 1, "Chạy mượt") for v in data.get("smooth", self.smooth)]  # file cũ chưa có mục này
+            if len(smooth) != 6:
+                raise ValueError
+            self.smooth = smooth
             self.sequences = data["items"]
         except (OSError, ValueError, TypeError, KeyError, Refused):
             self.seq_broken = True
             self.error = "File bai.json bị hỏng. Sửa hoặc đổi tên file rồi mở lại chương trình."
 
-    def _store(self, items, speed=None, pause=None):
+    def _store(self, items, speed=None, pause=None, smooth=None):
         if self.seq_broken:
             raise Refused("File bai.json bị hỏng. Sửa hoặc đổi tên file rồi mở lại chương trình.")
         speed, pause = self.speed if speed is None else speed, self.pause if pause is None else pause
+        smooth = self.smooth if smooth is None else smooth
         temp = self.seq_path.with_name(self.seq_path.name + ".tmp")
-        temp.write_text(json.dumps({"speed": speed, "pause": pause, "items": items}, ensure_ascii=False, indent=1), encoding="utf-8")
+        temp.write_text(json.dumps({"speed": speed, "pause": pause, "smooth": smooth, "items": items}, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(temp, self.seq_path)
-        self.sequences, self.speed, self.pause = items, speed, pause
+        self.sequences, self.speed, self.pause, self.smooth = items, speed, pause, smooth
 
     def _find(self, body):
         for item in self.sequences:
@@ -721,6 +771,22 @@ class Hmi:
         name = next(f"Bài {n}" for n in range(1, MAX_SEQUENCES + 2) if f"Bài {n}" not in names)
         self._store(self.sequences + [{"name": name, "steps": []}])
 
+    def do_seq_import(self, body, gen):
+        """Nạp kịch bản từ file: thêm thành bài mới, không làm tay máy chạy. Giới hạn khớp được kiểm tra lúc chạy."""
+        names = [item["name"] for item in self.sequences]
+        if len(names) >= MAX_SEQUENCES:
+            raise Refused(f"Đã đủ {MAX_SEQUENCES} bài. Xóa bớt rồi nạp lại.")
+        steps, name = body.get("steps"), body.get("name")
+        if not isinstance(steps, list) or not 1 <= len(steps) <= MAX_STEPS or \
+                not all(isinstance(step, list) and len(step) == 6 for step in steps):
+            raise Refused(f"File không đúng định dạng. Cần \"steps\" gồm 1 đến {MAX_STEPS} bước, mỗi bước 6 góc.")
+        for number, step in enumerate(steps, 1):
+            for joint, angle in enumerate(step):
+                integer(angle, 0, 180, f"Bước {number}, góc {JOINTS[joint]}")
+        base = (name.strip() if isinstance(name, str) else "")[:30].strip() or "Kịch bản"
+        name = next(n for n in [base] + [f"{base[:26]} {k}" for k in range(2, MAX_SEQUENCES + 2)] if n not in names)
+        self._store(self.sequences + [{"name": name, "steps": steps}])
+
     def do_seq_rename(self, body, gen):
         target, new = self._find(body), body.get("new")
         new = new.strip() if isinstance(new, str) else ""
@@ -735,21 +801,51 @@ class Hmi:
         self._store([item for item in self.sequences if item is not target])
 
     def do_step_save(self, body, gen):
-        """Lưu vị trí hiện tại thành bước mới, hoặc thay bước index."""
+        """Lưu vị trí hiện tại thành bước cuối, chèn ngay sau bước after, hoặc thay bước index."""
         self._ready()
         status = self._settle(gen)
         if not all(status["j"]):
             raise Refused(ERRORS["NOT_ALL"])
-        index = body.get("index")
+        index, after = body.get("index"), body.get("after")
 
         def change(steps):
             if index is not None:
                 steps[integer(index, 0, len(steps) - 1, "Bước")] = status["a"]
             elif len(steps) >= MAX_STEPS:
                 raise Refused(f"Bài đã đủ {MAX_STEPS} bước.")
+            elif after is not None:
+                steps.insert(integer(after, 0, len(steps) - 1, "Bước") + 1, status["a"])
             else:
                 steps.append(status["a"])
         self._steps(body, change)
+
+    def do_step_set(self, body, gen):
+        """Sửa tay 6 góc của một bước. Không làm tay máy chạy."""
+        angles = body.get("angles")
+        if not isinstance(angles, list) or len(angles) != 6:
+            raise Refused("Cần đủ 6 góc.")
+        low, high = (self.cal["min"], self.cal["max"]) if self.cal else ([0] * 6, [180] * 6)
+        angles = [integer(a, low[j], high[j], f"Góc {JOINTS[j]}") for j, a in enumerate(angles)]
+
+        def change(steps):
+            steps[integer(body.get("index"), 0, len(steps) - 1, "Bước")] = angles
+        self._steps(body, change)
+
+    def do_step_copy(self, body, gen):
+        """Nhân đôi một bước, bản sao nằm ngay sau nó."""
+        def change(steps):
+            index = integer(body.get("index"), 0, len(steps) - 1, "Bước")
+            if len(steps) >= MAX_STEPS:
+                raise Refused(f"Bài đã đủ {MAX_STEPS} bước.")
+            steps.insert(index + 1, list(steps[index]))
+        self._steps(body, change)
+
+    def do_step_go(self, body, gen):
+        """Đưa tay máy tới đúng một bước."""
+        self._ready()
+        steps = self._find(body)["steps"]
+        index = integer(body.get("index"), 0, len(steps) - 1, "Bước")
+        self._run([steps[index]], gen, index + 1)
 
     def do_step_delete(self, body, gen):
         self._steps(body, lambda steps: steps.pop(integer(body.get("index"), 0, len(steps) - 1, "Bước")))
@@ -759,11 +855,14 @@ class Hmi:
         steps = self._find(body)["steps"]
         if not steps:
             raise Refused("Bài này chưa có bước nào. Dạy tay máy trước.")
-        for number, step in enumerate(steps, 1):
+        self._run(steps, gen)
+
+    def _run(self, steps, gen, first=1):
+        for number, step in enumerate(steps, first):
             for joint, angle in enumerate(step):
                 if not self.cal["min"][joint] <= angle <= self.cal["max"][joint]:
-                    raise Refused(f"Bước {number} vượt giới hạn của {JOINTS[joint]}. Dạy lại bước này.")
-        self._speed(self.speed, gen)
+                    raise Refused(f"Bước {number} vượt giới hạn của {JOINTS[joint]}. Bấm Sửa ở bước này.")
+        self._speed(self.speed, gen, self.smooth)
         self.call(f"PAUSE:{self.pause}", gen=gen)
         self.call("RUN:" + "|".join(",".join(map(str, step)) for step in steps), gen=gen)
 
@@ -830,7 +929,7 @@ class Hmi:
                 "status": self.status, "cal": self.cal, "scale": self.scale, "error": self.error, "fix": self.fix,
                 "step": self.step, "cut": self.cut, "parking": self.parking, "at_home": self._at_home(),
                 "may_jump": self._may_jump(), "setup": dict(self.setup) if self.setup else None,
-                "sequences": self.sequences, "speed": self.speed, "pause": self.pause,
+                "sequences": self.sequences, "speed": self.speed, "pause": self.pause, "smooth": self.smooth,
                 "flash": self.flash, "can_flash": self.flash_cmd is not None,
             }
         if with_log:

@@ -18,6 +18,7 @@ constexpr uint32_t kWeightSilentMs = 1000;  // HX711 ra số khoảng 100 ms m�
 constexpr float kCountsPerGram = 99.7130f;  // đo ngày 2026-12-11, dùng khi chưa hiệu chỉnh
 constexpr float kMinMoveMs = 320.0f;
 constexpr float kMaxSpeed[kJoints] = {80, 45, 45, 70, 100, 55};  // độ/giây
+constexpr float kSnapSpeed = 300;  // độ/giây, ước lượng để chờ khớp chạy thẳng tới nơi; servo không báo vị trí thật
 
 struct Cal {
   uint16_t version;
@@ -297,7 +298,7 @@ class Arm {
     const float eased = t * t * t * (t * (6 * t - 15) + 10);
     for (int i = 0; i < kJoints; i++) {
       if (goal_[i] == from_[i]) continue;
-      angle_[i] = t >= 1 ? goal_[i] : from_[i] + (goal_[i] - from_[i]) * eased;
+      angle_[i] = t >= 1 || !smooth_[i] ? goal_[i] : from_[i] + (goal_[i] - from_[i]) * eased;
       if (!write(i)) {
         fault();
         return;
@@ -323,6 +324,7 @@ class Arm {
   int step_ = 0, stepCount_ = 0;
   uint32_t lastRx_ = 0, frameAt_ = 0, moveAt_ = 0;
   float moveMs_ = 0;
+  bool smooth_[kJoints] = {true, true, true, true, true, true};  // false: phát thẳng góc đích, không nội suy
   int speed_ = 100;                                  // % tốc độ tối đa của từng khớp
   uint32_t pauseMs_ = 500, gapMs_ = 0, waitUntil_ = 0;  // nghỉ giữa các bước của RUN
   bool waiting_ = false;
@@ -371,7 +373,7 @@ class Arm {
     for (int i = 0; i < kJoints; i++) {
       from_[i] = angle_[i];
       goal_[i] = steps_[step_][i];
-      moveMs_ = fmaxf(moveMs_, fabsf(goal_[i] - from_[i]) * 100000 / (kMaxSpeed[i] * speed_));
+      moveMs_ = fmaxf(moveMs_, fabsf(goal_[i] - from_[i]) * 1000 / (smooth_[i] ? kMaxSpeed[i] * speed_ / 100 : kSnapSpeed));
     }
     step_++;
     moveAt_ = frameAt_ = now;
@@ -457,7 +459,7 @@ class Arm {
       return "OK";
     }
     if (!strcmp(c, "STATUS")) return status();
-    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.2.0";
+    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.3.0";
     if (!strcmp(c, "GETCAL")) return calText();
     if (!strcmp(c, "CHANNELS")) return channels();
     if (!strcmp(c, "SCALE")) return scaleText();
@@ -486,6 +488,7 @@ class Arm {
     if ((p = after(c, "SETCAL:"))) return setCal(p);
     if ((p = after(c, "BELT:"))) return belt(p, now);
     if ((p = after(c, "SPEED:"))) return setNumber(p, 25, 100, speed_);
+    if ((p = after(c, "SMOOTH:"))) return setSmooth(p);
     if ((p = after(c, "PAUSE:"))) {
       int ms = 0;
       const char *result = setNumber(p, 0, 3000, ms);
@@ -499,6 +502,16 @@ class Arm {
     int value;
     if (!number(p, 0, value) || value < low || value > high) return "ERR:BADNUM";
     out = value;
+    return "OK";
+  }
+
+  // SMOOTH:s0,..,s5: 1 là nội suy theo SPEED, 0 là chạy thẳng tới góc
+  const char *setSmooth(const char *p) {
+    int v[kJoints];
+    for (int i = 0; i < kJoints; i++)
+      if (!number(p, i < kJoints - 1 ? ',' : 0, v[i]) || v[i] > 1) return "ERR:BADNUM";
+    if (moving_) return "ERR:BUSY";
+    for (int i = 0; i < kJoints; i++) smooth_[i] = v[i];
     return "OK";
   }
 

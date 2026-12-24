@@ -14,6 +14,29 @@
 
 Không có tay máy vẫn tập được: chạy `.venv\Scripts\python.exe tests\hmi2_fake_board.py` từ thư mục gốc. Thêm `GIA-MOI` ở cuối để tập cài đặt lần đầu.
 
+## Nạp và xóa kịch bản
+Ở màn **Dạy tay máy**, bấm **Nạp kịch bản** rồi chọn file `.json` có `steps` (mỗi bước 6 góc). File được thêm thành bài mới, tay máy chưa chạy. Bước nào vượt giới hạn khớp thì bài không chạy và máy báo rõ. Muốn xóa, chọn bài rồi bấm **Xóa bài**.
+
+## Sửa các bước của bài
+Mỗi bước hiện 6 góc theo thứ tự Đế, Vai, Khuỷu, Cổ tay, Xoay, Kẹp.
+- **Đi tới**: đưa tay máy tới bước đó. **Tay máy sẽ chạy.**
+- **Sửa**: gõ lại từng góc, hoặc bấm **Lấy vị trí tay máy** để điền góc hiện tại, rồi **Lưu**.
+- **Nhân đôi**: chép bước đó xuống ngay dưới.
+- **Chèn**: thêm vị trí hiện tại của tay máy vào ngay sau bước đó. **Lưu bước này** thì thêm vào cuối bài.
+
+## Home
+Ở màn **Dạy tay máy**, đưa tay máy tới tư thế muốn dùng rồi bấm **Đặt làm Home**. Tay máy về đây khi bấm **Về Home**, khi tắt và khi bật lại, nên chọn tư thế tự đứng vững khi mất điện.
+
+## Chạy mượt từng khớp
+Ở màn **Dạy tay máy**, ô **Mượt** của mỗi khớp:
+- Bật: khớp tăng và giảm tốc từ từ, theo **Tốc độ** trong Nâng cao.
+- Tắt: khớp chạy thẳng tới góc ngay, không theo **Tốc độ**. Nút DỪNG không dừng kịp khớp này.
+
+Ban đầu chỉ Kẹp tắt. Cài đặt lần đầu và **Tắt tay máy** luôn chạy mượt. Cần phần mềm bo mạch 2.3.0.
+
+## Chỉnh góc kẹp
+Ở màn **Dạy tay máy**, gõ **Góc mở** và **Góc đóng** rồi bấm **Lưu góc kẹp**. Nút **Mở kẹp**, **Đóng kẹp** và thanh trượt dùng hai góc này. Nới mỗi lần vài độ, dừng khi kẹp kêu hoặc gồng.
+
 ## Cài đặt lần đầu
 Sau khi bấm **BẮT ĐẦU**, trang tự dẫn qua 6 khớp. Với mỗi khớp: bật, đi về một phía, đi về phía kia, rồi đưa về giống trong hình.
 - Dừng ngay khi khớp **vừa chạm hoặc bắt đầu gồng**. Đừng đẩy tới cùng. Phần mềm không cảm nhận được lực, chỉ bạn thấy được.
@@ -21,6 +44,7 @@ Sau khi bấm **BẮT ĐẦU**, trang tự dẫn qua 6 khớp. Với mỗi khớ
 - Khớp đứng lâu ở gần cuối hành trình sẽ tự lùi lại 5°.
 - Khớp khác động: bấm **Sai khớp**. Không khớp nào động: bấm **Không có gì chuyển động**.
 - Mệt thì bấm **Để sau**. Khớp đã xong được lưu trên bo mạch, lần sau làm tiếp.
+- Cần chạy ngay: bấm **Bỏ qua cài đặt**. Khớp chưa cài dùng giới hạn chưa kiểm chứng nên có thể đâm vào cữ chặn. Cài lại từng khớp trong **Nâng cao**, nút **Cài đặt lại**.
 
 ## Quét QR và tra đơn
 Dùng được cả khi chưa cắm tay máy.

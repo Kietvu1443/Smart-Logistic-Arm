@@ -57,6 +57,7 @@ class FakeBoard:
         self.belt = {"run": 0, "dir": "FWD", "spd": 40, "rpm": 0, "duty": 0}
         self.speed, self.pause, self.gap, self.resume_at, self.until_object = 100, 0.5, 0, None, False
         self.path, self.move, self.total = [], None, 0
+        self.smooth = [1] * 6
         self.last_rx = self.clock()
         self.out, self.inbox = b"", b""
 
@@ -105,7 +106,8 @@ class FakeBoard:
             self.move = None
             return
         target = self.path.pop(0)
-        need = max(abs(t - a) / s for t, a, s in zip(target, self.angles, SPEED)) * 100 / self.speed
+        need = max(abs(t - a) / (s * self.speed / 100 if m else 300)
+                   for t, a, s, m in zip(target, self.angles, SPEED, self.smooth))
         self.move = (list(self.angles), target, now, max(0.32, need))
 
     def _tick(self):
@@ -124,7 +126,7 @@ class FakeBoard:
             silent = now - self.last_rx > 2
             t = min(1.0, ((self.last_rx + 2 if silent else now) - began) / length)
             eased = t * t * t * (t * (t * 6 - 15) + 10)
-            self.angles = [a + (b - a) * eased for a, b in zip(start, target)]
+            self.angles = [a + (b - a) * (eased if m else 1) for a, b, m in zip(start, target, self.smooth)]
             if self.scenario == "GIA-RUT-CAP" and now - began > 0.3:
                 self.unplugged = True
             if t < 1:
@@ -194,7 +196,7 @@ class FakeBoard:
     def _command(self, command):
         name, *args = command.split(":")
         if command == "HELLO":
-            return "HELLO:HMI2:2.2.0-gia"
+            return "HELLO:HMI2:2.3.0-gia"
         if command == "STATUS":
             moving = [bool(self.move) and abs(self.move[1][i] - self.move[0][i]) >= 0.5 for i in range(6)]
             joints = [0 if not live else 2 if m else 1 for live, m in zip(self.live, moving)]
@@ -270,6 +272,14 @@ class FakeBoard:
             targets = [[self._angle(i, a) for i, a in enumerate(s)] for s in steps]
             self._motion_ready()
             self._start(targets, self.pause)
+            return
+        if name == "SMOOTH" and len(args) == 1:
+            smooth = [number(v, 0, 1) for v in args[0].split(",")]
+            if len(smooth) != 6:
+                raise Reject("BADNUM")
+            if self.move:
+                raise Reject("BUSY")
+            self.smooth = smooth
             return
         if name == "SETMAP" and len(args) == 1:
             channels = [number(c, 0, 15) for c in args[0].split(",")]

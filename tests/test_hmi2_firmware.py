@@ -141,6 +141,21 @@ def test_move_is_smooth_and_only_moves_its_joint(board):
     assert board.status["a"][2] == 0 and board.status["busy"] == 0
 
 
+def test_joint_without_smoothing_jumps_in_one_pulse_while_others_stay_smooth(board):
+    board.all_on()
+    assert board.send("SMOOTH:1,1,1,1,1,0") == "OK"
+    assert board.send("SERVO:5:70") == "OK" and board.send("SMOOTH:1,1,1,1,1,1") == "ERR:BUSY"
+    assert {t for _, t in pulses(board.run(1000))} == {284}  # 70 độ, không có góc trung gian
+    assert board.status["a"][5] == 70 and board.status["busy"] == 0
+    assert board.send("RUN:50,90,180,54,82,105") == "OK"
+    sent = pulses(board.run(3000))
+    assert {t for c, t in sent if c == 5} == {324}
+    base = [t for c, t in sent if c == 0]
+    assert len(set(base)) > 10 and max(a - b for a, b in zip(base, base[1:])) <= 4
+    assert board.send("SMOOTH:1,1,1,1,1,1") == "OK" and board.send("SERVO:5:70") == "OK"
+    assert len({t for _, t in pulses(board.run(2000))}) > 10
+
+
 def test_off_mid_move_stops_everything(board):
     board.all_on()
     board.send("BELT:START")
@@ -213,7 +228,7 @@ def test_test_command_stays_inside_limits(board):
     ("SETCAL:5:70:105:60:1000:2000:0:1", "BADNUM"), ("SETCAL:5:70:105:90:400:2000:0:1", "BADNUM"),
     ("SETCAL:5:70:105:90:1000:2000:2:1", "BADNUM"), ("SETCAL:5:70:105:90:1000:2000:0:3", "BADNUM"),
     ("SETCAL:5:70:105:90:1000:2000:0", "BADNUM"), ("SETCAL:5:95:105:100:1000:2000:0:1", "LIMIT"),
-    ("SPEED:24", "BADNUM"), ("SPEED:101", "BADNUM"), ("PAUSE:3001", "BADNUM"), ("PAUSE:", "BADNUM"), ("BELT:START:X", "BADCMD"), ("SETCAL:5:326:361:346:1000:2000:0:1", "BADNUM"),
+    ("SMOOTH:1,1,1,1,1", "BADNUM"), ("SMOOTH:1,1,1,1,1,2", "BADNUM"), ("SMOOTH:1,1,1,1,1,1,1", "BADNUM"), ("SPEED:24", "BADNUM"), ("SPEED:101", "BADNUM"), ("PAUSE:3001", "BADNUM"), ("PAUSE:", "BADNUM"), ("BELT:START:X", "BADCMD"), ("SETCAL:5:326:361:346:1000:2000:0:1", "BADNUM"),
     ("BELT:SPEED:101", "BADNUM"), ("BELT:GO", "BADCMD"), ("servo:0:90", "BADCMD"), ("", None), ("@x OFF", "BADCMD"),
     ("HOMEX", "BADCMD"), ("OFFX", "BADCMD"), ("SERVO:0:90" + " " * 2000, "BADCMD")])
 def test_damaged_commands_change_nothing(board, command, reply):
@@ -489,7 +504,7 @@ def test_fake_board_answers_like_the_firmware(board):
     for command in ["SCALE", "SCALE:ZERO", "SCALE:CAL:500", "SCALE:CAL:0", "SCALE:CAL:99999", "SCALE:X", "STATUS", "GETCAL", "SERVO:0:90", "ENABLE", "SERVO:0:90", "TEST:1", "HOME", "SERVO:0:181:ON",
                     "SERVO:0:90:ON", "BELT:START", "BELT:DIR:REV", "BELT:SPEED:55", "STATUS", "OFF", "STATUS", "BELT:DIR:REV",
                     "SETMAP:0,0,2,3,4,5", "SETMAP:7,1,2,3,4,5", "ENABLE", "CHANNELS", "SERVO:0:90:ON", "CHANNELS", "OFF", "CHANNELS", "SETCAL:5:75:110:90:1000:2000:1:1", "SETCAL:5:75:110:95:1000:2000:1:2",
-                    "SETCAL:5:75:110:120:1000:2000:1:2", "SPEED:50", "SPEED:20", "PAUSE:100", "PAUSE:9999", "GETCAL", "STATUS",
+                    "SETCAL:5:75:110:120:1000:2000:1:2", "SPEED:50", "SPEED:20", "SMOOTH:1,1,1,1,1,0", "SMOOTH:1,1", "PAUSE:100", "PAUSE:9999", "GETCAL", "STATUS",
                     "STOP", "XYZ", "SERVO:9:1", "BELT:GO"]:
         fake.write(b"@7 " + command.encode() + b"\n")
         fake_reply, real = fake.read(1000).decode().strip(), board.send("@7 " + command)
@@ -548,7 +563,7 @@ def test_server_drives_the_real_firmware_logic(board, tmp_path, monkeypatch):
         assert app.act(action, body), (action, body, app.error)
     try:
         do("start")
-        assert app.fw == "2.2.0" and app.cal["done"] == [0] * 6
+        assert app.fw == "2.3.0" and app.cal["done"] == [0] * 6
         do("setup_begin")
         for joint in range(6):
             do("setup_on")

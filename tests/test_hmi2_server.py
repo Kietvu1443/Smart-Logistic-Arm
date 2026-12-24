@@ -156,6 +156,17 @@ def test_setup_resumes_at_the_first_unfinished_joint(hmi):
     assert hmi.status["j"] == [1, 1, 0, 0, 0, 0]  # khớp đã xong được bật lại trước
 
 
+def test_skip_keeps_saved_limits_and_moves_nothing_until_power(hmi, bench):
+    begin(hmi)
+    before, count = dict(hmi.cal), len(sent(bench, "GIA-MOI"))
+    do(hmi, "setup_skip")
+    assert hmi.setup is None and all(hmi.cal["done"])
+    assert all(hmi.cal[k] == before[k] for k in ("min", "max", "home", "map"))
+    assert not any(c.startswith(("SERVO", "ENABLE", "HOME")) for c in sent(bench, "GIA-MOI")[count:])
+    do(hmi, "power")
+    assert hmi.status["j"] == [1] * 6
+
+
 def test_wrong_joint_swaps_channels_and_both_need_setup(hmi, bench):
     bench.boards["GIA-MOI"].cal["done"] = [1, 0, 0, 1, 0, 0]
     begin(hmi)
@@ -347,6 +358,99 @@ def test_gripper_open_is_min_and_close_is_max(hmi):
         assert hmi.act("gripper", {"open": is_open})
         wait(lambda: not hmi.status["busy"])
         assert hmi.status["a"][5] == angle
+
+
+def test_grip_range_sets_both_buttons_and_moves_only_when_outside(hmi, bench):
+    all_on(hmi)
+    count = len(sent(bench))
+    do(hmi, "grip_range", open=60, close=120)
+    assert not any(c.startswith("SERVO") for c in sent(bench)[count:])
+    do(hmi, "gripper", open=False)
+    wait(lambda: not hmi.status["busy"])
+    assert hmi.status["a"][5] == 120
+    do(hmi, "grip_range", open=100, close=80)  # góc mở lớn hơn góc đóng; đang ở 120 nên phải đi vào 100
+    assert hmi.status["a"][5] == 100 and "OFF" not in sent(bench)
+    assert (hmi.cal["min"][5], hmi.cal["max"][5], hmi.cal["done"][5]) == (80, 100, 2)
+    do(hmi, "gripper", open=False)
+    wait(lambda: not hmi.status["busy"])
+    assert hmi.status["a"][5] == 80
+
+
+@pytest.mark.parametrize("opened, closed", [(90, 93), (-1, 90), (70, 181), (None, 90)])
+def test_bad_grip_range_never_reaches_the_board(hmi, bench, opened, closed):
+    all_on(hmi)
+    count = len(sent(bench))
+    assert not hmi.act("grip_range", {"open": opened, "close": closed})
+    assert len(sent(bench)) == count
+
+
+def test_smooth_choice_is_saved_and_park_is_always_smooth(hmi, bench, tmp_path):
+    all_on(hmi)
+    do(hmi, "servo", joint=5, angle=80)
+    assert "SMOOTH:1,1,1,1,1,0" in sent(bench)
+    hmi._settle(hmi.off_gen)
+    do(hmi, "smooth", joint=1, on=False), do(hmi, "smooth", joint=5, on=True)
+    do(hmi, "servo", joint=1, angle=80)
+    assert "SMOOTH:1,0,1,1,1,1" in sent(bench)
+    hmi._settle(hmi.off_gen)
+    do(hmi, "park")
+    assert sent(bench)[-3:] == ["SMOOTH:1,1,1,1,1,1", "SPEED:25", "HOME"]
+    assert not hmi.act("smooth", {"joint": 6, "on": True})
+    again = hmi2.Hmi(tmp_path, bench.opener, bench.ports)
+    assert again.smooth == [1, 0, 1, 1, 1, 1]
+    again.close()
+
+
+def test_set_home_saves_the_current_pose_without_motion(hmi, bench):
+    connect(hmi)
+    refuse(hmi, "set_home", "Chưa bật đủ")
+    do(hmi, "power")
+    do(hmi, "nudge", joint=0, delta=5), do(hmi, "nudge", joint=1, delta=-5)
+    count = len(sent(bench))
+    do(hmi, "set_home")
+    assert hmi.cal["home"] == [100, 85, 180, 54, 82, 90] and all(hmi.cal["done"])
+    assert all(c.startswith(("SETCAL", "GETCAL")) for c in sent(bench)[count:])
+    do(hmi, "nudge", joint=0, delta=5), do(hmi, "home")
+    assert hmi._settle(hmi.off_gen)["a"] == hmi.cal["home"]
+
+
+def test_steps_can_be_typed_copied_inserted_and_visited(hmi, bench):
+    all_on(hmi)
+    first, second = [95, 90, 170, 54, 82, 90], [90, 90, 170, 54, 82, 50]
+    do(hmi, "seq_import", name="A", steps=[first, second])
+    count = len(sent(bench))
+    do(hmi, "step_copy", name="A", index=0)
+    typed = [80, 90, 170, 54, 82, 100]
+    do(hmi, "step_set", name="A", index=1, angles=typed)
+    assert hmi.sequences[0]["steps"] == [first, typed, second] and len(sent(bench)) == count
+    for angles in (None, typed[:5], typed[:5] + [106], typed[:5] + ["90"]):
+        assert not hmi.act("step_set", {"name": "A", "index": 1, "angles": angles})
+    refuse(hmi, "step_go", "Bước 3 vượt giới hạn của Kẹp", name="A", index=2)
+    refuse(hmi, "step_go", "Bước", name="A", index=3)
+    do(hmi, "step_go", name="A", index=1)
+    assert hmi._settle(hmi.off_gen)["a"] == typed
+    do(hmi, "step_save", name="A", after=0)
+    assert hmi.sequences[0]["steps"] == [first, typed, typed, second]
+    do(hmi, "seq_import", name="B", steps=[first] * 30)
+    refuse(hmi, "step_copy", "đủ 30", name="B", index=0)
+    refuse(hmi, "step_save", "đủ 30", name="B", after=0)
+
+
+def test_import_adds_sequences_without_motion_and_run_still_checks_limits(hmi, bench):
+    all_on(hmi)
+    count, step = len(sent(bench)), [95, 90, 180, 54, 82, 120]
+    do(hmi, "seq_import", name="Pick_A", steps=[step])
+    do(hmi, "seq_import", name="Pick_A", steps=[step])
+    assert [i["name"] for i in hmi.sequences] == ["Pick_A", "Pick_A 2"] and len(sent(bench)) == count
+    refuse(hmi, "seq_run", "vượt giới hạn của Kẹp", name="Pick_A")
+    do(hmi, "seq_delete", name="Pick_A")
+    assert [i["name"] for i in hmi.sequences] == ["Pick_A 2"]
+
+
+@pytest.mark.parametrize("steps", [None, [], [[1, 2, 3]], [[90] * 5 + [181]], [[90] * 5 + ["90"]], [[90] * 6] * 31])
+def test_bad_import_stores_nothing(hmi, steps):
+    assert not hmi.act("seq_import", {"name": "x", "steps": steps})
+    assert hmi.sequences == []
 
 
 def test_teach_save_edit_delete_run_and_persist(hmi, bench, tmp_path):

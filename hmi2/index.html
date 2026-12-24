@@ -76,16 +76,20 @@ p { max-width: 62ch; }
 #tiles:empty { display: none; }
 #tiles button { flex: 0 1 calc(25% - 11px); min-height: 130px; font-size: 21px; font-weight: 600; background: var(--surface); }
 
-.teach { display: grid; grid-template-columns: 1fr 340px; gap: 22px; align-items: start; }
-.joint { display: grid; grid-template-columns: 78px 50px 50px minmax(90px, 1fr) 54px 50px 50px; gap: 8px; align-items: center; min-height: 54px; }
+.teach { display: grid; grid-template-columns: 1fr 390px; gap: 22px; align-items: start; }
+.joint { display: grid; grid-template-columns: 78px 50px 50px minmax(90px, 1fr) 54px 50px 50px 76px; gap: 8px; align-items: center; min-height: 54px; }
 .joint button { padding: 0; touch-action: none; user-select: none; }
 .joint b { text-align: right; font-variant-numeric: tabular-nums; }
-.joint input { width: 100%; min-height: 40px; accent-color: var(--accent); }
-.steps { list-style: none; padding: 0; margin: 10px 0 14px; max-height: 340px; overflow: auto; }
-.steps li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.joint input[type=range] { width: 100%; min-height: 40px; accent-color: var(--accent); }
+.joint label { display: flex; align-items: center; gap: 5px; }
+.steps { list-style: none; padding: 0; margin: 10px 0 14px; max-height: 560px; overflow: auto; }
+.steps li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .steps li.now { background: #0c4a6e; }
-.steps span { flex: 1; }
-.steps button { min-height: 38px; padding: 0 12px; }
+.steps span { flex: 1 0 100%; }
+.steps small { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 8px; }
+.angles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+.angles input { width: 100%; }
+.steps button { min-height: 38px; padding: 0 9px; }
 
 #adv .card { margin-top: 16px; }
 #adv input[type=number] { width: 84px; }
@@ -145,6 +149,7 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
     <p>Đặt tay máy gần giống hình, và không để ai trong tầm với. Bật công tắc nguồn servo, để tay gần công tắc đó.</p>
     <p class="muted">Mỗi khớp mất một đến hai phút. Có thể dừng giữa chừng rồi làm tiếp sau.</p>
     <button class="main" id="introGo"></button>
+    <div class="row"><button id="introSkip">Bỏ qua cài đặt</button></div>
   </div>
 </section>
 
@@ -166,6 +171,7 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
       <button id="wrongJoint">Sai khớp</button>
       <button id="noMotion">Không có gì chuyển động</button>
       <button id="setupLeave">Để sau</button>
+      <button id="setupSkip">Bỏ qua cài đặt</button>
     </div>
   </div>
 </section>
@@ -208,7 +214,7 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
 <section id="teach">
   <div class="row" style="margin-bottom:14px">
     <select id="teachPick" aria-label="Chọn bài"></select>
-    <button id="seqNew">Bài mới</button><button id="seqRename">Đổi tên</button><button id="seqDelete">Xóa bài</button>
+    <button id="seqNew">Bài mới</button><button id="seqImport">Nạp kịch bản</button><input type="file" id="seqFile" accept=".json" hidden><button id="seqRename">Đổi tên</button><button id="seqDelete">Xóa bài</button>
   </div>
   <div class="teach">
     <div class="card">
@@ -217,6 +223,15 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
         <button class="main" id="stepSave"></button>
         <button id="gripOpen">Mở kẹp</button><button id="gripClose">Đóng kẹp</button>
       </div>
+      <div class="row" style="margin-top:16px">
+        <button id="teachHome">Về Home</button><button id="homeSet">Đặt làm Home</button>
+      </div>
+      <div class="row" id="gripRange" style="margin-top:16px">
+        <label>Góc mở <input type="number" id="gripOpenAt" min="0" max="180" style="width:84px"></label>
+        <label>Góc đóng <input type="number" id="gripCloseAt" min="0" max="180" style="width:84px"></label>
+        <button id="gripSave">Lưu góc kẹp</button>
+      </div>
+      <p class="muted">Thanh trượt Kẹp chạy giữa hai góc này. Nới mỗi lần vài độ, dừng khi kẹp kêu hoặc gồng.</p>
     </div>
     <div class="card">
       <h2>Các bước</h2>
@@ -450,8 +465,17 @@ const rows = NAMES.map((name, j) => {
   row.slider = make("input", { type: "range", step: 1, ariaLabel: `Góc ${name}` });
   row.slider.oninput = () => { row.held = true; row.angle.textContent = row.slider.value + "°"; };
   row.slider.onchange = async () => { await post("servo", { joint: j, angle: Number(row.slider.value) }); row.held = false; };
+  row.smooth = make("input", { type: "checkbox", ariaLabel: `${name} chạy mượt` });
+  row.smooth.onchange = async () => {
+    const on = row.smooth.checked;
+    row.held = true;
+    if (on || j === 5 || await box(`Tắt chạy mượt của ${name}?`, "Khớp sẽ giật thẳng tới góc mới với tốc độ tối đa, kể cả khi chạy bài. DỪNG không dừng kịp khớp này, chỉ CẮT XUNG SERVO mới thả nó. Đứng ngoài tầm với và nhích góc nhỏ trước.",
+      [["Tắt chạy mượt", true], ["Hủy", null]])) await post("smooth", { joint: j, on });
+    row.held = false;
+    render();
+  };
   row.buttons = [arrow("◀◀", -5), arrow("◀", -1), arrow("▶", 1), arrow("▶▶", 5)];
-  $("joints").append(make("div", { className: "joint" }, make("span", { textContent: name }), row.buttons[0], row.buttons[1], row.slider, row.angle, row.buttons[2], row.buttons[3]));
+  $("joints").append(make("div", { className: "joint" }, make("span", { textContent: name }), row.buttons[0], row.buttons[1], row.slider, row.angle, row.buttons[2], row.buttons[3], make("label", {}, row.smooth, "Mượt")));
   return row;
 });
 
@@ -720,27 +744,49 @@ function renderSetup(s) {
   text("setupLeave", "Để sau");
 }
 
+// Sửa tay 6 góc của một bước. "Lấy vị trí tay máy" chỉ điền số vào ô, bấm Lưu mới ghi.
+async function editStep(index, angles) {
+  const name = current, { min, max } = state.cal;
+  const fields = NAMES.map((n, j) => make("input", { type: "number", min: min[j], max: max[j], step: 1, value: angles[j], ariaLabel: `Góc ${n}` }));
+  const sync = make("button", { textContent: "Lấy vị trí tay máy", disabled: !allOn(), onclick: () => fields.forEach((f, j) => { f.value = state.status.a[j]; }) });
+  const body = make("div", {}, make("div", { className: "angles" }, ...fields.map((f, j) => make("label", {}, `${NAMES[j]} (${min[j]}–${max[j]}°)`, f))), sync);
+  fields.forEach(f => { f.onkeydown = e => { if (e.key === "Enter") answer(true); }; });
+  let hint = "Sửa số ở đây không làm tay máy chạy.";
+  while (await box(`Sửa bước ${index + 1}`, hint, [["Lưu", true], ["Hủy", null]], body)) {
+    const bad = fields.findIndex(f => !f.checkValidity() || f.value === "");
+    if (bad < 0) return post("step_set", { name, index, angles: fields.map(f => Number(f.value)) });
+    hint = `Góc ${NAMES[bad]} phải là số nguyên từ ${min[bad]} đến ${max[bad]}.`;
+  }
+}
+let gripDirty = false;  // đang gõ góc kẹp, chưa lưu
 function renderTeach(s, moving) {
   const item = state.sequences.find(i => i.name === current), steps = item ? item.steps : [];
   rows.forEach((row, j) => {
     row.slider.min = state.cal.min[j]; row.slider.max = state.cal.max[j];
     if (!row.held) { row.slider.value = s.a[j]; row.angle.textContent = s.a[j] + "°"; }
-    row.slider.disabled = moving;
+    row.slider.disabled = row.smooth.disabled = moving;
+    if (!row.held) row.smooth.checked = !!state.smooth[j];
     row.buttons.forEach(b => { b.disabled = moving; });
   });
+  const flip = state.cal.done[5] === 2, openAt = state.cal[flip ? "max" : "min"][5], closeAt = state.cal[flip ? "min" : "max"][5];
+  text("gripOpen", `Mở kẹp ${openAt}°`); text("gripClose", `Đóng kẹp ${closeAt}°`);
+  if (!gripDirty) { $("gripOpenAt").value = openAt; $("gripCloseAt").value = closeAt; }
+  $("gripSave").disabled = moving || !gripDirty;
   text("stepSave", moving ? "DỪNG" : "Lưu bước này");
   $("stepSave").classList.toggle("stop", moving);
-  for (const id of ["gripOpen", "gripClose", "seqNew", "seqRename", "seqDelete", "teachDone"]) $(id).disabled = moving;
+  for (const id of ["teachHome", "homeSet", "gripOpen", "gripClose", "seqNew", "seqImport", "seqRename", "seqDelete", "teachDone"]) $(id).disabled = moving;
   $("tryRun").disabled = moving;
   show("tryRun", steps.length > 0); show("noSteps", !steps.length);
   const now = moving && s.run[1] === steps.length ? s.run[0] : 0, key = JSON.stringify([current, steps, now, moving]);
   if ($("steps").dataset.key !== key) {
     const grew = steps.length > $("steps").children.length;
-    $("steps").replaceChildren(...steps.map((_, i) => make("li", { className: i + 1 === now ? "now" : "" }, make("span", { textContent: `Bước ${i + 1}` }),
-      make("button", { textContent: "Sửa", ariaLabel: `Sửa bước ${i + 1}`, disabled: moving, onclick: async () => {
-        if (await box(`Thay bước ${i + 1}?`, "Bước này sẽ thành vị trí hiện tại của tay máy.", [["Thay", true], ["Hủy", null]])) post("step_save", { name: current, index: i });
-      } }),
-      make("button", { textContent: "Xóa", ariaLabel: `Xóa bước ${i + 1}`, disabled: moving, onclick: () => post("step_delete", { name: current, index: i }) }))));
+    $("steps").replaceChildren(...steps.map((_, i) => make("li", { className: i + 1 === now ? "now" : "" }, make("span", {}, `Bước ${i + 1}`, make("small", { textContent: steps[i].join(" · ") })),
+      ...[["Đi tới", "Đưa tay máy tới bước", () => post("step_go", { name: current, index: i })],
+        ["Sửa", "Sửa bước", () => editStep(i, steps[i])],
+        ["Nhân đôi", "Nhân đôi bước", () => post("step_copy", { name: current, index: i })],
+        ["Chèn", "Chèn vị trí hiện tại sau bước", () => post("step_save", { name: current, after: i })],
+        ["Xóa", "Xóa bước", () => post("step_delete", { name: current, index: i })],
+      ].map(([label, title, onclick]) => make("button", { textContent: label, title: `${title} ${i + 1}`, ariaLabel: `${title} ${i + 1}`, disabled: moving, onclick })))));
     $("steps").dataset.key = key;
     if (grew) $("steps").scrollTop = $("steps").scrollHeight;
   }
@@ -818,6 +864,10 @@ $("noMotion").onclick = async () => {
   if (next === "wiggle") post("setup_wiggle");
   if (next === "socket" && await support("Phần mềm sẽ chuyển sang ổ cắm trống kế tiếp, không cần rút dây.")) post("setup_socket");
 };
+$("introSkip").onclick = $("setupSkip").onclick = async () => {
+  if (await box("Bỏ qua cài đặt?", "Các khớp chưa cài sẽ dùng giới hạn chưa kiểm chứng (thường là 0° đến 180°, kẹp 70° đến 105°). Khớp có thể đâm vào cữ chặn hoặc va vào người. Khi bật, khớp có thể giật về Home. Đứng ngoài tầm với và để tay gần công tắc nguồn servo.",
+    [["Bỏ qua, tôi hiểu", true], ["Hủy", null]])) post("setup_skip");
+};
 $("setupLeave").onclick = async () => { if (!state.status.on || await support("Các khớp đã xong vẫn được lưu.")) post("setup_leave"); };
 
 $("parkGo").onclick = () => post(state.status.busy || !state.at_home ? "park_cancel" : "park_off");
@@ -856,6 +906,16 @@ for (const id of ["orderCode", "loginName", "loginPass"]) $(id).onkeydown = e =>
 
 $("seqPick").onchange = $("teachPick").onchange = e => { current = e.target.value; render(); };
 $("seqNew").onclick = async () => { if (await post("seq_new")) { current = state.sequences[state.sequences.length - 1].name; render(); } };
+$("seqImport").onclick = () => $("seqFile").click();
+$("seqFile").onchange = async () => {
+  const file = $("seqFile").files[0];
+  if (!file) return;
+  let data = null;
+  try { data = JSON.parse((await file.text()).replace(/^\uFEFF/, "")); } catch { /* máy chủ sẽ báo sai định dạng */ }
+  $("seqFile").value = "";  // để chọn lại đúng file đó vẫn chạy
+  const steps = data && Array.isArray(data.steps) && data.steps.length <= 30 ? data.steps : null;
+  if (await post("seq_import", { name: file.name.replace(/\.json$/i, ""), steps })) { current = state.sequences[state.sequences.length - 1].name; render(); }
+};
 $("seqRename").onclick = async () => {
   const field = make("input", { type: "text", maxLength: 30, value: current, ariaLabel: "Tên bài" });
   const done = box("Đổi tên bài", "Đặt tên dễ nhớ, ví dụ Gắp hộp.", [["Lưu tên", true], ["Hủy", null]], field);
@@ -871,8 +931,18 @@ $("stepSave").onclick = async () => {
 };
 $("tryRun").onclick = () => post("seq_run", { name: current });
 $("teachDone").onclick = () => { view = "ready"; render(); };
+$("teachHome").onclick = () => post("home");
+$("homeSet").onclick = async () => {
+  if (await box("Đặt tư thế này làm Home?", "Tay máy sẽ về đây khi bấm Về Home, khi tắt và khi bật lại. Chọn tư thế mà tay máy tự đứng vững khi mất điện.",
+    [["Đặt làm Home", true], ["Hủy", null]])) post("set_home");
+};
 $("gripOpen").onclick = () => post("gripper", { open: true });
 $("gripClose").onclick = () => post("gripper", { open: false });
+$("gripOpenAt").oninput = $("gripCloseAt").oninput = () => { gripDirty = true; render(); };
+$("gripSave").onclick = async () => {
+  const angle = id => $(id).value === "" ? null : Number($(id).value);
+  if (await post("grip_range", { open: angle("gripOpenAt"), close: angle("gripCloseAt") })) { gripDirty = false; render(); }
+};
 
 $("beltGo").onclick = () => post("belt", { op: state.status.belt.run ? "STOP" : "START" });
 $("beltDir").onclick = () => post("belt", { op: state.status.belt.dir === "FWD" ? "DIR:REV" : "DIR:FWD" });
