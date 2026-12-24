@@ -376,7 +376,7 @@ def test_grip_range_sets_both_buttons_and_moves_only_when_outside(hmi, bench):
     assert hmi.status["a"][5] == 80
 
 
-@pytest.mark.parametrize("opened, closed", [(90, 93), (-1, 90), (70, 181), (None, 90)])
+@pytest.mark.parametrize("opened, closed", [(90, 93), (-1, 90), (70, 271), (None, 90)])
 def test_bad_grip_range_never_reaches_the_board(hmi, bench, opened, closed):
     all_on(hmi)
     count = len(sent(bench))
@@ -447,7 +447,7 @@ def test_import_adds_sequences_without_motion_and_run_still_checks_limits(hmi, b
     assert [i["name"] for i in hmi.sequences] == ["Pick_A 2"]
 
 
-@pytest.mark.parametrize("steps", [None, [], [[1, 2, 3]], [[90] * 5 + [181]], [[90] * 5 + ["90"]], [[90] * 6] * 31])
+@pytest.mark.parametrize("steps", [None, [], [[1, 2, 3]], [[90] * 5 + [271]], [[90] * 5 + ["90"]], [[90] * 6] * 31])
 def test_bad_import_stores_nothing(hmi, steps):
     assert not hmi.act("seq_import", {"name": "x", "steps": steps})
     assert hmi.sequences == []

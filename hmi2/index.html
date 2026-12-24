@@ -21,6 +21,7 @@ button:hover { border-color: var(--accent); }
 button:disabled { opacity: .4; cursor: default; border-color: var(--border-strong); }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .main { min-height: 68px; padding: 0 40px; font-size: 23px; font-weight: 700; color: #fff; background: #0369a1; border: 2px solid #0ea5e9; border-radius: 12px; }
+#arms button:disabled { opacity: 1; background: #0369a1; border-color: #fff; font-weight: 700; }
 .main:not(:disabled):hover { background: #0284c7; border-color: #fff; }
 .main.stop, .main.stop:not(:disabled):hover { background: #b45309; border-color: var(--amber); }
 [hidden] { display: none !important; }
@@ -241,8 +242,8 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
         <button id="teachHome">Về Home</button><button id="homeSet">Đặt làm Home</button>
       </div>
       <div class="row" id="gripRange" style="margin-top:16px">
-        <label>Góc mở <input type="number" id="gripOpenAt" min="0" max="180" style="width:84px"></label>
-        <label>Góc đóng <input type="number" id="gripCloseAt" min="0" max="180" style="width:84px"></label>
+        <label>Góc mở <input type="number" id="gripOpenAt" min="0" max="270" style="width:84px"></label>
+        <label>Góc đóng <input type="number" id="gripCloseAt" min="0" max="270" style="width:84px"></label>
         <button id="gripSave">Lưu góc kẹp</button>
       </div>
       <p class="muted">Thanh trượt Kẹp chạy giữa hai góc này. Nới mỗi lần vài độ, dừng khi kẹp kêu hoặc gồng.</p>
@@ -306,7 +307,7 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
 </section>
 
 <section id="adv">
-  <div class="row"><h1>Nâng cao</h1><button class="back">Quay lại</button></div>
+  <div class="row"><h1 id="advTitle">Nâng cao</h1><button class="back">Quay lại</button></div>
   <div class="card">
     <h2>Tốc độ chạy bài</h2>
     <div class="row">
@@ -873,6 +874,7 @@ $("cut").onclick = () => { if (answer) answer(null); again = false; post("off");
 $("hold").onclick = () => post("stop");
 $("startSafe").onclick = () => confirmSafe(state.failed);
 $("missingFind").onclick = () => post("find");
+$("advTitle").textContent = `Nâng cao, Tay ${ARM}`;
 for (const b of $("arms").children) {
   b.disabled = Number(b.dataset.arm) === ARM;
   b.onclick = () => { location.search = `?arm=${b.dataset.arm}`; };

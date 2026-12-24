@@ -541,7 +541,7 @@ def test_settings_from_firmware_2_3_are_upgraded(two):
     assert two.cal["home"] == [95, 90, 180, 54, 82, 90] and two.cal["max"] == [180] * 5 + [105] and two.cal["done"] == [1] * 6
 
 
-def test_only_wrist_roll_of_arm_1_reaches_270(two):
+def test_every_joint_can_be_set_to_270(two):
     two.do("nvs " + BOARD_CAL)
     two.do("boot")
     assert two.send("A2:SAFE") == "A2:OK"
@@ -552,28 +552,44 @@ def test_only_wrist_roll_of_arm_1_reaches_270(two):
     assert two.status["a"][4] == 270
     assert two.send("SETCAL:4:0:271:94:1000:2000:0:1") == "ERR:BADNUM"
     assert two.send("SETCAL:4:0:270:94:1000:2100:0:1") == "ERR:BADNUM"  # sẽ vượt 2500 µs
-    for joint in (0, 1, 2, 3, 5):
-        assert two.send(f"SETCAL:{joint}:0:181:80:1000:2000:0:1") == "ERR:BADNUM"
+    for joint in range(6):
+        assert two.send(f"SETCAL:{joint}:0:271:80:1000:2000:0:1") == "ERR:BADNUM"
     for joint in range(4):
-        assert two.send(f"A2:SETCAL:{joint}:0:181:80:1000:2000:0:1") == "A2:ERR:BADNUM"
+        assert two.send(f"A2:SETCAL:{joint}:0:271:80:1000:2000:0:1") == "A2:ERR:BADNUM"
     fake = FakeBoard("GIA-HAI-TAY")
     for command in ("SETCAL:4:0:271:94:1000:2000:0:1", "SETCAL:4:0:270:94:1000:2100:0:1", "SETCAL:4:0:270:94:1000:2000:0:1",
-                    "SETCAL:4:0:270:94:1000:2000:1:1", "SETCAL:0:0:181:80:1000:2000:0:1", "A2:SETCAL:0:0:181:80:1000:2000:0:1"):
+                    "SETCAL:4:0:270:94:1000:2000:1:1", "SETCAL:0:0:271:80:1000:2000:0:1", "A2:SETCAL:0:0:271:80:1000:2000:0:1",
+                    "SETCAL:0:0:270:80:1000:2000:0:1", "A2:SETCAL:1:0:270:80:1000:2000:0:1", "A2:SETCAL:3:0:270:80:1000:2100:0:1"):
         fake.write(b"@7 " + command.encode() + b"\n")
         assert fake.read(1000).decode().strip() == two.send("@7 " + command), command
 
 
-def test_server_accepts_270_only_for_wrist_roll_of_arm_1(both):
+def test_server_accepts_270_for_every_joint(both):
     values = {"min": 0, "home": 82, "pmin": 1000, "pmax": 2000, "inv": False}
     do(both, "cal", joint=4, max=270, **values)
     do(both, "servo", joint=4, angle=200)
     still(both)
     assert both.status["a"][4] == 200
     refuse(both, "cal", "tới 225", joint=4, max=270, **{**values, "pmax": 2125, "pmin": 625})
-    refuse(both, "cal", "đến 180", joint=3, max=181, **values)
-    refuse(both.second, "cal", "đến 180", joint=2, max=181, **{**values, "home": 90})
+    refuse(both, "cal", "đến 270", joint=3, max=271, **values)
+    refuse(both.second, "cal", "đến 270", joint=2, max=271, **{**values, "home": 90})
+    before = both.cal
+    for joint in range(4):
+        do(both.second, "cal", joint=joint, max=270, **{**values, "home": 90})
+    assert both.second.cal["max"] == [270] * 4 and both.cal == before
     do(both, "seq_import", name="x", steps=[[90, 90, 90, 90, 270, 90]])
-    refuse(both.second, "seq_import", "đến 180", name="x", steps=[[90, 90, 90, 181]])
+    do(both.second, "seq_import", name="x", steps=[[90, 270, 90, 90]])
+    refuse(both.second, "seq_import", "đến 270", name="y", steps=[[90, 90, 90, 271]])
+
+
+def test_setting_up_the_gripper_again_keeps_the_saved_range(both):
+    both.second.act("off", {})
+    do(both, "safe", which=1, sure=True)
+    do(both.second, "cal", joint=3, min=0, max=30, home=30, pmin=1000, pmax=2000, inv=False)
+    assert both.second.cal["home"][3] == 30
+    do(both.second, "setup_begin", joint=3)
+    do(both.second, "setup_on")
+    assert both.second.status["a"][3] == 30 and both.second.cal["min"][3] == 0
 
 
 def test_server_still_works_with_the_one_arm_firmware_on_the_board(hmi, bench, monkeypatch):

@@ -33,7 +33,7 @@ MARGIN = 3           # giới hạn lưu cách điểm chạm chừng này độ
 SMALL_FIRST = 5      # phải nhích 1 độ mấy lần rồi mới được nhích 3 độ
 HOLD_S = 8           # giữ gần cuối hành trình lâu hơn thì tự lùi lại
 BACK_OFF = 5
-MAX_ANGLE = [180, 180, 180, 180, 270, 180]  # Xoay dùng servo 270 độ; phải khớp kMaxAngle trong arm_logic.h
+MAX_ANGLE = 270  # người dùng được đặt tới góc này cho mọi khớp; phải khớp kMaxAngle trong arm_logic.h
 PULSE_LOW, PULSE_HIGH = 500, 2500  # µs, bo mạch không phát ngoài khoảng này
 GRIP_RANGE = (70, 105)  # khoảng khởi điểm của kẹp, chưa kiểm chứng trên tay máy
 
@@ -91,7 +91,7 @@ def integer(value, low, high, name):
 def top_angle(joint, pmin, pmax, inv):
     """Góc lớn nhất khớp này tới được mà xung vẫn trong 500-2500 µs. pmin..pmax ứng với góc 0..180."""
     room = pmin - PULSE_LOW if inv else PULSE_HIGH - pmax
-    return min(MAX_ANGLE[joint], 180 + room * 180 // (pmax - pmin))
+    return min(MAX_ANGLE, 180 + room * 180 // (pmax - pmin))
 
 
 class Hmi:
@@ -276,7 +276,7 @@ class Hmi:
                 reply = self.call("HELLO", 0.7)
             except Refused:
                 continue
-            if re.match(r"HELLO:HMI2:2\.[45]\.", reply):
+            if re.match(r"HELLO:HMI2:2\.[456]\.", reply):
                 self._read_cal()
                 self._refresh()
                 self.fw = reply[11:]
@@ -560,7 +560,7 @@ class Hmi:
     def do_grip_range(self, body, gen):
         """Đặt góc mở và góc đóng của kẹp. Đây cũng là giới hạn của kẹp, nên thanh trượt đi giữa hai góc này."""
         self._ready()
-        opened, closed = integer(body.get("open"), 0, 180, "Góc mở"), integer(body.get("close"), 0, 180, "Góc đóng")
+        opened, closed = integer(body.get("open"), 0, MAX_ANGLE, "Góc mở"), integer(body.get("close"), 0, MAX_ANGLE, "Góc đóng")
         low, high = min(opened, closed), max(opened, closed)
         if high - low < 5:
             raise Refused("Góc mở và góc đóng phải cách nhau ít nhất 5°.")
@@ -604,7 +604,10 @@ class Hmi:
         joint = setup["joint"]
         self._speed(SLOW, gen)
         self.call("STATUS", gen=gen)
-        low, high = GRIP_RANGE if joint == self.grip else (0, top_angle(joint, *(self.cal[k][joint] for k in ("pmin", "pmax", "inv"))))
+        if joint == self.grip:  # giữ khoảng người dùng đã đặt, để kẹp không giật khỏi Home đã lưu
+            low, high = min(GRIP_RANGE[0], self.cal["min"][joint]), max(GRIP_RANGE[1], self.cal["max"][joint])
+        else:
+            low, high = (0, top_angle(joint, *(self.cal[k][joint] for k in ("pmin", "pmax", "inv"))))
         if self.status["j"][joint]:  # làm lại một khớp đang bật
             low, high = min(low, self.status["a"][joint]), max(high, self.status["a"][joint])
         self._save_cal(joint, gen, min=low, max=high, home=min(high, max(low, self.cal["home"][joint])), done=0)
@@ -649,7 +652,7 @@ class Hmi:
         if now == self.cal["min"][self.grip] and now > 0:
             goal = now - 1
             self._save_cal(self.grip, gen, min=goal)
-        elif now == self.cal["max"][self.grip] and now < 180:
+        elif now == self.cal["max"][self.grip] and now < MAX_ANGLE:
             goal = now + 1
             self._save_cal(self.grip, gen, max=goal)
         else:
@@ -781,8 +784,8 @@ class Hmi:
 
     def do_cal(self, body, gen):
         joint = self._joint(body)
-        low = integer(body.get("min"), 0, MAX_ANGLE[joint], "Góc nhỏ nhất")
-        high = integer(body.get("max"), 0, MAX_ANGLE[joint], "Góc lớn nhất")
+        low = integer(body.get("min"), 0, MAX_ANGLE, "Góc nhỏ nhất")
+        high = integer(body.get("max"), 0, MAX_ANGLE, "Góc lớn nhất")
         if low >= high:
             raise Refused("Góc nhỏ nhất phải nhỏ hơn góc lớn nhất.")
         values = [low, high, integer(body.get("home"), low, high, "Home"),
@@ -832,7 +835,7 @@ class Hmi:
                     raise ValueError
                 for step in item["steps"]:
                     for joint, angle in enumerate(step):
-                        integer(angle, 0, MAX_ANGLE[joint], "Góc")
+                        integer(angle, 0, MAX_ANGLE, "Góc")
             self.speed = integer(data["speed"], 25, 100, "Tốc độ")
             self.pause = integer(data["pause"], 0, 3000, "Thời gian nghỉ")
             smooth = [integer(v, 0, 1, "Chạy mượt") for v in data.get("smooth", self.smooth)]  # file cũ chưa có mục này
@@ -885,7 +888,7 @@ class Hmi:
             raise Refused(f"File không đúng định dạng. Cần \"steps\" gồm 1 đến {MAX_STEPS} bước, mỗi bước {self.n} góc.")
         for number, step in enumerate(steps, 1):
             for joint, angle in enumerate(step):
-                integer(angle, 0, MAX_ANGLE[joint], f"Bước {number}, góc {self.names[joint]}")
+                integer(angle, 0, MAX_ANGLE, f"Bước {number}, góc {self.names[joint]}")
         base = (name.strip() if isinstance(name, str) else "")[:30].strip() or "Kịch bản"
         name = next(n for n in [base] + [f"{base[:26]} {k}" for k in range(2, MAX_SEQUENCES + 2)] if n not in names)
         self._store(self.sequences + [{"name": name, "steps": steps}])
@@ -927,7 +930,7 @@ class Hmi:
         angles = body.get("angles")
         if not isinstance(angles, list) or len(angles) != self.n:
             raise Refused(f"Cần đủ {self.n} góc.")
-        low, high = (self.cal["min"], self.cal["max"]) if self.cal else ([0] * self.n, MAX_ANGLE)
+        low, high = (self.cal["min"], self.cal["max"]) if self.cal else ([0] * self.n, [MAX_ANGLE] * self.n)
         angles = [integer(a, low[j], high[j], f"Góc {self.names[j]}") for j, a in enumerate(angles)]
 
         def change(steps):

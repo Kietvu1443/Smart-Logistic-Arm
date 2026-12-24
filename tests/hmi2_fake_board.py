@@ -12,7 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hmi2"))
 
 SPEED = [80, 45, 45, 70, 100, 55]  # độ/giây, lấy từ firmware của mentor
-MAX_ANGLE = [180, 180, 180, 180, 270, 180]
+MAX_ANGLE = 270
 SPEED_2 = [60, 45, 45, 55]
 SCENARIOS = {
     "GIA-TOT": "Board giả, đã cài đặt xong",
@@ -247,7 +247,7 @@ class FakeBoard:
         if self.first and name in ("HELLO", "SCALE", "BELT"):
             raise Reject("BADCMD")
         if command == "HELLO":
-            return "HELLO:HMI2:2.5.0-gia"
+            return "HELLO:HMI2:2.6.0-gia"
         if command == "STATUS":
             moving = [bool(self.move) and abs(self.move[1][i] - self.move[0][i]) >= 0.5 for i in range(self.n)]
             joints = [0 if not live else 2 if m else 1 for live, m in zip(self.live, moving)]
@@ -363,7 +363,7 @@ class FakeBoard:
             return
         if name == "SETCAL" and len(args) == 8:
             joint = number(args[0], 0, self.n - 1)
-            low, high = number(args[1], 0, MAX_ANGLE[joint]), number(args[2], 0, MAX_ANGLE[joint])
+            low, high = number(args[1], 0, MAX_ANGLE), number(args[2], 0, MAX_ANGLE)
             home = number(args[3], low, high)
             pmin, pmax = number(args[4], 500, 2500), number(args[5], 500, 2500)
             inv, done = number(args[6], 0, 1), number(args[7], 0, 2)

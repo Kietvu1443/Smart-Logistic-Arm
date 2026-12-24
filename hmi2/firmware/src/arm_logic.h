@@ -22,7 +22,7 @@ constexpr float kMaxSpeed[kJoints] = {80, 45, 45, 70, 100, 55};  // độ/giây
 constexpr float kMaxSpeed2[kJoints] = {60, 45, 45, 55};  // tay 2: MG996R và kẹp MG90S, chưa đo trên máy thật
 constexpr float kSnapSpeed = 300;  // độ/giây, ước lượng để chờ khớp chạy thẳng tới nơi; servo không báo vị trí thật
 
-constexpr int kMaxAngle[kJoints] = {180, 180, 180, 180, 270, 180};  // Xoay dùng servo 270 độ. Tay 2 chỉ dùng 4 số đầu
+constexpr int kMaxAngle = 270;  // góc lớn nhất người dùng được đặt cho mọi khớp
 constexpr int kPulseLow = 500, kPulseHigh = 2500;  // micro giây, không khớp nào được phát ngoài khoảng này
 
 // pmin..pmax luôn ứng với góc 0..180. Góc trên 180 đi tiếp cùng tỉ lệ, nên góc đã dạy không đổi vị trí.
@@ -98,7 +98,7 @@ inline bool safePulse(const Cal &c, int j, int a) {
 inline bool validCal(const Cal &c, int joints = kJoints) {
   if (c.version != 3) return false;
   for (int i = 0; i < joints; i++) {
-    if (c.map[i] > 15 || c.high[i] > kMaxAngle[i] || c.low[i] >= c.high[i] || c.home[i] < c.low[i] || c.home[i] > c.high[i] ||
+    if (c.map[i] > 15 || c.high[i] > kMaxAngle || c.low[i] >= c.high[i] || c.home[i] < c.low[i] || c.home[i] > c.high[i] ||
         c.pmin[i] < kPulseLow || c.pmax[i] > kPulseHigh || c.pmin[i] >= c.pmax[i] || c.inv[i] > 1 || c.done[i] > 2 ||
         !safePulse(c, i, c.low[i]) || !safePulse(c, i, c.high[i]))
       return false;
@@ -585,7 +585,7 @@ class Arm {
     if (!strcmp(c, "GETCAL")) return calText();
     if (!strcmp(c, "CHANNELS")) return channels();
     if (second_ && (after(c, "HELLO") || after(c, "SCALE") || after(c, "BELT:"))) return "ERR:BADCMD";
-    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.5.0";
+    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.6.0";
     if (!strcmp(c, "SCALE")) return scaleText();
     if (!strcmp(c, "SCALE:ZERO")) return scale_.zero();
     if ((p = after(c, "SCALE:CAL:"))) {
@@ -746,7 +746,7 @@ class Arm {
     for (int i = 0; i < 8; i++)
       if (!number(p, i < 7 ? ':' : 0, v[i])) return "ERR:BADNUM";
     const int j = v[0];
-    if (j >= joints_ || v[1] > kMaxAngle[j] || v[2] > kMaxAngle[j] || v[3] > kMaxAngle[j] || v[6] > 1 || v[7] > 2) return "ERR:BADNUM";
+    if (j >= joints_ || v[1] > kMaxAngle || v[2] > kMaxAngle || v[3] > kMaxAngle || v[6] > 1 || v[7] > 2) return "ERR:BADNUM";
     Cal next = cal_;
     next.low[j] = v[1];
     next.high[j] = v[2];

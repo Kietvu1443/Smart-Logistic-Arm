@@ -34,8 +34,8 @@ Mỗi bước hiện 6 góc theo thứ tự Đế, Vai, Khuỷu, Cổ tay, Xoay,
 
 Ban đầu mọi khớp đều bật, kể cả Kẹp. Cài đặt lần đầu và **Tắt tay máy** luôn chạy mượt. Cần phần mềm bo mạch 2.4.0.
 
-## Khớp Xoay tới 270
-Trong **Nâng cao**, bảng **Từng khớp**, khớp Xoay nhận **Lớn nhất** tới 270; các khớp khác tối đa 180. **Xung min** và **Xung max** luôn ứng với góc 0 và 180, góc trên 180 đi tiếp cùng tỉ lệ. Với xung 1000 và 2000, góc 270 là xung 2500 µs. Tăng từng ít một và để ý dây ở cổ tay.
+## Góc tới 270
+Trong **Nâng cao**, bảng **Từng khớp**, mọi khớp nhận **Lớn nhất** tới 270. Cần phần mềm bo mạch 2.6.0. Servo loại 180 độ có thể chạm cữ trong trước 270, nên dừng tăng khi nó kêu hoặc không quay thêm. **Xung min** và **Xung max** luôn ứng với góc 0 và 180, góc trên 180 đi tiếp cùng tỉ lệ. Với xung 1000 và 2000, góc 270 là xung 2500 µs. Tăng từng ít một và để ý dây.
 
 ## Chỉnh góc kẹp
 Ở màn **Dạy tay máy**, gõ **Góc mở** và **Góc đóng** rồi bấm **Lưu góc kẹp**. Nút **Mở kẹp**, **Đóng kẹp** và thanh trượt dùng hai góc này. Nới mỗi lần vài độ, dừng khi kẹp kêu hoặc gồng.
