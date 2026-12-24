@@ -20,6 +20,7 @@ from serial_link import SerialLink, list_serial_ports, open_serial
 
 HERE = Path(__file__).resolve().parent
 JOINTS = ["Đế", "Vai", "Khuỷu", "Cổ tay", "Xoay", "Kẹp"]
+JOINTS_2 = ["Đế", "Vai", "Khuỷu", "Kẹp"]
 PIO = Path.home() / ".platformio" / "penv" / "Scripts" / "pio.exe"
 MAX_STEPS = 30       # firmware nhận tối đa 30 bước mỗi lần chạy
 MAX_SEQUENCES = 30
@@ -27,7 +28,6 @@ POLL_S = 0.25
 JOINT_GAP_S = 0.4    # nghỉ giữa hai khớp khi bật lần lượt
 
 # Cài đặt lần đầu
-ALL_SMOOTH = [1] * 6  # cài đặt và tắt máy luôn chạy mượt
 SLOW = 25            # % tốc độ khi cài đặt và khi về tư thế nghỉ
 MARGIN = 3           # giới hạn lưu cách điểm chạm chừng này độ
 SMALL_FIRST = 5      # phải nhích 1 độ mấy lần rồi mới được nhích 3 độ
@@ -43,7 +43,7 @@ ERRORS = {
     "BUSY": "Tay máy đang di chuyển. Chờ xong rồi thử lại.",
     "LIMIT": "Vị trí này nằm ngoài giới hạn của khớp.",
     "NOT_ON": "Khớp này đang tắt. Bật lại tay máy trước.",
-    "NOT_ALL": "Chưa bật đủ 6 khớp. Bật lại tay máy trước.",
+    "NOT_ALL": "Chưa bật đủ các khớp. Bật lại tay máy trước.",
     "DUP": "Hai khớp trùng kênh. Chọn kênh còn trống.",
     "BADNUM": "Giá trị không hợp lệ. Kiểm tra rồi thử lại.",
     "BADCMD": "Bo mạch không hiểu lệnh. Cài lại phần mềm bo mạch.",
@@ -55,10 +55,13 @@ ERRORS = {
     "SCALE_MOVE": "Số trên cân chưa đứng yên. Chờ khoảng 5 giây rồi thử lại.",
     "SCALE_LIGHT": "Vật trên cân quá nhẹ. Dùng vật nặng từ 100 g trở lên.",
     "SCALE_WEIGHT": "Số gam này không khớp với vật trên cân. Kiểm tra lại số đã nhập.",
+    "PCA2": "Không liên lạc được với mạch servo của tay 2. Kiểm tra dây SDA (GPIO8), SCL (GPIO9).",
+    "ON": "Tay này đang bật. Tắt tay này trước, hoặc đưa nó về Home.",
     "OBJ": "Đang có vật ở cảm biến. Lấy vật ra trước.",
 }
 EVENTS = {
     "PCA": "Mất liên lạc với mạch servo khi đang chạy. Ngắt công tắc nguồn servo, rồi kiểm tra dây.",
+    "PCA2": "Mất liên lạc với mạch servo của tay 2. Ngắt nguồn servo của tay 2, rồi kiểm tra dây.",
     "BOOT": "Bo mạch vừa khởi động lại nên tay máy đã tắt. Kiểm tra nguồn và cáp USB.",
     "SILENT": "Bo mạch không nhận được tín hiệu từ máy tính nên đã dừng. Kiểm tra cáp USB.",
     "STALL": "Băng tải bị kẹt nên đã dừng. Gỡ vật kẹt rồi chạy lại.",
@@ -68,9 +71,9 @@ EVENTS = {
 class Refused(Exception):
     """Lỗi hiện thẳng cho người dùng. fix là nút sửa: start, flash, off hoặc rỗng."""
 
-    def __init__(self, text, fix=""):
+    def __init__(self, text, fix="", code=""):
         super().__init__(text)
-        self.fix = fix
+        self.fix, self.code = fix, code
 
 
 class Cancelled(Refused):
@@ -84,13 +87,15 @@ def integer(value, low, high, name):
 
 
 class Hmi:
+    """Tay 1 cùng bo mạch, cân và băng tải. Tay 2 là self.second, dùng chung đường truyền."""
+    number, names, tail = 1, JOINTS, ""
+
     def __init__(self, folder, opener=open_serial, list_ports=list_serial_ports, flash_cmd=None):
-        self.seq_path = Path(folder) / "bai.json"
-        self.rest_path = Path(folder) / "rest.json"  # có file: lần tắt trước tay máy nằm đúng tư thế nghỉ
+        self.main = self
         self.opener, self.list_ports, self.flash_cmd = opener, list_ports, flash_cmd
         self.lock = threading.Lock()       # trạng thái
         self.send_lock = threading.Lock()  # thứ tự gửi, để OFF luôn thắng lệnh đang chờ
-        self.cmd_lock = threading.Lock()   # mỗi lúc một lệnh thường; OFF và STOP không chờ
+        self.cmd_lock = threading.Lock()   # mỗi lúc một lệnh thường cho cả hai tay; OFF và STOP không chờ
         self.off_gen = 0
         self.seq = 0
         self.version = 0
@@ -98,6 +103,20 @@ class Hmi:
         self.link = None
         self.port = ""
         self.fw = ""
+        self.scale, self.scale_until = None, 0.0  # số của cân, chỉ hỏi khi trang đang cần
+        self.flash = {"running": False, "pct": 0, "line": "", "result": ""}
+        self.log = deque(maxlen=200)
+        self._init_arm(folder)
+        self.second = SecondArm(self, folder)
+        self.closed = threading.Event()
+        threading.Thread(target=self._poll_loop, daemon=True).start()
+
+    def _init_arm(self, folder):
+        """Phần riêng của từng tay."""
+        self.n, self.grip = len(self.names), len(self.names) - 1  # kẹp là khớp cuối
+        self.seq_path = Path(folder) / f"bai{self.tail}.json"
+        self.rest_path = Path(folder) / f"rest{self.tail}.json"  # có file: lần tắt trước tay máy nằm đúng tư thế nghỉ
+        self.safe_path = Path(folder) / f"nghi{self.tail}.json"  # Home mà người dùng đã xác nhận là tư thế nghỉ an toàn
         self.status = None
         self.cal = None
         self.error = self.fix = self.event = ""
@@ -105,28 +124,28 @@ class Hmi:
         self.step = ""          # việc đang làm khi bấm Bắt đầu
         self.cut = ""           # "" | "cut" | "parked": vì sao tay máy đang tắt
         self.parking = False    # đang về tư thế nghỉ để tắt
-        self.scale, self.scale_until = None, 0.0  # số của cân, chỉ hỏi khi trang đang cần
         self.setup = None       # {"joint", "stage", ...} khi đang cài đặt lần đầu
         self.sent_speed = self.sent_smooth = None
-        self.smooth = [1, 1, 1, 1, 1, 0]  # 1: chạy mượt; 0: chạy thẳng tới góc
-        self.flash = {"running": False, "pct": 0, "line": "", "result": ""}
-        self.log = deque(maxlen=200)
+        self.smooth = [1] * self.grip + [0]  # 1: chạy mượt; 0: chạy thẳng tới góc
         self.speed, self.pause, self.sequences, self.seq_broken = 60, 500, [], False
         self._load_sequences()
-        self.closed = threading.Event()
-        threading.Thread(target=self._poll_loop, daemon=True).start()
+
+    @property
+    def arms(self):
+        """Các tay đang dùng được. Không thấy mạch của tay 2 thì chỉ có tay 1."""
+        return [self.main, self.main.second] if self.main.status and self.main.status.get("two") else [self.main]
 
     # ---------- board ----------
     def _on_line(self, line):
         match = re.fullmatch(r"@(\d+) (.*)", line)
         body = match[2] if match else line
-        if body.startswith("STATUS:"):
+        if body.startswith(("STATUS:", "A2:STATUS:")):
             try:
-                status = json.loads(body[7:])
+                status = json.loads(body.split("STATUS:", 1)[1])
             except ValueError:
                 return
             with self.lock:
-                self.status = status
+                (self.second if body.startswith("A2:") else self).status = status
         elif body.startswith("SCALE:{"):
             try:
                 self.scale = json.loads(body[6:])
@@ -135,8 +154,12 @@ class Hmi:
         else:
             self.log.append("< " + line)
             if body.startswith("EVT:") and body[4:] in EVENTS:
-                self.error = self.event = EVENTS[body[4:]]
-                self.fix = ""
+                arm = self.second if body == "EVT:PCA2" else self
+                arm.error = arm.event = EVENTS[body[4:]]
+                arm.fix = ""
+                if body == "EVT:BOOT":  # bo mạch đã quên tốc độ và chạy mượt
+                    for arm in (self, self.second):
+                        arm.sent_speed = arm.sent_smooth = None
         if match:
             with self.lock:
                 waiter = self.waiters.get(int(match[1]))
@@ -154,13 +177,13 @@ class Hmi:
             link = self.link
             if link is None:
                 raise Refused("Chưa kết nối với bo mạch.", "start")
-            if command.endswith(":ON"):  # sắp phát xung: từ đây tay máy có thể rời tư thế nghỉ
+            if command.endswith(":ON") and not command.startswith("A2:"):  # sắp phát xung: từ đây tay máy có thể rời tư thế nghỉ
                 self.rest_path.unlink(missing_ok=True)
             with self.lock:
                 self.seq += 1
                 number = self.seq
                 self.waiters[number] = waiter
-            if command not in ("STATUS", "SCALE"):
+            if command not in ("STATUS", "A2:STATUS", "SCALE"):
                 self.log.append(f"> @{number} {command}")
             sent = link.send(f"@{number} {command}")
         try:
@@ -172,9 +195,15 @@ class Hmi:
         finally:
             with self.lock:
                 self.waiters.pop(number, None)
+        reply = reply.removeprefix("A2:")
         if reply.startswith("ERR:"):
             code = reply.split(":")[1]
-            raise Refused(ERRORS.get(code, f"Bo mạch báo lỗi {code}. Xem Nhật ký trong Nâng cao."))
+            if code == "OTHER":
+                other = 1 if command.startswith("A2:") else 2
+                raise Refused(f"Tay {other} chưa nằm ở tư thế nghỉ an toàn nên tay này không được chạy. "
+                              f"Sang Tay {other} bấm Về Home (nếu chưa xác nhận tư thế nghỉ thì bấm Đặt làm Home ở màn Dạy), "
+                              "hoặc tắt nó rồi xác nhận nó nằm ở chỗ an toàn.", "safe", code)
+            raise Refused(ERRORS.get(code, f"Bo mạch báo lỗi {code}. Xem Nhật ký trong Nâng cao."), code=code)
         return reply
 
     def _poll_loop(self):
@@ -186,7 +215,7 @@ class Hmi:
                 continue
             if link.is_open and self.fw:
                 try:
-                    self.call("STATUS", 0.5)
+                    self._refresh(0.5)
                     if time.monotonic() < self.scale_until:
                         self.call("SCALE", 0.5)
                     else:
@@ -198,20 +227,31 @@ class Hmi:
                 self._drop(link)
                 self.error, self.fix = LOST, "start"
                 misses = 0
-            elif self.setup and self.cmd_lock.acquire(blocking=False):
+            elif (self.setup or self.second.setup) and self.cmd_lock.acquire(blocking=False):
                 try:
-                    self._relieve()
+                    for arm in self.arms:
+                        arm._relieve()
                 except Refused as exc:
                     self.log.append(f"! {exc}")
                 finally:
                     self.cmd_lock.release()
 
+    def _refresh(self, timeout=1.0):
+        """Hỏi trạng thái của mọi tay đang có."""
+        self.main.call("STATUS", timeout)
+        for arm in self.arms[1:]:
+            if arm.cal is None:
+                arm._read_cal()
+            arm.call("STATUS", timeout)
+
     def _drop(self, link):
         with self.send_lock:
             if self.link is not link:
                 return
-            self.link, self.fw, self.status, self.cal, self.scale = None, "", None, None, None
-            self.setup, self.parking, self.sent_speed, self.sent_smooth, self.cut = None, False, None, None, ""
+            self.link, self.fw, self.scale = None, "", None
+            for arm in (self, self.second):
+                arm.status = arm.cal = arm.setup = arm.sent_speed = arm.sent_smooth = None
+                arm.parking, arm.cut = False, ""
         if link:
             link.close()
 
@@ -227,12 +267,13 @@ class Hmi:
                 reply = self.call("HELLO", 0.7)
             except Refused:
                 continue
-            if reply.startswith("HELLO:HMI2:2.3"):
+            if reply.startswith("HELLO:HMI2:2.4"):
                 self._read_cal()
-                self.call("STATUS")
+                self._refresh()
                 self.fw = reply[11:]
-                if not self.status["on"]:
-                    self.off_failed = False
+                for arm in self.arms:
+                    if not arm.status["on"]:
+                        arm.off_failed = False
             break
         if not self.fw:
             raise Refused(WRONG_FW, "flash")
@@ -240,7 +281,17 @@ class Hmi:
 
     def _read_cal(self):
         self.cal = json.loads(self.call("GETCAL")[4:])
+        self._tell_rest()
         return self.cal
+
+    def _tell_rest(self, gen=None):
+        """Báo bo mạch rằng Home là tư thế nghỉ đã được xác nhận. Bo mạch quên khi Home đổi hoặc khi khởi động lại."""
+        try:
+            taught = json.loads(self.safe_path.read_text(encoding="utf-8")) == self.cal["home"]
+        except (OSError, ValueError):
+            taught = False
+        if taught:
+            self.call("REST:1", gen=gen)
 
     # ---------- hành động từ trang web ----------
     def act(self, name, body):
@@ -259,7 +310,7 @@ class Hmi:
                 with self.cmd_lock:
                     action(body, gen)
             if self.link and self.fw and not self.flash["running"]:
-                self.call("STATUS")
+                self._refresh()
         except Cancelled:
             return False
         except Refused as exc:
@@ -267,7 +318,7 @@ class Hmi:
             return False
         finally:
             self.step = ""
-        self.error, self.fix = (OFF_FAILED, "off") if self.off_failed else (self.event, "")
+        self.error, self.fix = (self._off_text(), "off") if self.off_failed else (self.event, "")
         return True
 
     def _ready(self):
@@ -278,7 +329,7 @@ class Hmi:
 
     def _joint(self, body):
         self._ready()
-        return integer(body.get("joint"), 0, 5, "Khớp")
+        return integer(body.get("joint"), 0, self.grip, "Khớp")
 
     def do_clear(self, body, gen):
         """Đóng thông báo lỗi."""
@@ -313,18 +364,51 @@ class Hmi:
             self.do_off(body, gen)
         self._drop(self.link)
 
+    def _off_text(self):
+        return OFF_FAILED if len(self.arms) == 1 else f"Chưa tắt được tay {self.number}. Ngắt công tắc nguồn servo của tay {self.number} ngay."
+
     def do_off(self, body, gen):
+        """Cắt xung mọi tay. Bo mạch luôn thử cả hai: mạch này hỏng thì tay kia vẫn được cắt."""
+        self.main._cut("OFF", self.arms)
+
+    def _off_own(self):
+        """Chỉ tắt tay này."""
+        self.main._cut("OFF" if len(self.arms) == 1 else f"A{self.number}:OFF", [self])
+
+    def _cut(self, command, arms):
+        failed = None
         try:
-            self.call("OFF", 1.5, is_off=True)
-        except Refused:
+            self.call(command, 1.5, is_off=True)
+        except Refused as exc:
             if self.link is None:
                 raise
-            self.off_failed = True
-            raise Refused(OFF_FAILED, "off") from None
-        self.off_failed = False
-        self.cut, self.parking = "cut", False
-        if self.setup:
-            self.setup = {"joint": self.setup["joint"], "stage": "on"}
+            failed = self.second if exc.code == "PCA2" else arms[0]
+        for arm in arms:
+            arm.off_failed = arm is failed
+            if arm is not failed and (failed is None or failed is self.second):  # tay này chắc chắn đã tắt
+                arm.cut, arm.parking = "cut", False
+                if arm.setup:
+                    arm.setup = {"joint": arm.setup["joint"], "stage": "on"}
+        if failed:
+            raise Refused(failed._off_text(), "off")
+
+    def do_safe(self, body, gen):
+        """Người dùng xác nhận một tay đã tắt và nằm ở chỗ an toàn, nên tay kia được chạy."""
+        self._ready()
+        if body.get("sure") is not True:
+            raise Refused("Phải nhìn tận nơi rồi xác nhận.")
+        arm = self.main if integer(body.get("which"), 1, 2, "Tay") == 1 else self.main.second
+        arm.call("SAFE", gen=gen)
+        arm.off_failed, arm.parking = False, False
+        arm.cut = arm.cut or "cut"
+
+    def do_find(self, body, gen):
+        """Tìm lại mạch của tay 2: lệnh cắt thành công nghĩa là mạch đã trả lời."""
+        self._ready()
+        self.main.second.call("OFF", gen=gen)
+        self.main.call("STATUS", gen=gen)
+        if len(self.arms) == 1:
+            raise Refused(ERRORS["PCA2"])
 
     def do_stop(self, body, gen):
         self._ready()
@@ -345,7 +429,8 @@ class Hmi:
         self.call("SCALE")
 
     # ---------- chuyển động ----------
-    def _speed(self, percent, gen, smooth=ALL_SMOOTH):
+    def _speed(self, percent, gen, smooth=None):
+        smooth = smooth or [1] * self.n  # cài đặt và tắt máy luôn chạy mượt
         if self.sent_smooth != smooth:
             self.call("SMOOTH:" + ",".join(map(str, smooth)), gen=gen)
             self.sent_smooth = list(smooth)
@@ -375,6 +460,7 @@ class Hmi:
         """Bật lần lượt từng khớp tại Home. Khớp đang bật thì bỏ qua."""
         self.call("ENABLE", gen=gen)
         self.cut = ""
+        self._tell_rest(gen)
         for joint in joints:
             if not self.status["j"][joint]:
                 self.call(f"SERVO:{joint}:{self.cal['home'][joint]}:ON", gen=gen)
@@ -386,7 +472,7 @@ class Hmi:
         self._ready()
         if not all(self.cal["done"]):
             raise Refused("Tay máy chưa cài đặt xong.")
-        self._switch_on(range(6), gen)
+        self._switch_on(range(self.n), gen)
 
     def do_park(self, body, gen):
         """Tắt tay máy, phần 1: về chậm tư thế nghỉ. Phần 2 là do_park_off."""
@@ -406,7 +492,7 @@ class Hmi:
         if self.status["busy"] or not self._at_home():
             self.parking = False
             raise Refused("Tay máy chưa về tới tư thế nghỉ. Bấm Tắt tay máy lại.")
-        self.do_off(body, gen)
+        self._off_own()
         self.cut = "parked"
         self.rest_path.write_text(json.dumps(self.cal["home"]), encoding="utf-8")
 
@@ -421,7 +507,7 @@ class Hmi:
 
     def do_servo(self, body, gen):
         joint = self._joint(body)
-        angle = integer(body.get("angle"), self.cal["min"][joint], self.cal["max"][joint], f"Góc {JOINTS[joint]}")
+        angle = integer(body.get("angle"), self.cal["min"][joint], self.cal["max"][joint], f"Góc {self.names[joint]}")
         self._speed(self.speed, gen, self.smooth)
         self.call(f"SERVO:{joint}:{angle}", gen=gen)
 
@@ -441,7 +527,7 @@ class Hmi:
         self.call("HOME", gen=gen)
 
     def do_set_home(self, body, gen):
-        """Lấy tư thế hiện tại làm Home của cả 6 khớp. Không làm tay máy chạy."""
+        """Lấy tư thế hiện tại làm Home của mọi khớp và là tư thế nghỉ an toàn. Không làm tay máy chạy."""
         self._ready()
         status = self._settle(gen)
         if not all(status["j"]):
@@ -449,13 +535,15 @@ class Hmi:
         for joint, angle in enumerate(status["a"]):
             if angle != self.cal["home"][joint]:
                 self._save_cal(joint, gen, home=angle)
+        self.safe_path.write_text(json.dumps(self.cal["home"]), encoding="utf-8")
+        self._tell_rest(gen)
 
     def do_gripper(self, body, gen):
         self._ready()
         self._speed(self.speed, gen, self.smooth)
-        opens_at = "max" if self.cal["done"][5] == 2 else "min"
+        opens_at = "max" if self.cal["done"][self.grip] == 2 else "min"
         closes_at = "min" if opens_at == "max" else "max"
-        self.call(f"SERVO:5:{self.cal[opens_at if body.get('open') is True else closes_at][5]}", gen=gen)
+        self.call(f"SERVO:{self.grip}:{self.cal[opens_at if body.get('open') is True else closes_at][self.grip]}", gen=gen)
 
     def do_grip_range(self, body, gen):
         """Đặt góc mở và góc đóng của kẹp. Đây cũng là giới hạn của kẹp, nên thanh trượt đi giữa hai góc này."""
@@ -464,13 +552,13 @@ class Hmi:
         low, high = min(opened, closed), max(opened, closed)
         if high - low < 5:
             raise Refused("Góc mở và góc đóng phải cách nhau ít nhất 5°.")
-        now = self._settle(gen)["a"][5]
+        now = self._settle(gen)["a"][self.grip]
         goal = min(high, max(low, now))
-        if self.status["j"][5] and goal != now:  # đang nằm ngoài khoảng mới: nới ra, đi vào trong, rồi mới lưu
-            self._save_cal(5, gen, min=min(low, self.cal["min"][5]), max=max(high, self.cal["max"][5]))
+        if self.status["j"][self.grip] and goal != now:  # đang nằm ngoài khoảng mới: nới ra, đi vào trong, rồi mới lưu
+            self._save_cal(self.grip, gen, min=min(low, self.cal["min"][self.grip]), max=max(high, self.cal["max"][self.grip]))
             self._speed(SLOW, gen)
-            self._move(5, goal, gen)
-        self._save_cal(5, gen, min=low, max=high, home=min(high, max(low, self.cal["home"][5])), done=2 if opened > closed else 1)
+            self._move(self.grip, goal, gen)
+        self._save_cal(self.grip, gen, min=low, max=high, home=min(high, max(low, self.cal["home"][self.grip])), done=2 if opened > closed else 1)
 
     # ---------- cài đặt lần đầu ----------
     # Mỗi khớp: on -> low -> high -> home -> done. Với kẹp, low là "mở hết", high là "đóng hết".
@@ -494,9 +582,9 @@ class Hmi:
         if body.get("joint") is not None:
             joint = self._joint(body)
         else:
-            joint = next((i for i in range(6) if not self.cal["done"][i]), None)
+            joint = next((i for i in range(self.n) if not self.cal["done"][i]), None)
             if joint is None:
-                raise Refused("Cả 6 khớp đã cài đặt xong.")
+                raise Refused(f"Cả {self.n} khớp đã cài đặt xong.")
         self.setup = {"joint": joint, "stage": "on"}
 
     def do_setup_on(self, body, gen):
@@ -504,11 +592,11 @@ class Hmi:
         joint = setup["joint"]
         self._speed(SLOW, gen)
         self.call("STATUS", gen=gen)
-        low, high = GRIP_RANGE if joint == 5 else (0, 180)
+        low, high = GRIP_RANGE if joint == self.grip else (0, 180)
         if self.status["j"][joint]:  # làm lại một khớp đang bật
             low, high = min(low, self.status["a"][joint]), max(high, self.status["a"][joint])
         self._save_cal(joint, gen, min=low, max=high, home=min(high, max(low, self.cal["home"][joint])), done=0)
-        self._switch_on([i for i in range(6) if self.cal["done"][i]] + [joint], gen)
+        self._switch_on([i for i in range(self.n) if self.cal["done"][i]] + [joint], gen)
         angle = self.status["a"][joint]
         self.setup = {"joint": joint, "stage": "low", "start": angle, "seen": [angle, angle], "small": 0,
                       "since": time.monotonic(), "relieved": False, "extended": False}
@@ -543,20 +631,20 @@ class Hmi:
     def do_setup_extend(self, body, gen):
         """Nới khoảng của kẹp đúng 1 độ rồi đi tới đó."""
         setup = self._setup("low", "high")
-        if setup["joint"] != 5:
+        if setup["joint"] != self.grip:
             raise Refused("Chỉ nới được khoảng của kẹp.")
-        now = self._settle(gen)["a"][5]
-        if now == self.cal["min"][5] and now > 0:
+        now = self._settle(gen)["a"][self.grip]
+        if now == self.cal["min"][self.grip] and now > 0:
             goal = now - 1
-            self._save_cal(5, gen, min=goal)
-        elif now == self.cal["max"][5] and now < 180:
+            self._save_cal(self.grip, gen, min=goal)
+        elif now == self.cal["max"][self.grip] and now < 180:
             goal = now + 1
-            self._save_cal(5, gen, max=goal)
+            self._save_cal(self.grip, gen, max=goal)
         else:
             raise Refused("Chưa tới cuối khoảng cho phép nên chưa cần nới.")
         setup["extended"] = True
         self._speed(SLOW, gen)
-        self._move(5, goal, gen)
+        self._move(self.grip, goal, gen)
         self._touched(setup, goal)
 
     def do_setup_mark(self, body, gen):
@@ -570,19 +658,19 @@ class Hmi:
             self._save_cal(joint, gen, home=now, done=2 if setup.get("opens_high") else 1)
             setup["stage"] = "done"
             return
-        if joint == 5:
+        if joint == self.grip:
             if stage == "low":
                 inside = now + MARGIN if now < setup["start"] else now - MARGIN if now > setup["start"] else now
                 if inside != now:
-                    self._move(5, inside, gen)
+                    self._move(self.grip, inside, gen)
                 setup["open"] = now
             else:
                 opened = setup["open"]
                 low, high = min(opened, now) + MARGIN, max(opened, now) - MARGIN
                 if high - low < 5:
                     raise Refused("Vị trí mở và đóng gần nhau quá. Đóng kẹp thêm rồi đặt lại.")
-                self._move(5, low if now < opened else high, gen)
-                self._save_cal(5, gen, min=low, max=high, home=min(high, max(low, home)))
+                self._move(self.grip, low if now < opened else high, gen)
+                self._save_cal(self.grip, gen, min=low, max=high, home=min(high, max(low, home)))
                 setup["opens_high"] = opened > now
         elif stage == "low":
             if now + MARGIN > self.cal["max"][joint] - 10:
@@ -600,21 +688,21 @@ class Hmi:
 
     def do_setup_next(self, body, gen):
         self._setup("done")
-        joint = next((i for i in range(6) if not self.cal["done"][i]), None)
+        joint = next((i for i in range(self.n) if not self.cal["done"][i]), None)
         self.setup = None if joint is None else {"joint": joint, "stage": "on"}
 
     def do_setup_leave(self, body, gen):
         """Để sau: tắt tay máy (trang đã nhắc đỡ), giữ các khớp đã xong."""
         self._ready()
         if self.status["on"]:
-            self.do_off(body, gen)
+            self._off_own()
         self.setup = None
 
     def do_setup_skip(self, body, gen):
         """Bỏ qua cài đặt: khớp chưa xong dùng luôn giới hạn đang lưu, chưa kiểm chứng. Không làm khớp nào chạy."""
         self._ready()
         self._settle(gen)
-        for joint in range(6):
+        for joint in range(self.n):
             if not self.cal["done"][joint]:
                 self._save_cal(joint, gen, done=1)
         self.setup = None
@@ -622,7 +710,7 @@ class Hmi:
     def do_setup_swap(self, body, gen):
         """Sai khớp: đổi kênh của khớp đang cài với khớp vừa động. Bo mạch cắt xung trước khi lưu."""
         setup = self._setup("on", "low", "high", "home")
-        joint, moved = setup["joint"], integer(body.get("moved"), 0, 5, "Khớp")
+        joint, moved = setup["joint"], integer(body.get("moved"), 0, self.grip, "Khớp")
         if moved == joint:
             raise Refused("Đó đúng là khớp đang cài. Bấm Tiếp tục để làm tiếp.")
         channels = list(self.cal["map"])
@@ -673,10 +761,10 @@ class Hmi:
         channel = integer(body.get("channel"), 0, 15, "Kênh")
         channels = list(self.cal["map"])
         channels[joint] = channel
-        for other in range(6):
+        for other in range(self.n):
             if other != joint and channels[other] == channel:
-                raise Refused(f"CH{channel} đang dùng cho {JOINTS[other]}. "
-                              f"Chuyển {JOINTS[other]} sang kênh trống trước.")
+                raise Refused(f"CH{channel} đang dùng cho {self.names[other]}. "
+                              f"Chuyển {self.names[other]} sang kênh trống trước.")
         self._save_map(channels, gen)
 
     def do_cal(self, body, gen):
@@ -704,7 +792,7 @@ class Hmi:
     def do_smooth(self, body, gen):
         """Chọn một khớp chạy mượt hay chạy thẳng tới góc. Áp dụng từ lần di chuyển sau."""
         smooth = list(self.smooth)
-        smooth[integer(body.get("joint"), 0, 5, "Khớp")] = int(body.get("on") is not False)
+        smooth[integer(body.get("joint"), 0, self.grip, "Khớp")] = int(body.get("on") is not False)
         self._store(self.sequences, smooth=smooth)
 
     def do_belt(self, body, gen):
@@ -725,7 +813,7 @@ class Hmi:
         try:
             data = json.loads(self.seq_path.read_text(encoding="utf-8"))
             for item in data["items"]:
-                if not isinstance(item["name"], str) or not all(len(step) == 6 for step in item["steps"]):
+                if not isinstance(item["name"], str) or not all(len(step) == self.n for step in item["steps"]):
                     raise ValueError
                 for step in item["steps"]:
                     for angle in step:
@@ -733,17 +821,17 @@ class Hmi:
             self.speed = integer(data["speed"], 25, 100, "Tốc độ")
             self.pause = integer(data["pause"], 0, 3000, "Thời gian nghỉ")
             smooth = [integer(v, 0, 1, "Chạy mượt") for v in data.get("smooth", self.smooth)]  # file cũ chưa có mục này
-            if len(smooth) != 6:
+            if len(smooth) != self.n:
                 raise ValueError
             self.smooth = smooth
             self.sequences = data["items"]
         except (OSError, ValueError, TypeError, KeyError, Refused):
             self.seq_broken = True
-            self.error = "File bai.json bị hỏng. Sửa hoặc đổi tên file rồi mở lại chương trình."
+            self.error = f"File {self.seq_path.name} bị hỏng. Sửa hoặc đổi tên file rồi mở lại chương trình."
 
     def _store(self, items, speed=None, pause=None, smooth=None):
         if self.seq_broken:
-            raise Refused("File bai.json bị hỏng. Sửa hoặc đổi tên file rồi mở lại chương trình.")
+            raise Refused(f"File {self.seq_path.name} bị hỏng. Sửa hoặc đổi tên file rồi mở lại chương trình.")
         speed, pause = self.speed if speed is None else speed, self.pause if pause is None else pause
         smooth = self.smooth if smooth is None else smooth
         temp = self.seq_path.with_name(self.seq_path.name + ".tmp")
@@ -778,11 +866,11 @@ class Hmi:
             raise Refused(f"Đã đủ {MAX_SEQUENCES} bài. Xóa bớt rồi nạp lại.")
         steps, name = body.get("steps"), body.get("name")
         if not isinstance(steps, list) or not 1 <= len(steps) <= MAX_STEPS or \
-                not all(isinstance(step, list) and len(step) == 6 for step in steps):
-            raise Refused(f"File không đúng định dạng. Cần \"steps\" gồm 1 đến {MAX_STEPS} bước, mỗi bước 6 góc.")
+                not all(isinstance(step, list) and len(step) == self.n for step in steps):
+            raise Refused(f"File không đúng định dạng. Cần \"steps\" gồm 1 đến {MAX_STEPS} bước, mỗi bước {self.n} góc.")
         for number, step in enumerate(steps, 1):
             for joint, angle in enumerate(step):
-                integer(angle, 0, 180, f"Bước {number}, góc {JOINTS[joint]}")
+                integer(angle, 0, 180, f"Bước {number}, góc {self.names[joint]}")
         base = (name.strip() if isinstance(name, str) else "")[:30].strip() or "Kịch bản"
         name = next(n for n in [base] + [f"{base[:26]} {k}" for k in range(2, MAX_SEQUENCES + 2)] if n not in names)
         self._store(self.sequences + [{"name": name, "steps": steps}])
@@ -822,10 +910,10 @@ class Hmi:
     def do_step_set(self, body, gen):
         """Sửa tay 6 góc của một bước. Không làm tay máy chạy."""
         angles = body.get("angles")
-        if not isinstance(angles, list) or len(angles) != 6:
-            raise Refused("Cần đủ 6 góc.")
-        low, high = (self.cal["min"], self.cal["max"]) if self.cal else ([0] * 6, [180] * 6)
-        angles = [integer(a, low[j], high[j], f"Góc {JOINTS[j]}") for j, a in enumerate(angles)]
+        if not isinstance(angles, list) or len(angles) != self.n:
+            raise Refused(f"Cần đủ {self.n} góc.")
+        low, high = (self.cal["min"], self.cal["max"]) if self.cal else ([0] * self.n, [180] * self.n)
+        angles = [integer(a, low[j], high[j], f"Góc {self.names[j]}") for j, a in enumerate(angles)]
 
         def change(steps):
             steps[integer(body.get("index"), 0, len(steps) - 1, "Bước")] = angles
@@ -861,7 +949,7 @@ class Hmi:
         for number, step in enumerate(steps, first):
             for joint, angle in enumerate(step):
                 if not self.cal["min"][joint] <= angle <= self.cal["max"][joint]:
-                    raise Refused(f"Bước {number} vượt giới hạn của {JOINTS[joint]}. Bấm Sửa ở bước này.")
+                    raise Refused(f"Bước {number} vượt giới hạn của {self.names[joint]}. Bấm Sửa ở bước này.")
         self._speed(self.speed, gen, self.smooth)
         self.call(f"PAUSE:{self.pause}", gen=gen)
         self.call("RUN:" + "|".join(",".join(map(str, step)) for step in steps), gen=gen)
@@ -922,23 +1010,70 @@ class Hmi:
 
     # ---------- ảnh chụp trạng thái cho trang ----------
     def snapshot(self, with_log=False):
-        with self.lock:
-            self.version += 1
+        main, arms = self.main, self.arms
+        with main.lock:
+            main.version += 1
+            status = self.status
+            if status and self is not main:  # băng tải và cảm biến nằm ở bo mạch chung
+                status = {**status, "belt": main.status["belt"], "obj": main.status["obj"]} if main.status else None
+            failed = next((arm for arm in arms if arm.off_failed), None)
+            shown = self if self.error else main
             state = {
-                "version": self.version, "connected": self.link is not None, "port": self.port, "fw": self.fw,
-                "status": self.status, "cal": self.cal, "scale": self.scale, "error": self.error, "fix": self.fix,
-                "step": self.step, "cut": self.cut, "parking": self.parking, "at_home": self._at_home(),
+                "version": main.version, "connected": main.link is not None, "port": main.port, "fw": main.fw,
+                "status": status, "cal": self.cal, "scale": main.scale, "error": shown.error, "fix": shown.fix,
+                "step": main.step, "cut": self.cut, "parking": self.parking, "at_home": self._at_home(),
                 "may_jump": self._may_jump(), "setup": dict(self.setup) if self.setup else None,
                 "sequences": self.sequences, "speed": self.speed, "pause": self.pause, "smooth": self.smooth,
-                "flash": self.flash, "can_flash": self.flash_cmd is not None,
+                "flash": main.flash, "can_flash": main.flash_cmd is not None,
+                "arm": self.number, "two": len(arms) == 2, "failed": failed.number if failed else 0,
+                "other_busy": any(arm is not self and arm.status and arm.status["busy"] for arm in arms),
             }
+            if failed:
+                state["error"], state["fix"] = failed._off_text(), "off"
         if with_log:
-            state["log"] = list(self.log)
+            state["log"] = list(main.log)
         return state
 
     def close(self):
         self.closed.set()
         self._drop(self.link)
+
+
+class SecondArm(Hmi):
+    """Tay 2: 4 khớp, mạch servo trên bus I2C riêng. Mọi lệnh đi qua bo mạch của tay 1 với tiền tố "A2:"."""
+    number, names, tail = 2, JOINTS_2, "2"
+    SHARED = ("start", "disconnect", "off", "flash", "belt", "scale_zero", "scale_cal")  # việc của cả bo mạch
+
+    link = property(lambda self: self.main.link)
+    fw = property(lambda self: self.main.fw)
+    flash = property(lambda self: self.main.flash)
+    off_gen = property(lambda self: self.main.off_gen)
+    log = property(lambda self: self.main.log)
+
+    def __init__(self, main, folder):
+        self.main, self.cmd_lock = main, main.cmd_lock
+        self._init_arm(folder)
+
+    def call(self, command, timeout=1.0, gen=None, is_off=False):
+        if command.endswith(":ON"):
+            self.rest_path.unlink(missing_ok=True)
+        return self.main.call("A2:" + command, timeout, gen, is_off)
+
+    def _ready(self):
+        super()._ready()
+        if len(self.arms) == 1 or self.status is None or self.cal is None:
+            raise Refused(ERRORS["PCA2"])
+
+    def do_find(self, body, gen):
+        self.main.do_find(body, gen)
+
+    def act(self, name, body):
+        if name in self.SHARED:
+            self.error = self.fix = ""
+            return self.main.act(name, body)
+        if name == "clear":
+            self.main.act(name, body)
+        return super().act(name, body)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -966,12 +1101,14 @@ class Handler(BaseHTTPRequestHandler):
         if not self._allowed():
             return self._reply(403, {"error": "forbidden"})
         hmi = self.server.hmi
-        if self.path == "/":
+        if self.path in ("/", "/?arm=1", "/?arm=2"):
             return self._reply(200, (HERE / "index.html").read_bytes(), "text/html")
-        if self.path in ("/api/state", "/api/state?log=1", "/api/state?scale=1"):
-            if self.path != "/api/state":  # Nâng cao và màn Cân
+        match = re.fullmatch(r"/api/state(\?arm=[12])?(?:[?&](log|scale)=1)?", self.path)
+        if match:
+            if match[2]:  # Nâng cao và màn Cân
                 hmi.watch_scale()
-            return self._reply(200, hmi.snapshot(self.path.endswith("log=1")) | self.server.scan.snapshot())
+            arm = hmi.second if match[1] == "?arm=2" else hmi
+            return self._reply(200, arm.snapshot(match[2] == "log") | self.server.scan.snapshot())
         if self.path.startswith("/api/frame.jpg"):
             frame = self.server.scan.picture()
             return self._reply(200 if frame else 204, frame, "image/jpeg")
@@ -997,8 +1134,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.path.startswith("/api/"):
             return self._reply(404, {"error": "not found"})
         name, scanner = self.path[5:], self.server.scan
-        ok = scanner.act(name, body) if name in scan.ACTIONS else self.server.hmi.act(name, body)
-        self._reply(200, {"ok": ok, "state": self.server.hmi.snapshot() | scanner.snapshot()})
+        arm = self.server.hmi.second if body.get("arm") == 2 else self.server.hmi
+        ok = scanner.act(name, body) if name in scan.ACTIONS else arm.act(name, body)
+        self._reply(200, {"ok": ok, "state": arm.snapshot() | scanner.snapshot()})
 
 
 class Server(ThreadingHTTPServer):

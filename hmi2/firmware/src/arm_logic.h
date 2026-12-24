@@ -8,7 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-constexpr int kJoints = 6;
+constexpr int kJoints = 6;   // tay 1
+constexpr int kJoints2 = 4;  // tay 2: đế, vai, khuỷu, kẹp
 constexpr int kMaxSteps = 30;
 constexpr size_t kLineMax = 900;  // RUN 30 bước dài khoảng 750 ký tự
 constexpr uint32_t kSilentMs = 2000;
@@ -18,6 +19,7 @@ constexpr uint32_t kWeightSilentMs = 1000;  // HX711 ra số khoảng 100 ms m�
 constexpr float kCountsPerGram = 99.7130f;  // đo ngày 2026-12-11, dùng khi chưa hiệu chỉnh
 constexpr float kMinMoveMs = 320.0f;
 constexpr float kMaxSpeed[kJoints] = {80, 45, 45, 70, 100, 55};  // độ/giây
+constexpr float kMaxSpeed2[kJoints] = {60, 45, 45, 55};  // tay 2: MG996R và kẹp MG90S, chưa đo trên máy thật
 constexpr float kSnapSpeed = 300;  // độ/giây, ước lượng để chờ khớp chạy thẳng tới nơi; servo không báo vị trí thật
 
 struct Cal {
@@ -44,9 +46,20 @@ inline Cal defaultCal() {
   return c;
 }
 
-inline bool validCal(const Cal &c) {
+// Tay 2 dùng kênh 0 đến 3. Góc Home chỉ là chỗ bắt đầu, phải cài đặt rồi mới bật cả tay.
+inline Cal defaultCal2() {
+  Cal c = defaultCal();
+  for (int i = 0; i < kJoints2; i++) {
+    c.low[i] = i == kJoints2 - 1 ? 70 : 0;
+    c.high[i] = i == kJoints2 - 1 ? 105 : 180;
+    c.home[i] = 90;
+  }
+  return c;
+}
+
+inline bool validCal(const Cal &c, int joints = kJoints) {
   if (c.version != 2) return false;
-  for (int i = 0; i < kJoints; i++) {
+  for (int i = 0; i < joints; i++) {
     if (c.map[i] > 15 || c.high[i] > 180 || c.low[i] >= c.high[i] || c.home[i] < c.low[i] || c.home[i] > c.high[i] ||
         c.pmin[i] < 500 || c.pmax[i] > 2500 || c.pmin[i] >= c.pmax[i] || c.inv[i] > 1 || c.done[i] > 2)
       return false;
@@ -237,14 +250,25 @@ class Belt {
 
 class Arm {
  public:
-  Arm(Hal &hal) : hal_(hal) {}
+  // second: tay 2, có 4 khớp và không có băng tải, cảm biến, cân.
+  Arm(Hal &hal, bool second = false)
+      : hal_(hal), second_(second), joints_(second ? kJoints2 : kJoints), maxSpeed_(second ? kMaxSpeed2 : kMaxSpeed) {}
+
+  // Hai tay biết nhau để mỗi lúc chỉ một tay chạy. Không gọi thì chạy như chỉ có một tay.
+  void pair(Arm &other) {
+    other_ = &other;
+    other.other_ = this;
+  }
 
   // Gọi sau khi main.cpp đã tắt 16 kênh. Không phát xung nào.
-  void begin(const Cal &stored, float scaleFactor, uint32_t now) {
-    scale_.begin(scaleFactor, now);
-    cal_ = validCal(stored) ? stored : defaultCal();
-    for (int i = 0; i < kJoints; i++) angle_[i] = cal_.home[i];
+  // seen: mạch servo của tay này có trả lời trên bus riêng của nó lúc khởi động.
+  void begin(const Cal &stored, float scaleFactor, uint32_t now, bool seen = true) {
+    seen_ = seen;
+    if (!second_) scale_.begin(scaleFactor, now);
+    cal_ = validCal(stored, joints_) ? stored : second_ ? defaultCal2() : defaultCal();
+    for (int i = 0; i < joints_; i++) angle_[i] = cal_.home[i];
     lastRx_ = rawAt_ = now;
+    if (second_) return;
     hal_.beltDuty(0, 0);
     hal_.print("EVT:BOOT");
   }
@@ -273,6 +297,12 @@ class Arm {
   }
 
   void tick(uint32_t now) {
+    if (!second_) tickStation(now);
+    tickMotion(now);
+  }
+
+ private:
+  void tickStation(uint32_t now) {
     readSensor(now);
     scale_.tick(hal_, now);
     if (belt_.running && belt_.untilObject && object_) {
@@ -280,6 +310,9 @@ class Arm {
       hal_.print("EVT:OBJ");
     }
     if (!belt_.tick(hal_, now)) hal_.print("EVT:STALL");
+  }
+
+  void tickMotion(uint32_t now) {
     if ((moving_ || belt_.running) && now - lastRx_ > kSilentMs) {  // máy tính im lặng: tay giữ tại chỗ, băng tải dừng
       moving_ = false;
       belt_.stop(hal_, now);
@@ -296,7 +329,7 @@ class Arm {
     frameAt_ = now;
     const float t = fminf(1.0f, (now - moveAt_) / moveMs_);
     const float eased = t * t * t * (t * (6 * t - 15) + 10);
-    for (int i = 0; i < kJoints; i++) {
+    for (int i = 0; i < joints_; i++) {
       if (goal_[i] == from_[i]) continue;
       angle_[i] = t >= 1 || !smooth_[i] ? goal_[i] : from_[i] + (goal_[i] - from_[i]) * eased;
       if (!write(i)) {
@@ -313,13 +346,20 @@ class Arm {
     }
   }
 
- private:
   Hal &hal_;
+  const bool second_;
+  const int joints_;
+  const float *const maxSpeed_;
+  Arm *other_ = nullptr;
+  bool seen_ = true;   // mạch servo đã từng trả lời
+  bool lost_ = false;  // lần cắt gần nhất không chắc đã tắt
+  bool rest_ = false;  // máy tính báo Home là tư thế nghỉ đã dạy
+  bool safe_ = false;  // người dùng xác nhận tay đang tắt nằm ở chỗ an toàn
   Cal cal_;
   Belt belt_;
   Weigher scale_;
   bool on_ = false, moving_ = false, live_[kJoints] = {};
-  float angle_[kJoints], from_[kJoints], goal_[kJoints] = {};
+  float angle_[kJoints] = {}, from_[kJoints] = {}, goal_[kJoints] = {};
   uint8_t steps_[kMaxSteps][kJoints];
   int step_ = 0, stepCount_ = 0;
   uint32_t lastRx_ = 0, frameAt_ = 0, moveAt_ = 0;
@@ -352,7 +392,9 @@ class Arm {
 
   bool cut() {
     moving_ = false;
-    if (!hal_.allOff()) return false;  // chưa chắc đã tắt thì vẫn báo là đang bật
+    lost_ = !hal_.allOff();
+    if (lost_) return false;  // chưa chắc đã tắt thì vẫn báo là đang bật
+    seen_ = true;
     on_ = false;
     memset(live_, 0, sizeof live_);
     return true;
@@ -360,8 +402,30 @@ class Arm {
 
   void fault() {
     cut();
-    hal_.print("EVT:PCA");
+    hal_.print(second_ ? "EVT:PCA2" : "EVT:PCA");
   }
+
+  // Cắt để tắt máy. Mạch chưa từng thấy, hoặc người dùng đã xác nhận ngắt nguồn, thì không tính là lỗi.
+  bool turnOff() { return cut() || !seen_ || safe_; }
+
+  // Tắt cả hai tay. Luôn thử cả hai: bus này hỏng không cản việc cắt tay kia.
+  const char *offAll(uint32_t now) {
+    belt_.stop(hal_, now);
+    const bool first = turnOff(), second = !other_ || other_->turnOff();
+    return !first ? "ERR:PCA" : !second ? "ERR:PCA2" : "OK";
+  }
+
+  bool atRest() const {
+    if (!on_ || moving_ || !rest_ || lost_) return false;  // mất liên lạc thì không biết tay đang ở đâu
+    for (int i = 0; i < joints_; i++)
+      if (!live_[i] || lroundf(angle_[i]) != cal_.home[i]) return false;
+    return true;
+  }
+
+  // Tay này có đang nằm yên ở chỗ không cản tay kia không.
+  bool clear() const { return !seen_ || safe_ || atRest(); }
+
+  bool otherMoving() const { return other_ && other_->moving_; }
 
   void nextStep(uint32_t now) {
     waiting_ = false;
@@ -370,10 +434,10 @@ class Arm {
       return;
     }
     moveMs_ = kMinMoveMs;
-    for (int i = 0; i < kJoints; i++) {
+    for (int i = 0; i < joints_; i++) {
       from_[i] = angle_[i];
       goal_[i] = steps_[step_][i];
-      moveMs_ = fmaxf(moveMs_, fabsf(goal_[i] - from_[i]) * 1000 / (smooth_[i] ? kMaxSpeed[i] * speed_ / 100 : kSnapSpeed));
+      moveMs_ = fmaxf(moveMs_, fabsf(goal_[i] - from_[i]) * 1000 / (smooth_[i] ? maxSpeed_[i] * speed_ / 100 : kSnapSpeed));
     }
     step_++;
     moveAt_ = frameAt_ = now;
@@ -389,7 +453,7 @@ class Arm {
 
   // Một khớp tới một góc, các khớp khác đứng yên.
   void singleStep(int index, int joint, int goal) {
-    for (int i = 0; i < kJoints; i++) steps_[index][i] = (uint8_t)lroundf(angle_[i]);
+    for (int i = 0; i < joints_; i++) steps_[index][i] = (uint8_t)lroundf(angle_[i]);
     steps_[index][joint] = goal;
   }
 
@@ -417,15 +481,17 @@ class Arm {
   // joint < 0: cần cả 6 khớp.
   const char *motionReady(int joint, bool first) const {
     if (!on_) return "ERR:OFF";
-    if (moving_) return "ERR:BUSY";
+    if (moving_ || otherMoving()) return "ERR:BUSY";
+    if (other_ && !other_->clear()) return "ERR:OTHER";
     if (joint >= 0) return live_[joint] || first ? nullptr : "ERR:NOT_ON";
-    for (int i = 0; i < kJoints; i++)
+    for (int i = 0; i < joints_; i++)
       if (!live_[i]) return "ERR:NOT_ALL";
     return nullptr;
   }
 
   void handle(char *text, uint32_t now) {
     lastRx_ = now;
+    if (other_) other_->lastRx_ = now;
     unsigned id = 0;
     bool tagged = false;
     if (*text == '@') {
@@ -438,40 +504,61 @@ class Arm {
       tagged = true;
       text = end + 1;
     }
-    const char *result = command(text, now);
-    if (!tagged) {
-      hal_.print(result);
-      return;
-    }
-    char out[sizeof reply_ + 16];
-    snprintf(out, sizeof out, "@%u %s", id, result);
+    // "A2:<lệnh>" cho tay 2, trả lời cũng có "A2:". "A1:OFF" chỉ tắt tay 1. OFF và STOP không tiền tố là cả hai tay.
+    const char *own = after(text, "A2:");
+    const char *result;
+    if (own) result = other_ ? other_->command(own, now) : "ERR:BADCMD";
+    else if (const char *first = after(text, "A1:")) result = command(first, now);
+    else if (!strcmp(text, "OFF")) result = offAll(now);
+    else result = command(text, now);
+    char out[sizeof reply_ + 20];
+    if (tagged) snprintf(out, sizeof out, "@%u %s%s", id, own ? "A2:" : "", result);
+    else snprintf(out, sizeof out, "%s%s", own ? "A2:" : "", result);
     hal_.print(out);
   }
 
   const char *command(const char *c, uint32_t now) {
     const char *p;
     if (!strcmp(c, "OFF")) {
-      belt_.stop(hal_, now);
-      return cut() ? "OK" : "ERR:PCA";
+      if (!second_) belt_.stop(hal_, now);
+      if (other_) other_->moving_ = false;  // tay này sắp rơi khỏi chỗ nghỉ, nên tay kia đứng lại
+      return turnOff() ? "OK" : second_ ? "ERR:PCA2" : "ERR:PCA";
     }
     if (!strcmp(c, "STOP")) {
       moving_ = false;
+      if (other_) other_->moving_ = false;
       return "OK";
     }
     if (!strcmp(c, "STATUS")) return status();
-    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.3.0";
+    if (!strcmp(c, "REST:0") || !strcmp(c, "REST:1")) {
+      rest_ = c[5] == '1';
+      return "OK";
+    }
+    if (!strcmp(c, "SAFE")) {  // người dùng xác nhận: tay này đã tắt và nằm ở chỗ an toàn
+      if (on_ && !lost_) return "ERR:ON";
+      on_ = false;
+      memset(live_, 0, sizeof live_);
+      safe_ = true;
+      return "OK";
+    }
     if (!strcmp(c, "GETCAL")) return calText();
     if (!strcmp(c, "CHANNELS")) return channels();
+    if (second_ && (after(c, "HELLO") || after(c, "SCALE") || after(c, "BELT:"))) return "ERR:BADCMD";
+    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.4.0";
     if (!strcmp(c, "SCALE")) return scaleText();
     if (!strcmp(c, "SCALE:ZERO")) return scale_.zero();
     if ((p = after(c, "SCALE:CAL:"))) {
       int grams;
       if (!number(p, 0, grams) || grams < 1) return "ERR:BADNUM";
-      return moving_ ? "ERR:BUSY" : scale_.calibrate(hal_, grams);  // ghi flash làm khựng chuyển động
+      return moving_ || otherMoving() ? "ERR:BUSY" : scale_.calibrate(hal_, grams);  // ghi flash làm khựng chuyển động
     }
     if (!strcmp(c, "ENABLE")) {
       if (on_) return "OK";
+      if (otherMoving()) return "ERR:BUSY";
+      if (other_ && !other_->clear()) return "ERR:OTHER";
       if (!hal_.pwmStart()) return "ERR:PCA";
+      seen_ = true;
+      lost_ = safe_ = false;
       on_ = true;
       return "OK";
     }
@@ -508,17 +595,17 @@ class Arm {
   // SMOOTH:s0,..,s5: 1 là nội suy theo SPEED, 0 là chạy thẳng tới góc
   const char *setSmooth(const char *p) {
     int v[kJoints];
-    for (int i = 0; i < kJoints; i++)
-      if (!number(p, i < kJoints - 1 ? ',' : 0, v[i]) || v[i] > 1) return "ERR:BADNUM";
+    for (int i = 0; i < joints_; i++)
+      if (!number(p, i < joints_ - 1 ? ',' : 0, v[i]) || v[i] > 1) return "ERR:BADNUM";
     if (moving_) return "ERR:BUSY";
-    for (int i = 0; i < kJoints; i++) smooth_[i] = v[i];
+    for (int i = 0; i < joints_; i++) smooth_[i] = v[i];
     return "OK";
   }
 
   // SERVO:<khớp>:<góc>[:ON]
   const char *servo(const char *p, uint32_t now) {
     int j, a;
-    if (!number(p, ':', j) || j >= kJoints) return "ERR:BADNUM";
+    if (!number(p, ':', j) || j >= joints_) return "ERR:BADNUM";
     const char *tail = strchr(p, ':');
     const bool first = tail && !strcmp(tail, ":ON");
     if (tail && !first) return "ERR:BADCMD";
@@ -544,7 +631,7 @@ class Arm {
   const char *test(const char *p, uint32_t now) {
     int j;
     const bool first = strchr(p, ':') != nullptr;
-    if (!number(p, first ? ':' : 0, j) || j >= kJoints) return "ERR:BADNUM";
+    if (!number(p, first ? ':' : 0, j) || j >= joints_) return "ERR:BADNUM";
     if (first && strcmp(p, "ON")) return "ERR:BADCMD";
     if (const char *why = motionReady(j, first)) return why;
     const int a = (int)lroundf(angle_[j]);
@@ -567,10 +654,10 @@ class Arm {
     for (;; count++) {
       if (count >= kMaxSteps) return "ERR:BADNUM";
       bool last = false;
-      for (int j = 0; j < kJoints; j++) {
+      for (int j = 0; j < joints_; j++) {
         int a;
         char end = ',';
-        if (j == kJoints - 1) {
+        if (j == joints_ - 1) {
           last = strchr(p, '|') == nullptr;
           end = last ? 0 : '|';
         }
@@ -586,21 +673,23 @@ class Arm {
 
   // ---------- cài đặt: lưu rồi đọc lại; cắt xung trước nếu đổi kênh, xung hoặc chiều ----------
   const char *store(const Cal &next, bool cutFirst) {
-    if (!validCal(next)) return "ERR:BADNUM";
+    if (!validCal(next, joints_)) return "ERR:BADNUM";
+    if (otherMoving()) return "ERR:BUSY";
     if (cutFirst && !cut()) return "ERR:PCA";
     if (!hal_.save(next)) {
       hal_.save(cal_);  // trả lại bản cũ, để NVS và RAM giống nhau
       return "ERR:SAVE";
     }
+    if (memcmp(cal_.home, next.home, sizeof cal_.home)) rest_ = false;  // Home mới chưa chắc là tư thế nghỉ đã dạy
     cal_ = next;
     return "OK";
   }
 
   const char *setMap(const char *p) {
     Cal next = cal_;
-    for (int i = 0; i < kJoints; i++) {
+    for (int i = 0; i < joints_; i++) {
       int channel;
-      if (!number(p, i < kJoints - 1 ? ',' : 0, channel) || channel > 15) return "ERR:BADNUM";
+      if (!number(p, i < joints_ - 1 ? ',' : 0, channel) || channel > 15) return "ERR:BADNUM";
       for (int k = 0; k < i; k++)
         if (next.map[k] == channel) return "ERR:DUP";
       next.map[i] = channel;
@@ -616,7 +705,7 @@ class Arm {
     for (int i = 0; i < 8; i++)
       if (!number(p, i < 7 ? ':' : 0, v[i])) return "ERR:BADNUM";
     const int j = v[0];
-    if (j >= kJoints || v[1] > 180 || v[2] > 180 || v[3] > 180 || v[6] > 1 || v[7] > 2) return "ERR:BADNUM";
+    if (j >= joints_ || v[1] > 180 || v[2] > 180 || v[3] > 180 || v[6] > 1 || v[7] > 2) return "ERR:BADNUM";
     Cal next = cal_;
     next.low[j] = v[1];
     next.high[j] = v[2];
@@ -626,7 +715,7 @@ class Arm {
     next.inv[j] = v[6];
     next.done[j] = v[7];
     const bool samePulse = next.pmin[j] == cal_.pmin[j] && next.pmax[j] == cal_.pmax[j] && next.inv[j] == cal_.inv[j];
-    if (samePulse && validCal(next)) {
+    if (samePulse && validCal(next, joints_)) {
       if (moving_) return "ERR:BUSY";
       if (live_[j] && (angle_[j] < next.low[j] || angle_[j] > next.high[j])) return "ERR:LIMIT";
     }
@@ -643,7 +732,7 @@ class Arm {
     }
     if (!strcmp(p, "START:AUTO")) {  // chạy tới khi cảm biến thấy vật; bo mạch tự dừng, không chờ máy tính
       if (belt_.running) return "ERR:BELT_RUN";
-      if (moving_) return "ERR:BUSY";
+      if (moving_ || otherMoving()) return "ERR:BUSY";
       if (object_) return "ERR:OBJ";
       belt_.start(now);
       belt_.untilObject = true;
@@ -679,7 +768,7 @@ class Arm {
   template <typename T>
   size_t addList(size_t n, const char *key, const T *values) {
     n = add(n, "\"%s\":[", key);
-    for (int i = 0; i < kJoints; i++) n = add(n, "%s%d", i ? "," : "", (int)values[i]);
+    for (int i = 0; i < joints_; i++) n = add(n, "%s%d", i ? "," : "", (int)values[i]);
     return add(n, "]");
   }
 
@@ -694,7 +783,7 @@ class Arm {
 
   const char *status() {
     int light[kJoints], angle[kJoints];
-    for (int i = 0; i < kJoints; i++) {
+    for (int i = 0; i < joints_; i++) {
       light[i] = !live_[i] ? 0 : moving_ && goal_[i] != from_[i] ? 2 : 1;
       angle[i] = (int)lroundf(angle_[i]);
     }
@@ -702,8 +791,13 @@ class Arm {
     n = addList(n, "j", light);
     n = add(n, ",");
     n = addList(n, "a", angle);
-    add(n, ",\"run\":[%d,%d],\"belt\":{\"run\":%d,\"dir\":\"%s\",\"spd\":%d,\"rpm\":%d,\"duty\":%d},\"obj\":%d}",
-        moving_ ? step_ : 0, moving_ ? stepCount_ : 0, belt_.running, belt_.reverse ? "REV" : "FWD", belt_.speed,
+    n = add(n, ",\"run\":[%d,%d],\"rest\":%d,\"safe\":%d", moving_ ? step_ : 0, moving_ ? stepCount_ : 0, rest_, safe_);
+    if (second_) {
+      add(n, "}");
+      return reply_;
+    }
+    add(n, ",\"two\":%d,\"belt\":{\"run\":%d,\"dir\":\"%s\",\"spd\":%d,\"rpm\":%d,\"duty\":%d},\"obj\":%d}",
+        other_ && other_->seen_, belt_.running, belt_.reverse ? "REV" : "FWD", belt_.speed,
         belt_.rpm(), belt_.duty(), object_);
     return reply_;
   }

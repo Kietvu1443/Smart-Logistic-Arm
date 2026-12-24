@@ -1,4 +1,4 @@
-// HMI 2.0 cho tay máy kẹp trắng, ESP32-S3. Logic an toàn nằm trong arm_logic.h.
+// HMI 2.0 cho hai tay máy, ESP32-S3. Mỗi tay một mạch PCA9685 0x40 trên bus I2C riêng. Logic an toàn nằm trong arm_logic.h.
 #include <Adafruit_PWMServoDriver.h>
 #include <Arduino.h>
 #include <Preferences.h>
@@ -7,28 +7,30 @@
 
 #include "arm_logic.h"
 
-constexpr uint8_t kSda = 10, kScl = 11, kPca = 0x40;
+constexpr uint8_t kSda = 10, kScl = 11, kPca = 0x40;  // tay 1
+constexpr uint8_t kSda2 = 8, kScl2 = 9;               // tay 2
 constexpr uint8_t kBeltForward = 2, kBeltReverse = 4;  // BTS7960 RPWM, LPWM
 constexpr uint8_t kEncoderA = 5, kEncoderB = 6;
 constexpr uint8_t kSensor = 19;  // LM393, LOW = có vật
 constexpr uint8_t kScaleDt = 15, kScaleSck = 16;  // HX711, cấp nguồn 3V3
 constexpr uint8_t kLed0 = 0x06, kAllLedOffH = 0xFD, kFullOff = 0x10;
 
-Adafruit_PWMServoDriver pwm(kPca);
 portMUX_TYPE scaleLock = portMUX_INITIALIZER_UNLOCKED;
 
 // Bit "full off" của ALL_LED tắt cả 16 kênh. Chỉ ghi một thanh ghi, vì auto-increment còn tắt khi mới cấp nguồn.
-bool cutAllChannels() {
-  Wire.beginTransmission(kPca);
-  Wire.write(kAllLedOffH);
-  Wire.write(kFullOff);
-  return Wire.endTransmission() == 0;
+bool cutAllChannels(TwoWire &bus) {
+  bus.beginTransmission(kPca);
+  bus.write(kAllLedOffH);
+  bus.write(kFullOff);
+  return bus.endTransmission() == 0;
 }
 
 struct BoardHal : Hal {
+  BoardHal(TwoWire &bus, const char *calKey) : bus_(bus), calKey_(calKey), pwm(kPca, bus) {}
+
   bool allOff() override {
     for (int attempt = 0; attempt < 3; attempt++)
-      if (cutAllChannels() && channelsAreOff()) return true;
+      if (cutAllChannels(bus_) && channelsAreOff()) return true;
     return false;
   }
 
@@ -42,10 +44,10 @@ struct BoardHal : Hal {
   bool readChannels(uint16_t &on) override {
     on = 0;
     for (uint8_t channel = 0; channel < 16; channel++) {
-      Wire.beginTransmission(kPca);
-      Wire.write((uint8_t)(kLed0 + 4 * channel + 3));  // LEDn_OFF_H
-      if (Wire.endTransmission() != 0 || Wire.requestFrom(kPca, (uint8_t)1) != 1) return false;
-      if (!(Wire.read() & kFullOff)) on |= 1 << channel;
+      bus_.beginTransmission(kPca);
+      bus_.write((uint8_t)(kLed0 + 4 * channel + 3));  // LEDn_OFF_H
+      if (bus_.endTransmission() != 0 || bus_.requestFrom(kPca, (uint8_t)1) != 1) return false;
+      if (!(bus_.read() & kFullOff)) on |= 1 << channel;
     }
     return true;
   }
@@ -56,8 +58,8 @@ struct BoardHal : Hal {
     Preferences store;
     if (!store.begin("hmi2", false)) return false;
     Cal check;
-    const bool ok = store.putBytes("cal", &cal, sizeof cal) == sizeof cal &&
-                    store.getBytes("cal", &check, sizeof check) == sizeof check &&
+    const bool ok = store.putBytes(calKey_, &cal, sizeof cal) == sizeof cal &&
+                    store.getBytes(calKey_, &check, sizeof check) == sizeof check &&
                     memcmp(&cal, &check, sizeof cal) == 0;
     store.end();
     return ok;
@@ -105,13 +107,24 @@ struct BoardHal : Hal {
   void print(const char *line) override { Serial.println(line); }
 
  private:
+  TwoWire &bus_;
+  const char *const calKey_;
+  Adafruit_PWMServoDriver pwm;
+
   bool channelsAreOff() {
     uint16_t on;
     return readChannels(on) && !on;
   }
-} hal;
+};
 
-Arm arm(hal);
+BoardHal hal(Wire, "cal"), hal2(Wire1, "cal2");
+Arm arm(hal), arm2(hal2, true);
+
+Cal loadCal(Preferences &store, const char *key) {
+  Cal cal = {};
+  if (store.getBytesLength(key) == sizeof cal) store.getBytes(key, &cal, sizeof cal);
+  return cal;
+}
 
 void setupBelt() {
   ledcSetup(0, 5000, 8);
@@ -143,10 +156,12 @@ void setupEncoder() {
 }
 
 void setup() {
-  // Việc đầu tiên trên I2C là tắt cả 16 kênh: PCA9685 giữ xung cũ khi chỉ ESP32 khởi động lại.
+  // Việc đầu tiên trên I2C là tắt cả 16 kênh của hai mạch: PCA9685 giữ xung cũ khi chỉ ESP32 khởi động lại.
   Wire.begin(kSda, kScl, 400000);
-  Wire.setTimeOut(20);
-  hal.allOff();
+  Wire1.begin(kSda2, kScl2, 400000);
+  Wire.setTimeOut(20);  // bus hỏng chỉ làm chậm chừng này, không treo việc cắt tay kia
+  Wire1.setTimeOut(20);
+  const bool seen = hal.allOff(), seen2 = hal2.allOff();
   setupBelt();
   setupEncoder();
   pinMode(kSensor, INPUT_PULLDOWN);  // đứt dây thì đọc LOW, coi như có vật nên băng tải không tự chạy
@@ -155,19 +170,23 @@ void setup() {
   pinMode(kScaleDt, INPUT_PULLUP);  // chưa cắm cân thì đọc HIGH, không ra số
   Serial.setRxBufferSize(1024);  // phải gọi trước begin()
   Serial.begin(115200);
-  Cal stored = {};
+  Cal stored = {}, stored2 = {};
   float scaleFactor = 0;
   Preferences store;
   if (store.begin("hmi2", true)) {
-    if (store.getBytesLength("cal") == sizeof stored) store.getBytes("cal", &stored, sizeof stored);
+    stored = loadCal(store, "cal");
+    stored2 = loadCal(store, "cal2");
     scaleFactor = store.getFloat("scale", 0);
     store.end();
   }
-  arm.begin(stored, scaleFactor, millis());
+  arm.pair(arm2);
+  arm2.begin(stored2, 0, millis(), seen2);
+  arm.begin(stored, scaleFactor, millis(), seen);
 }
 
 void loop() {
   while (Serial.available()) arm.feed((char)Serial.read(), millis());
   arm.tick(millis());
+  arm2.tick(millis());
   delay(1);
 }

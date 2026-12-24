@@ -128,8 +128,10 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
 <body>
 <header>
   <b>ARM-6</b>
+  <nav class="row" id="arms"><button data-arm="1">Tay 1</button><button data-arm="2">Tay 2</button></nav>
   <div id="status" role="status"></div>
-  <button id="cut">CẮT XUNG SERVO</button>
+  <button id="hold">DỪNG (giữ vị trí)</button>
+  <button id="cut">CẮT XUNG (tay sẽ rơi)</button>
 </header>
 
 <div id="page">
@@ -139,7 +141,14 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
 <section id="start" class="center">
   <h1 id="startTitle"></h1>
   <button class="main" id="startGo"></button>
+  <button id="startSafe"></button>
   <div class="row" id="startTiles"></div>
+</section>
+
+<section id="missing" class="center">
+  <h1>Không thấy mạch servo của tay 2</h1>
+  <p>Kiểm tra dây SDA vào GPIO8, SCL vào GPIO9, VCC vào 3V3 và GND chung. Tay 1 vẫn dùng bình thường.</p>
+  <button class="main" id="missingFind">Tìm lại</button>
 </section>
 
 <section id="intro" class="split">
@@ -147,6 +156,7 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
   <div class="stack">
     <h1 id="introTitle"></h1>
     <p>Đặt tay máy gần giống hình, và không để ai trong tầm với. Bật công tắc nguồn servo, để tay gần công tắc đó.</p>
+    <p class="warn" id="introJump">Tay 2 chưa có Home, nên khi bật lần đầu mỗi khớp sẽ giật về 90°. Hãy đưa từng khớp về giữa hành trình trước.</p>
     <p class="muted">Mỗi khớp mất một đến hai phút. Có thể dừng giữa chừng rồi làm tiếp sau.</p>
     <button class="main" id="introGo"></button>
     <div class="row"><button id="introSkip">Bỏ qua cài đặt</button></div>
@@ -206,7 +216,7 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
   </div>
   <button class="main" id="firstTeach">Dạy tay máy</button>
   <div class="row">
-    <button id="goTeach">Dạy tay máy</button><button id="home">Về Home</button><button id="goBelt">Băng tải</button><button id="powerOff">Tắt tay máy</button>
+    <button id="goTeach">Dạy tay máy</button><button id="home">Về Home</button><button id="goBelt">Băng tải</button><button id="powerOff">Tắt tay máy (cắt xung)</button>
   </div>
   <div id="tiles"></div>
 </section>
@@ -339,9 +349,11 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
 
 <script>
 const $ = id => document.getElementById(id);
-const NAMES = ["Đế", "Vai", "Khuỷu", "Cổ tay", "Xoay", "Kẹp"];
+const ARM = location.search === "?arm=2" ? 2 : 1;  // mỗi tay một trang, nên đổi tay là tải lại
+const NAMES = ARM === 2 ? ["Đế", "Vai", "Khuỷu", "Kẹp"] : ["Đế", "Vai", "Khuỷu", "Cổ tay", "Xoay", "Kẹp"];
+const GRIP = NAMES.length - 1;
 const CAL_KEYS = ["min", "max", "home", "pmin", "pmax", "inv"];
-const FIX = { start: "Thử lại", flash: "Cài phần mềm", off: "Cắt lại" };
+const FIX = { start: "Thử lại", flash: "Cài phần mềm", off: "Cắt lại", safe: `Tay ${3 - ARM} đã tắt và an toàn` };
 // Ô lớn ở màn Sẵn sàng (Quét QR, Tra đơn, Cân, Kiểm tra hộp). Chỉ thêm vào đây khi chức năng đã chạy được: {name, open}.
 const TILES = [{ name: "Quét QR", open: () => openScan() }, { name: "Tra đơn", open: () => openOrder() },
   { name: "Cân", open: () => { view = "scale"; render(); } }];
@@ -363,6 +375,7 @@ const PARTS = [
   '<path class="limb" d="M226 90L256 112"/><circle cx="226" cy="90" r="12"/><text x="204" y="62">Cổ tay</text>',
   '<rect x="250" y="126" width="38" height="24" rx="5"/><text x="300" y="144">Xoay</text>',
   '<path class="limb thin" d="M269 158v12M269 170h-19v34M269 170h19v34"/><text x="302" y="196">Kẹp</text>'];
+if (ARM === 2) PARTS.splice(3, 3, `<g transform="translate(-55 -66)">${PARTS[5]}</g>`);
 function drawArm(active, onPick) {
   const holder = document.createElement("div");
   holder.innerHTML = `<svg class="arm${onPick ? " pick" : ""}" viewBox="0 30 370 280" role="img" aria-label="Tay máy ở tư thế nghỉ${active >= 0 ? ", đang sáng khớp " + NAMES[active] : ""}">` +
@@ -405,7 +418,7 @@ async function post(action, body = {}) {
   render();
   let ok = false;
   try {
-    const res = await fetch("/api/" + action, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const res = await fetch("/api/" + action, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, arm: ARM }) });
     const data = await res.json();
     ok = data.ok;
     accept(data.state);
@@ -415,7 +428,7 @@ async function post(action, body = {}) {
   return ok;
 }
 async function poll() {
-  try { accept(await (await fetch("/api/state" + (!$("adv").hidden ? "?log=1" : !$("scale").hidden ? "?scale=1" : ""))).json()); }
+  try { accept(await (await fetch(`/api/state?arm=${ARM}` + (!$("adv").hidden ? "&log=1" : !$("scale").hidden ? "&scale=1" : ""))).json()); }
   catch { offline = true; }
   render();
   setTimeout(poll, 250);
@@ -444,7 +457,12 @@ async function fix(kind) {
   if (kind === "start") return post("start");
   if (kind === "off") return post("off");
   if (kind === "flash") return flash();
+  if (kind === "safe") return confirmSafe(3 - ARM);
   return post("clear");
+}
+async function confirmSafe(which) {
+  if (await box(`Tay ${which} đang tắt và nằm ở chỗ an toàn?`, `Nhìn tận nơi: tay ${which} đã tắt hoặc đã ngắt nguồn servo, nằm yên, và không nằm trong tầm với của tay kia.`,
+    [[`Đúng, tay ${which} an toàn`, true], ["Chưa", null]])) return post("safe", { which, sure: true });
 }
 async function flash() {
   if (await box("Công tắc nguồn servo đã TẮT chưa?", "Trong lúc cài, tay máy có thể giật nếu nguồn servo còn bật.", [["Đã tắt, cài đi", true], ["Hủy", null]])) {
@@ -469,7 +487,7 @@ const rows = NAMES.map((name, j) => {
   row.smooth.onchange = async () => {
     const on = row.smooth.checked;
     row.held = true;
-    if (on || j === 5 || await box(`Tắt chạy mượt của ${name}?`, "Khớp sẽ giật thẳng tới góc mới với tốc độ tối đa, kể cả khi chạy bài. DỪNG không dừng kịp khớp này, chỉ CẮT XUNG SERVO mới thả nó. Đứng ngoài tầm với và nhích góc nhỏ trước.",
+    if (on || j === GRIP || await box(`Tắt chạy mượt của ${name}?`, "Khớp sẽ giật thẳng tới góc mới với tốc độ tối đa, kể cả khi chạy bài. DỪNG không dừng kịp khớp này, chỉ CẮT XUNG mới thả nó. Đứng ngoài tầm với và nhích góc nhỏ trước.",
       [["Tắt chạy mượt", true], ["Hủy", null]])) await post("smooth", { joint: j, on });
     row.held = false;
     render();
@@ -512,7 +530,8 @@ function screenName() {
   if (state.flash.running) return "flash";
   if (state.fix === "off") return "start";  // chưa cắt được: chỉ còn một việc để làm
   if (["scan", "order", "scale", "adv"].includes(view) && !state.setup) return view;
-  if (!state.fw || !state.status) return "start";
+  if (ARM === 2 && state.fw && !state.two) return "missing";
+  if (!state.fw || !state.status || !state.cal) return "start";
   if (state.setup) return "setup";
   if (!state.cal.done.every(Boolean)) return "intro";
   if (!allOn()) return state.cut && !again ? "off" : "ask";
@@ -525,7 +544,8 @@ function render() {
   for (const section of $("screen").children) section.hidden = section.id !== name;
   if (name !== "ask") again = again && name === "off";
   show("cut", true);
-  $("cut").disabled = offline || !state || !state.connected;
+  $("cut").disabled = $("hold").disabled = offline || !state || !state.connected;
+  text("cut", state && state.two ? "CẮT XUNG CẢ 2 TAY (tay sẽ rơi)" : "CẮT XUNG (tay sẽ rơi)");
 
   const error = offline ? "Chương trình trên máy tính đã đóng. Mở lại run.bat." : state ? state.error : "";
   show("alert", !!error && name !== "start");
@@ -536,11 +556,13 @@ function render() {
   if (error) { kind = "error"; line = name === "start" ? "Có lỗi" : error; }
   else if (name === "start") line = !state ? "Đang mở…" : state.step === "find" ? "Đang tìm bo mạch…" : state.step ? "Đang kết nối…" : "Chưa kết nối";
   else if (name === "flash") line = `Đang cài phần mềm ${state.flash.pct}%`;
+  else if (state.other_busy) line = `Tay ${3 - ARM} đang chạy…`;
+  else if (name === "missing") line = "Không thấy tay 2";
   else if (!s) line = "Tay máy chưa kết nối";
   else if (name === "intro") line = "Tay máy chưa cài đặt xong";
   else if (name === "off" || state.cut && !s.on) line = state.cut === "parked" ? "Tay máy đã tắt" : "Đã cắt xung, tay máy đang thả lỏng";
   else if (name === "setup") line = "Đang cài đặt lần đầu";
-  else if (!allOn()) line = s.on ? `Đang bật khớp ${s.j.filter(Boolean).length}/6…` : "Đã kết nối, tay máy đang tắt";
+  else if (!allOn()) line = s.on ? `Đang bật khớp ${s.j.filter(Boolean).length}/${NAMES.length}…` : "Đã kết nối, tay máy đang tắt";
   else if (s.busy) line = s.run[1] > 1 ? `Đang chạy bước ${s.run[0]}/${s.run[1]}` : "Đang di chuyển…";
   else if (s.belt.run) line = "Băng tải đang chạy";
   else if (state.parking) line = "Chờ bạn đỡ tay máy";
@@ -549,6 +571,8 @@ function render() {
   text("status", line);
   if (name === "start") {
     text("startTitle", error || "Tay máy ARM-6");
+    show("startSafe", !offline && !!(state && state.two && state.failed));
+    if (state && state.failed) text("startSafe", `Đã ngắt nguồn tay ${state.failed}, tay nằm an toàn`);
     show("startGo", !offline && !!state);
     text("startGo", busy ? "Đang tìm…" : error ? (FIX[state.fix] || "Đóng") : "BẮT ĐẦU");
     $("startGo").disabled = busy;
@@ -558,7 +582,8 @@ function render() {
   if (name === "flash") { $("flashBar").value = state.flash.pct; return; }
   if (name === "intro") {
     const count = state.cal.done.filter(Boolean).length;
-    text("introTitle", count ? `Tay máy chưa cài đặt xong (${count}/6 khớp)` : "Cài đặt tay máy lần đầu");
+    show("introJump", ARM === 2);
+    text("introTitle", count ? `Tay máy chưa cài đặt xong (${count}/${NAMES.length} khớp)` : "Cài đặt tay máy lần đầu");
     text("introGo", count ? "Làm tiếp" : "Bắt đầu cài đặt");
   }
   if (name === "setup") renderSetup(s);
@@ -576,7 +601,7 @@ function render() {
     const arrived = !s.busy && state.at_home;
     text("parkTitle", s.busy ? "Đang về tư thế nghỉ…" : arrived ? "Hãy đỡ chắc tay máy" : "Tay máy đã dừng giữa chừng");
     text("parkText", s.busy ? "Tay máy đi chậm. Tránh xa vùng chuyển động." : arrived ? "Tay máy sẽ thả lỏng ngay khi bạn bấm." : "Quay lại rồi bấm Tắt tay máy lần nữa.");
-    text("parkGo", s.busy ? "DỪNG" : arrived ? "Đang đỡ, tắt đi" : "Quay lại");
+    text("parkGo", s.busy ? "DỪNG (giữ vị trí)" : arrived ? "Đang đỡ, tắt đi" : "Quay lại");
     $("parkGo").classList.toggle("stop", !!s.busy);
     show("parkNo", arrived);
   }
@@ -597,7 +622,7 @@ function render() {
     text("readyTitle", moving ? (s.run[1] > 1 ? `Bước ${s.run[0]}/${s.run[1]}` : "Đang di chuyển") : some ? "Sẵn sàng" : "Sẵn sàng. Dạy tay máy bài đầu tiên nhé.");
     show("readySeq", some || moving); show("firstTeach", !some && !moving); show("goTeach", some && !moving);
     for (const id of ["home", "goBelt", "powerOff"]) show(id, !moving);
-    text("run", moving ? "DỪNG" : "CHẠY");
+    text("run", moving ? "DỪNG (giữ vị trí)" : "CHẠY");
     $("run").classList.toggle("stop", moving);
   }
   if (name === "teach") renderTeach(s, moving);
@@ -714,11 +739,11 @@ function renderScale() {
 }
 
 function renderSetup(s) {
-  const { joint, stage, small, relieved, extended } = state.setup, grip = joint === 5, name = NAMES[joint];
+  const { joint, stage, small, relieved, extended } = state.setup, grip = joint === GRIP, name = NAMES[joint];
   const angle = s.a[joint], moves = ["low", "high", "home"].includes(stage), cal = state.cal;
   if ($("setupArt").dataset.j !== String(joint)) { $("setupArt").replaceChildren(drawArm(joint)); $("setupArt").dataset.j = joint; }
   $("dots").replaceChildren(...NAMES.map((n, i) => make("i", { className: cal.done[i] ? "done" : i === joint ? "now" : "", title: n })));
-  text("setupTitle", `Khớp ${joint + 1}/6: ${name}`);
+  text("setupTitle", `Khớp ${joint + 1}/${NAMES.length}: ${name}`);
   const care = "Dừng ngay khi khớp vừa chạm hoặc bắt đầu gồng. Đừng đẩy tới cùng.";
   text("setupText", {
     on: `Đỡ tay máy. Khớp ${name} có thể giật khi bật.`,
@@ -734,7 +759,7 @@ function renderSetup(s) {
   text("setupAngle", angle + "°");
   for (const b of $("setupNudge").querySelectorAll("button"))
     b.style.visibility = Math.abs(b.dataset.d) > 1 && !(small >= 5) ? "hidden" : "visible";
-  const atEnd = grip && ["low", "high"].includes(stage) && (angle === cal.min[5] || angle === cal.max[5]);
+  const atEnd = grip && ["low", "high"].includes(stage) && (angle === cal.min[GRIP] || angle === cal.max[GRIP]);
   show("setupExtend", atEnd);
   text("setupWarn", relieved ? "Khớp đứng lâu ở gần cuối hành trình nên đã tự lùi lại 5° cho khỏi nóng."
     : atEnd ? "Đã tới cuối khoảng khởi điểm. Chỉ nới thêm nếu kẹp chưa mở hoặc đóng hết và không kêu."
@@ -768,11 +793,11 @@ function renderTeach(s, moving) {
     if (!row.held) row.smooth.checked = !!state.smooth[j];
     row.buttons.forEach(b => { b.disabled = moving; });
   });
-  const flip = state.cal.done[5] === 2, openAt = state.cal[flip ? "max" : "min"][5], closeAt = state.cal[flip ? "min" : "max"][5];
+  const flip = state.cal.done[GRIP] === 2, openAt = state.cal[flip ? "max" : "min"][GRIP], closeAt = state.cal[flip ? "min" : "max"][GRIP];
   text("gripOpen", `Mở kẹp ${openAt}°`); text("gripClose", `Đóng kẹp ${closeAt}°`);
   if (!gripDirty) { $("gripOpenAt").value = openAt; $("gripCloseAt").value = closeAt; }
   $("gripSave").disabled = moving || !gripDirty;
-  text("stepSave", moving ? "DỪNG" : "Lưu bước này");
+  text("stepSave", moving ? "DỪNG (giữ vị trí)" : "Lưu bước này");
   $("stepSave").classList.toggle("stop", moving);
   for (const id of ["teachHome", "homeSet", "gripOpen", "gripClose", "seqNew", "seqImport", "seqRename", "seqDelete", "teachDone"]) $(id).disabled = moving;
   $("tryRun").disabled = moving;
@@ -837,6 +862,13 @@ function renderAdvanced(s) {
 // ---------- nút ----------
 let beltHeld = false, prefsHeld = false;
 $("cut").onclick = () => { if (answer) answer(null); again = false; post("off"); };
+$("hold").onclick = () => post("stop");
+$("startSafe").onclick = () => confirmSafe(state.failed);
+$("missingFind").onclick = () => post("find");
+for (const b of $("arms").children) {
+  b.disabled = Number(b.dataset.arm) === ARM;
+  b.onclick = () => { location.search = `?arm=${b.dataset.arm}`; };
+}
 $("startGo").onclick = () => state.error ? fix(state.fix) : post("start");
 $("alertFix").onclick = () => fix(state && state.fix);
 $("introGo").onclick = () => post("setup_begin");
@@ -933,7 +965,7 @@ $("tryRun").onclick = () => post("seq_run", { name: current });
 $("teachDone").onclick = () => { view = "ready"; render(); };
 $("teachHome").onclick = () => post("home");
 $("homeSet").onclick = async () => {
-  if (await box("Đặt tư thế này làm Home?", "Tay máy sẽ về đây khi bấm Về Home, khi tắt và khi bật lại. Chọn tư thế mà tay máy tự đứng vững khi mất điện.",
+  if (await box("Đặt tư thế này làm Home?", "Tay máy sẽ về đây khi bấm Về Home, khi tắt và khi bật lại. Đây cũng là tư thế nghỉ: khi tay này nằm ở đây, tay kia được phép chạy. Chọn tư thế mà tay máy tự đứng vững khi mất điện và không cản tay kia.",
     [["Đặt làm Home", true], ["Hủy", null]])) post("set_home");
 };
 $("gripOpen").onclick = () => post("gripper", { open: true });

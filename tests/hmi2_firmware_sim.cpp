@@ -1,6 +1,7 @@
 // Chạy arm_logic.h thật trên PC. Đọc lệnh từ stdin, in kết quả, kết thúc mỗi lượt bằng ".".
 //   > dòng UART | t mili giây | fail off|start|pulse|save|read 0|1 | jam 0|1 | obj 0|1 | boot
-//   scale ok|off|stuck | raw số đếm của HX711
+//   scale ok|off|stuck | raw số đếm của HX711 | fail2 ... như fail, cho tay 2
+// Chạy với tham số "two" thì có mạch của tay 2; xung của nó in là "P2".
 #include <iostream>
 #include <memory>
 #include <sstream>
@@ -9,6 +10,7 @@
 #include "arm_logic.h"
 
 struct SimHal : Hal {
+  bool second = false, present = true;
   uint32_t now = 0, encoderAt = 0;
   bool failOff = false, failStart = false, failPulse = false, failSave = false, failRead = false;
   uint16_t channels = 0;  // thanh ghi PCA9685: giữ nguyên khi chỉ ESP32 khởi động lại
@@ -21,24 +23,25 @@ struct SimHal : Hal {
   uint32_t weighedAt = 0;
   int forward = -1, reverse = -1;
   bool allOff() override {
-    puts(failOff ? "OFF-FAIL" : "ALLOFF");
+    if (!present) return false;
+    printf("%s%s\n", failOff ? "OFF-FAIL" : "ALLOFF", second ? "2" : "");
     if (!failOff) channels = 0;
     return !failOff;
   }
-  bool pwmStart() override { return !failStart && allOff(); }
+  bool pwmStart() override { return present && !failStart && allOff(); }
   bool readChannels(uint16_t &on) override {
     on = channels;
     return !failRead;
   }
   bool pulse(uint8_t channel, uint16_t ticks) override {
-    printf("P %d %d\n", channel, ticks);
+    printf("P%s %d %d\n", second ? "2" : "", channel, ticks);
     if (!failPulse) channels |= 1 << channel;
     return !failPulse;
   }
   bool save(const Cal &cal) override {
     if (failSave) return false;
     nvs = cal;
-    puts("SAVED");
+    puts(second ? "SAVED2" : "SAVED");
     return true;
   }
   void beltDuty(uint8_t f, uint8_t r) override {
@@ -65,10 +68,19 @@ struct SimHal : Hal {
   void print(const char *line) override { printf("< %s\n", line); }
 };
 
-int main() {
-  SimHal hal;
-  std::unique_ptr<Arm> arm(new Arm(hal));
-  arm->begin(hal.nvs, hal.nvsScale, 0);
+int main(int argc, char **argv) {
+  SimHal hal, hal2;
+  hal2.second = true;
+  hal2.present = argc > 1 && std::string(argv[1]) == "two";
+  std::unique_ptr<Arm> arm, arm2;
+  auto boot = [&] {
+    arm.reset(new Arm(hal));
+    arm2.reset(new Arm(hal2, true));
+    arm->pair(*arm2);
+    arm2->begin(hal2.nvs, 0, hal.now, hal2.present && !hal2.failOff);
+    arm->begin(hal.nvs, hal.nvsScale, hal.now);
+  };
+  boot();
   puts(".");
   fflush(stdout);
   std::string line;
@@ -86,11 +98,13 @@ int main() {
       for (uint32_t i = 0; i < ms; i++) {
         hal.now++;
         arm->tick(hal.now);
+        arm2->tick(hal.now);
       }
-    } else if (op == "fail") {
+    } else if (op == "fail" || op == "fail2") {
       bool on;
+      SimHal &one = op == "fail2" ? hal2 : hal;
       in >> what >> on;
-      (what == "off" ? hal.failOff : what == "start" ? hal.failStart : what == "pulse" ? hal.failPulse : what == "read" ? hal.failRead : hal.failSave) = on;
+      (what == "off" ? one.failOff : what == "start" ? one.failStart : what == "pulse" ? one.failPulse : what == "read" ? one.failRead : one.failSave) = on;
     } else if (op == "jam") {
       in >> hal.jam;
     } else if (op == "obj") {
@@ -100,8 +114,7 @@ int main() {
     } else if (op == "raw") {
       in >> hal.raw;
     } else if (op == "boot") {
-      arm.reset(new Arm(hal));
-      arm->begin(hal.nvs, hal.nvsScale, hal.now);
+      boot();
     }
     puts(".");
     fflush(stdout);
