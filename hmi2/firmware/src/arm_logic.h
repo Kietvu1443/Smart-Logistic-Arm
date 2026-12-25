@@ -14,7 +14,8 @@ constexpr int kMaxSteps = 30;
 constexpr size_t kLineMax = 900;  // RUN 30 bước dài khoảng 750 ký tự
 constexpr uint32_t kSilentMs = 2000;
 constexpr uint32_t kFrameMs = 20;
-constexpr uint32_t kSensorMs = 80;  // cảm biến vật phải ổn định chừng này mới tính
+constexpr uint32_t kSensorMs = 80;  // cảm biến IR phải ổn định chừng này mới tính, đổi bằng IR:MS
+constexpr uint32_t kCoastMs = 800;  // băng tải còn trôi chừng này sau khi ngắt điện
 constexpr uint32_t kWeightSilentMs = 1000;  // HX711 ra số khoảng 100 ms một lần
 constexpr float kCountsPerGram = 99.7130f;  // đo ngày 2026-12-11, dùng khi chưa hiệu chỉnh
 constexpr float kMinMoveMs = 320.0f;
@@ -117,7 +118,8 @@ struct Hal {
   virtual bool save(const Cal &cal) = 0;              // ghi NVS rồi đọc lại
   virtual void beltDuty(uint8_t forward, uint8_t reverse) = 0;
   virtual int32_t encoderDelta() = 0;                 // xung từ lần gọi trước
-  virtual bool objectSeen() = 0;                      // cảm biến vật, chưa lọc nhiễu; đứt dây cũng là true
+  virtual bool irHigh(int n) = 0;                     // mức điện của cảm biến IR thứ n (0, 1), chưa lọc nhiễu
+  virtual void irPull(int n, bool up) = 0;            // kéo chân về mức "có vật", để đứt dây thì băng tải không chạy
   virtual bool weightReady() = 0;                     // HX711 có số mới
   virtual int32_t weightRead() = 0;                   // đọc 24 bit, chỉ gọi khi weightReady
   virtual bool saveScale(float factor) = 0;           // ghi NVS rồi đọc lại
@@ -221,27 +223,68 @@ class Weigher {
 class Belt {
  public:
   bool running = false, reverse = false;
-  bool untilObject = false;  // tự dừng khi cảm biến thấy vật
+  enum Goal { kNone, kIr1, kIr2, kBack };
+  Goal goal = kNone;      // tự dừng ở đâu; kNone là chạy tay
+  const char *why = "";   // vì sao lần chạy gần nhất dừng: IR1, IR2, BACK, TIME, STALL, SILENT, STOP
   int speed = 40;  // %
 
   void start(uint32_t now) {
     if (running) return;
     running = true;
     // Chờ băng tải dừng hẳn trước khi chạy lại, tránh đảo chiều khi còn quay.
-    startAt_ = stoppedOnce_ && now - stoppedAt_ < 800 ? stoppedAt_ + 800 : now;
+    startAt_ = stoppedOnce_ && now - stoppedAt_ < kCoastMs ? stoppedAt_ + kCoastMs : now;
+    why = "";
     duty_ = target_ = 0;
     integral_ = rpm_ = 0;
     rampAt_ = rpmAt_ = now;
     stalling_ = false;
   }
 
-  void stop(Hal &hal, uint32_t now) {
+  // Chạy tới đích rồi tự dừng; quá hạn cũng tự dừng. tailMs: chạy lùi thêm chừng này sau khi vật rời IR 1.
+  void startTo(Goal to, uint32_t limitMs, uint32_t tailMs, bool atIr1, uint32_t now) {
+    reverse = to == kBack;
+    start(now);
+    goal = to;
+    goalAt_ = now;
+    limitMs_ = limitMs;
+    tailMs_ = tailMs;
+    met_ = atIr1;
+    leaving_ = false;
+  }
+
+  // Gọi mỗi nhịp với hai cảm biến đã lọc nhiễu.
+  void watch(Hal &hal, uint32_t now, bool ir1, bool ir2) {
+    if (!running || goal == kNone) return;
+    if (goal == kBack) {
+      if (ir1) {
+        met_ = true;
+        leaving_ = false;
+      } else if (met_ && !leaving_) {
+        leaving_ = true;
+        leftAt_ = now;
+      }
+      if (leaving_ && now - leftAt_ >= tailMs_) return stop(hal, now, "BACK");
+    } else if (ir2) {  // đi tới IR 1 mà IR 2 thấy vật là IR 1 đã bỏ sót: cũng dừng
+      return stop(hal, now, "IR2");
+    } else if (goal == kIr1 && ir1) {
+      return stop(hal, now, "IR1");
+    }
+    if (now - goalAt_ >= limitMs_) stop(hal, now, "TIME");
+  }
+
+  // Đang chạy hoặc còn trôi: tay máy chưa được động.
+  bool turning(uint32_t now) const { return running || (stoppedOnce_ && now - stoppedAt_ < kCoastMs); }
+
+  void stop(Hal &hal, uint32_t now, const char *reason = "STOP") {
     hal.beltDuty(0, 0);
     if (running) {
       stoppedAt_ = now;
       stoppedOnce_ = true;
+      why = reason;
+      if (goal == kBack) reverse = false;  // lần chạy sau lại đi tới
     }
-    running = untilObject = false;
+    running = false;
+    goal = kNone;
     duty_ = target_ = rpm_ = 0;
   }
 
@@ -251,16 +294,16 @@ class Belt {
   // Trả về false nếu kẹt; khi đó băng tải đã dừng.
   bool tick(Hal &hal, uint32_t now) {
     if (!running || (int32_t)(now - startAt_) < 0) return true;
-    const float goal = speed * 0.6f;  // 100% = 60 vòng/phút
+    const float wanted = speed * 0.6f;  // 100% = 60 vòng/phút
     if (now - rpmAt_ >= 200) {
       // Lấy trị tuyệt đối: chạy lùi cho xung âm nhưng vẫn là cùng một tốc độ.
       rpm_ = fabsf((float)hal.encoderDelta()) / 1320.0f * 60000.0f / (now - rpmAt_);  // 330 xung x4 cạnh
       rpmAt_ = now;
       // Hệ số nhỏ hơn của mentor (1.5 và 0.2 mỗi 100 ms): khi encoder đo đúng, hệ số cũ làm tốc độ dao động.
-      const float error = goal - rpm_;
+      const float error = wanted - rpm_;
       integral_ = clamp(integral_ + error, -500, 500);
-      const float out = 240.0f * goal / 100.0f + (0.3f * error + 0.2f * integral_) * 2.55f;
-      target_ = goal <= 0 ? 0 : clamp(out, 0, 240);
+      const float out = 240.0f * wanted / 100.0f + (0.3f * error + 0.2f * integral_) * 2.55f;
+      target_ = wanted <= 0 ? 0 : clamp(out, 0, 240);
     }
     if (now - rampAt_ >= 20) {
       rampAt_ = now;
@@ -268,13 +311,13 @@ class Belt {
       const uint8_t duty = (uint8_t)duty_;
       hal.beltDuty(reverse ? 0 : duty, reverse ? duty : 0);
     }
-    if (duty_ < 50 || rpm_ >= fminf(5, goal / 2)) {
+    if (duty_ < 50 || rpm_ >= fminf(5, wanted / 2)) {
       stalling_ = false;
     } else if (!stalling_) {
       stalling_ = true;
       stallAt_ = now;
     } else if (now - stallAt_ >= 1500) {
-      stop(hal, now);
+      stop(hal, now, "STALL");
       return false;
     }
     return true;
@@ -284,7 +327,8 @@ class Belt {
   static float clamp(float v, float low, float high) { return v < low ? low : v > high ? high : v; }
   uint32_t startAt_ = 0, stoppedAt_ = 0, rampAt_ = 0, rpmAt_ = 0, stallAt_ = 0;
   float duty_ = 0, target_ = 0, integral_ = 0, rpm_ = 0;
-  bool stoppedOnce_ = false, stalling_ = false;
+  uint32_t goalAt_ = 0, limitMs_ = 0, tailMs_ = 0, leftAt_ = 0;
+  bool stoppedOnce_ = false, stalling_ = false, met_ = false, leaving_ = false;
 };
 
 class Arm {
@@ -306,8 +350,9 @@ class Arm {
     if (!second_) scale_.begin(scaleFactor, now);
     cal_ = validCal(stored, joints_) ? stored : second_ ? defaultCal2() : defaultCal();
     for (int i = 0; i < joints_; i++) angle_[i] = cal_.home[i];
-    lastRx_ = rawAt_ = now;
+    lastRx_ = now;
     if (second_) return;
+    for (int n = 0; n < 2; n++) setLevel(n, false, now);  // LM393: LOW là có vật
     hal_.beltDuty(0, 0);
     hal_.print("EVT:BOOT");
   }
@@ -342,19 +387,16 @@ class Arm {
 
  private:
   void tickStation(uint32_t now) {
-    readSensor(now);
+    readSensors(now);
     scale_.tick(hal_, now);
-    if (belt_.running && belt_.untilObject && object_) {
-      belt_.stop(hal_, now);
-      hal_.print("EVT:OBJ");
-    }
+    belt_.watch(hal_, now, ir_[0].seen, ir_[1].seen);
     if (!belt_.tick(hal_, now)) hal_.print("EVT:STALL");
   }
 
   void tickMotion(uint32_t now) {
     if ((moving_ || belt_.running) && now - lastRx_ > kSilentMs) {  // máy tính im lặng: tay giữ tại chỗ, băng tải dừng
       moving_ = false;
-      belt_.stop(hal_, now);
+      belt_.stop(hal_, now, "SILENT");
       hal_.print("EVT:SILENT");
       return;
     }
@@ -407,18 +449,30 @@ class Arm {
   int speed_ = 100;                                  // % tốc độ tối đa của từng khớp
   uint32_t pauseMs_ = 500, gapMs_ = 0, waitUntil_ = 0;  // nghỉ giữa các bước của RUN
   bool waiting_ = false;
-  bool object_ = true, rawObject_ = true;  // coi như có vật cho tới khi cảm biến báo trống
-  uint32_t rawAt_ = 0;
-  char line_[kLineMax + 1], reply_[420];
+  struct Eye {
+    bool seen, raw, activeHigh;
+    uint32_t at;
+  } ir_[2] = {};
+  int sensorMs_ = kSensorMs;
+  char line_[kLineMax + 1], reply_[480];
   size_t length_ = 0;
 
-  void readSensor(uint32_t now) {
-    const bool raw = hal_.objectSeen();
-    if (raw != rawObject_) {
-      rawObject_ = raw;
-      rawAt_ = now;
-    } else if (now - rawAt_ >= kSensorMs) {
-      object_ = raw;
+  // Mức nào là có vật. Đổi xong thì coi như có vật cho tới khi cảm biến báo trống đủ lâu.
+  void setLevel(int n, bool activeHigh, uint32_t now) {
+    ir_[n] = {true, true, activeHigh, now};
+    hal_.irPull(n, activeHigh);
+  }
+
+  void readSensors(uint32_t now) {
+    for (int n = 0; n < 2; n++) {
+      Eye &eye = ir_[n];
+      const bool raw = hal_.irHigh(n) == eye.activeHigh;
+      if (raw != eye.raw) {
+        eye.raw = raw;
+        eye.at = now;
+      } else if (now - eye.at >= (uint32_t)sensorMs_) {
+        eye.seen = raw;
+      }
     }
   }
 
@@ -465,6 +519,8 @@ class Arm {
   bool clear() const { return !seen_ || safe_ || atRest(); }
 
   bool otherMoving() const { return other_ && other_->moving_; }
+
+  const Belt &sharedBelt() const { return second_ && other_ ? other_->belt_ : belt_; }
 
   void nextStep(uint32_t now) {
     waiting_ = false;
@@ -518,8 +574,9 @@ class Arm {
   bool inLimits(int j, int a) const { return a >= cal_.low[j] && a <= cal_.high[j]; }
 
   // joint < 0: cần cả 6 khớp.
-  const char *motionReady(int joint, bool first) const {
+  const char *motionReady(int joint, bool first, uint32_t now) const {
     if (!on_) return "ERR:OFF";
+    if (sharedBelt().turning(now)) return "ERR:BELT_ON";  // băng tải và tay máy không bao giờ chạy cùng lúc
     if (moving_ || otherMoving()) return "ERR:BUSY";
     if (other_ && !other_->clear()) return "ERR:OTHER";
     if (joint >= 0) return live_[joint] || first ? nullptr : "ERR:NOT_ON";
@@ -584,8 +641,8 @@ class Arm {
     }
     if (!strcmp(c, "GETCAL")) return calText();
     if (!strcmp(c, "CHANNELS")) return channels();
-    if (second_ && (after(c, "HELLO") || after(c, "SCALE") || after(c, "BELT:"))) return "ERR:BADCMD";
-    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.6.0";
+    if (second_ && (after(c, "HELLO") || after(c, "SCALE") || after(c, "BELT:") || after(c, "IR:"))) return "ERR:BADCMD";
+    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.7.0";
     if (!strcmp(c, "SCALE")) return scaleText();
     if (!strcmp(c, "SCALE:ZERO")) return scale_.zero();
     if ((p = after(c, "SCALE:CAL:"))) {
@@ -604,7 +661,7 @@ class Arm {
       return "OK";
     }
     if (!strcmp(c, "HOME")) {
-      if (const char *why = motionReady(-1, false)) return why;
+      if (const char *why = motionReady(-1, false, now)) return why;
       memcpy(steps_[0], cal_.home, sizeof steps_[0]);
       startSteps(1, now);
       return "OK";
@@ -615,6 +672,8 @@ class Arm {
     if ((p = after(c, "SETMAP:"))) return setMap(p);
     if ((p = after(c, "SETCAL:"))) return setCal(p);
     if ((p = after(c, "BELT:"))) return belt(p, now);
+    if ((p = after(c, "IR:MS:"))) return setNumber(p, 10, 500, sensorMs_);
+    if ((p = after(c, "IR:"))) return irLevel(p, now);
     if ((p = after(c, "SPEED:"))) return setNumber(p, 25, 100, speed_);
     if ((p = after(c, "SMOOTH:"))) return setSmooth(p);
     if ((p = after(c, "PAUSE:"))) {
@@ -652,7 +711,7 @@ class Arm {
     if (tail && !first) return "ERR:BADCMD";
     if (!number(p, first ? ':' : 0, a)) return "ERR:BADNUM";
     if (!inLimits(j, a)) return "ERR:LIMIT";
-    if (const char *why = motionReady(j, first)) return why;
+    if (const char *why = motionReady(j, first, now)) return why;
     if (!live_[j]) return firstPulse(j, a);
     singleStep(0, j, a);
     startSteps(1, now);
@@ -674,7 +733,7 @@ class Arm {
     const bool first = strchr(p, ':') != nullptr;
     if (!number(p, first ? ':' : 0, j) || j >= joints_) return "ERR:BADNUM";
     if (first && strcmp(p, "ON")) return "ERR:BADCMD";
-    if (const char *why = motionReady(j, first)) return why;
+    if (const char *why = motionReady(j, first, now)) return why;
     const int a = (int)lroundf(angle_[j]);
     if (!inLimits(j, a)) return "ERR:LIMIT";
     if (!live_[j]) {
@@ -690,7 +749,7 @@ class Arm {
 
   // RUN:a0,..,a5|a0,..,a5: kiểm tra hết mọi bước trước khi chạy bước đầu
   const char *run(const char *p, uint32_t now) {
-    if (const char *why = motionReady(-1, false)) return why;
+    if (const char *why = motionReady(-1, false, now)) return why;
     int count = 0;
     for (;; count++) {
       if (count >= kMaxSteps) return "ERR:BADNUM";
@@ -768,15 +827,22 @@ class Arm {
   // ---------- băng tải ----------
   const char *belt(const char *p, uint32_t now) {
     if (!strcmp(p, "START")) {
+      if (moving_ || otherMoving()) return "ERR:BUSY";
       belt_.start(now);
       return "OK";
     }
-    if (!strcmp(p, "START:AUTO")) {  // chạy tới khi cảm biến thấy vật; bo mạch tự dừng, không chờ máy tính
+    // TO:<1|2>:<hạn giây>: đi tới tới khi cảm biến đó thấy vật. BACK:<hạn giây>:<trễ x0,1 giây>: chạy lùi tới khi
+    // vật rời IR 1 rồi thêm một đoạn. Bo mạch tự dừng, không chờ máy tính.
+    const char *to = after(p, "TO:"), *back = after(p, "BACK:");
+    if (to || back) {
+      int which = 0, limit, tail = 0;
+      if (to && (!number(to, ':', which) || which < 1 || which > 2 || !number(to, 0, limit))) return "ERR:BADNUM";
+      if (back && (!number(back, ':', limit) || !number(back, 0, tail) || tail > 100)) return "ERR:BADNUM";
+      if (limit < 1 || limit > 60) return "ERR:BADNUM";
       if (belt_.running) return "ERR:BELT_RUN";
       if (moving_ || otherMoving()) return "ERR:BUSY";
-      if (object_) return "ERR:OBJ";
-      belt_.start(now);
-      belt_.untilObject = true;
+      if (to && (ir_[1].seen || (which == 1 && ir_[0].seen))) return "ERR:OBJ";
+      belt_.startTo(back ? Belt::kBack : which == 1 ? Belt::kIr1 : Belt::kIr2, limit * 1000, tail * 100, ir_[0].seen, now);
       return "OK";
     }
     if (!strcmp(p, "STOP")) {
@@ -795,6 +861,15 @@ class Arm {
       return "OK";
     }
     return "ERR:BADCMD";
+  }
+
+  // IR:<1|2>:<mức có vật: 0|1>. Không lưu trên bo mạch: máy tính gửi lại mỗi lần kết nối.
+  const char *irLevel(const char *p, uint32_t now) {
+    int n, level;
+    if (!number(p, ':', n) || n < 1 || n > 2 || !number(p, 0, level) || level > 1) return "ERR:BADNUM";
+    if (belt_.running) return "ERR:BELT_RUN";
+    setLevel(n - 1, level, now);
+    return "OK";
   }
 
   // ---------- trả lời JSON ----------
@@ -837,9 +912,11 @@ class Arm {
       add(n, "}");
       return reply_;
     }
-    add(n, ",\"two\":%d,\"belt\":{\"run\":%d,\"dir\":\"%s\",\"spd\":%d,\"rpm\":%d,\"duty\":%d},\"obj\":%d}",
+    add(n, ",\"two\":%d,\"belt\":{\"run\":%d,\"dir\":\"%s\",\"spd\":%d,\"rpm\":%d,\"duty\":%d,\"goal\":%d,\"why\":\"%s\"},"
+           "\"ir\":[%d,%d],\"irraw\":[%d,%d],\"irhigh\":[%d,%d],\"irms\":%d}",
         other_ && other_->seen_, belt_.running, belt_.reverse ? "REV" : "FWD", belt_.speed,
-        belt_.rpm(), belt_.duty(), object_);
+        belt_.rpm(), belt_.duty(), belt_.goal, belt_.why, ir_[0].seen, ir_[1].seen, ir_[0].raw, ir_[1].raw,
+        ir_[0].activeHigh, ir_[1].activeHigh, sensorMs_);
     return reply_;
   }
 

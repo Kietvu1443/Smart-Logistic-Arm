@@ -57,6 +57,24 @@ Sau khi bấm **BẮT ĐẦU**, trang tự dẫn qua 6 khớp. Với mỗi khớ
 - Mệt thì bấm **Để sau**. Khớp đã xong được lưu trên bo mạch, lần sau làm tiếp.
 - Cần chạy ngay: bấm **Bỏ qua cài đặt**. Khớp chưa cài dùng giới hạn chưa kiểm chứng nên có thể đâm vào cữ chặn. Cài lại từng khớp trong **Nâng cao**, nút **Cài đặt lại**.
 
+## Chạy tự động (một kiện mỗi lần, chỉ tay 1)
+Tập không cần phần cứng: mở `run_mo_phong.bat`. Lần đầu chạy thật: làm theo `CHECKLIST_NGAY_MAI.md`. Cần phần mềm bo mạch 2.7.0.
+
+1. Bấm **Chạy tự động**. Trang liệt kê những gì còn thiếu. Đủ rồi thì bấm **Chạy 1 kiện**.
+2. Đặt kiện lên cân, chờ cân xong, chuyển sang đầu băng rồi bấm **Đã đặt lên băng**.
+3. Băng dừng ở IR 1 để quét QR, rồi dừng ở IR 2 để YOLO chọn bài gắp. Tay 1 gắp, thả rồi về nghỉ.
+
+- **Trả hàng** khi lệch quá 20 g so với đơn, không thuộc Bãi nào, hoặc bạn bấm **Hộp hỏng**. Nút này dùng được tới trước khi tay gắp.
+- Nhãn chưa có khối lượng thì trang hỏi một lần rồi nhớ trong `khoi_luong.json`. Nhãn `PKG-...` lấy từ cơ sở dữ liệu.
+- **Zone băng** là chỗ kiện nằm khi được gắp, vẽ trên hình YOLO. **Bãi** là chỗ thả, chọn theo khối lượng cân được. Cả hai nằm trong **Cài đặt luồng**.
+- Bài gắp cần đủ: đứng trên kiện, hạ xuống, đóng kẹp, nhấc lên và đưa kiện ra khỏi hình camera. Bài thả cũng cần nhấc lên sau khi mở kẹp. Bài thiếu bước hoặc vượt giới hạn khớp bị từ chối và được liệt kê, không tự sửa.
+- YOLO chỉ thấy khung đứng, nên hộp đặt chéo có thể bị nhận sai hình dạng. Đặt hộp thẳng theo băng.
+- Băng tải và tay máy không bao giờ chạy cùng lúc. Bo mạch cũng tự chặn, kể cả khi bấm tay.
+- Chế độ thật bị khóa. Mở bằng `run_that.bat`, rồi bấm **Mở khóa chế độ thật** sau mỗi lần kết nối. `run.bat` không mở khóa được.
+- Kết quả từng kiện nằm trong `ket_qua.jsonl`, cài đặt trong `luong.json`, đều chỉ trên máy này.
+
+Dây cảm biến: IR 1 vào chân 17, IR 2 vào chân 18, VCC vào 3V3, GND chung, tín hiệu không quá 3,3 V. Chân 19 không còn dùng.
+
 ## Quét QR và tra đơn
 Dùng được cả khi chưa cắm tay máy.
 1. Bấm **Quét QR**, đưa nhãn vào khung hình, cách camera khoảng 15 đến 30 cm.
@@ -90,6 +108,8 @@ Cân HX711 nối chung bo mạch với tay máy: DT vào chân 15, SCK vào châ
 - Tốc độ, kênh, xung, nhật ký và cài phần mềm bo mạch nằm trong **Nâng cao**.
 
 ## Cài phần mềm bo mạch (chọn một cách)
+Đóng HMI, mở `cai_dat_luu.bat` trước khi cài để lưu cài đặt hai tay và cân. Cài xong thì mở `cai_dat_so.bat` để so lại. Hai lệnh này chỉ đọc.
+
 **Luôn tắt công tắc nguồn servo trước:** trong lúc cài, mạch servo vẫn có thể phát xung cũ.
 - **Trên trang:** Nâng cao, bấm **Cài phần mềm bo mạch**.
 - **flash.bat:** bấm **Ngắt kết nối** trong Nâng cao, mở `flash.bat`, gõ `C`.
@@ -108,4 +128,5 @@ Trang luôn nói một câu và đưa một nút để sửa. Nếu vẫn chưa 
 | Không tìm thấy hoặc không mở được camera | Cắm lại camera, đóng Zoom, Teams, OBS, và cho phép ứng dụng dùng camera trong Cài đặt Windows. |
 | Chưa kết nối cân, hoặc cân chưa đọc được | Kiểm tra dây HX711: VCC 3V3, GND, DT 15, SCK 16. |
 | Kẹp không chạy dù đã thử ổ khác | Kiểm tra servo, giắc cắm và dây. Phần mềm không sửa được lỗi này. |
+| IR luôn báo có vật | Kiểm tra dây tín hiệu (đứt dây cũng báo có vật), rồi đổi LOW/HIGH trong Cài đặt luồng. |
 | Băng tải bị kẹt nhưng vẫn quay | Kiểm tra dây encoder ở chân 5 và 6. |

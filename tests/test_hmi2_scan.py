@@ -274,3 +274,21 @@ def test_web_routes_do_not_touch_the_arm(offline, tmp_path):
         web.server_close()
         scanner.stop()
         app.close()
+
+
+def test_expected_weight_comes_from_the_database_then_the_local_table(offline):
+    scanner = scan.Scanner(FAKE, offline, offline.with_name("nhan.json"))
+    order = scanner.lookup("P001|HN")
+    assert scanner.expected(order) == (None, "")
+    assert scanner.set_weight("P001|HN", 100) and scanner.expected(order) == (100, "")
+    down = scanner.lookup(PKG)  # cơ sở dữ liệu tắt
+    assert down["action"] == "retry" and scanner.expected(down) == (None, "")
+    scanner.set_weight(PKG, 250.5)
+    assert scanner.expected(down) == (250.5, "")
+    found = {"kind": "ok", "action": "scan", "code": PKG, "title": "", "note": "", "expected_g": 99.0, "blocked": False}
+    assert scanner.expected(found) == (99.0, "")
+    assert scanner.expected({**found, "blocked": True, "note": "ngưng"}) == (None, "ngưng")
+    assert scanner.expected(scan.problem("Không có đơn này", PKG)) == (None, "Không có đơn này")
+    offline.with_name("khoi_luong.json").write_text("{hỏng", encoding="utf-8")
+    assert "bị hỏng" in scanner.expected(order)[1] and not scanner.set_weight("P001|HN", 5)
+    assert offline.with_name("khoi_luong.json").read_text(encoding="utf-8") == "{hỏng"

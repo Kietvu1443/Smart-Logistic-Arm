@@ -3,6 +3,7 @@ import json
 import struct
 import subprocess
 import threading
+import time
 
 import pytest
 
@@ -320,14 +321,18 @@ def belt_runs(board):
 
 
 @pytest.mark.parametrize("command", ["STOP", "A2:STOP"])
-def test_stop_also_stops_the_belt_while_an_arm_moves(two, command):
+def test_stop_holds_either_arm_and_stops_the_belt(two, command):
     both_at_rest(two)
     for prefix, home in (("", 95), ("A2:", 90)):
         belt_runs(two)
-        assert two.send(prefix + "SERVO:0:20") == prefix + "OK"
-        two.run(500)
+        assert two.send(prefix + "SERVO:0:20") == prefix + "ERR:BELT_ON"
         lines = two.do("> " + command)
         assert "B 0 0" in lines and not outputs(lines)
+        two.run(1000)
+        assert two.send(prefix + "SERVO:0:20") == prefix + "OK"
+        assert two.send("BELT:START") == "ERR:BUSY"
+        two.run(500)
+        assert not outputs(two.do("> " + command))
         assert outputs(two.run(1500)) == []
         assert two.status["belt"]["run"] == two.status["belt"]["duty"] == 0
         status = two_status(two, prefix)
@@ -340,9 +345,11 @@ def test_stop_also_stops_the_belt_while_an_arm_moves(two, command):
 def test_stop_and_off_with_arm_2_board_missing(board):
     board.all_on()
     belt_runs(board)
+    assert "B 0 0" in board.do("> STOP")
+    board.run(1000)
     board.send("SERVO:0:20")
     board.run(500)
-    assert "B 0 0" in board.do("> STOP")
+    board.send("STOP")
     status = board.status
     assert (status["busy"], status["belt"]["run"], status["j"]) == (0, 0, [1] * 6) and 20 < status["a"][0] < 95
     belt_runs(board)
@@ -354,9 +361,11 @@ def test_stop_and_off_with_arm_1_board_missing(only2):
     assert only2.send("ENABLE") == "ERR:OTHER" and only2.send("A2:SAFE") == "A2:OK" and only2.send("ENABLE") == "ERR:PCA"
     arm_on(only2, "A2:", HOME_2)
     belt_runs(only2)
+    assert "B 0 0" in only2.do("> STOP")
+    only2.run(1000)
     assert only2.send("A2:SERVO:0:20") == "A2:OK"
     only2.run(500)
-    assert "B 0 0" in only2.do("> STOP")
+    only2.send("STOP")
     status = two_status(only2)
     assert (status["busy"], only2.status["belt"]["run"], status["j"]) == (0, 0, [1] * 4) and 20 < status["a"][0] < 90
     belt_runs(only2)
@@ -366,9 +375,11 @@ def test_stop_and_off_with_arm_1_board_missing(only2):
 
 def test_nothing_resumes_after_a_reset(two):
     both_at_rest(two)
-    belt_runs(two)
     assert two.send("A2:RUN:80,80,80,80|60,60,60,80") == "A2:OK"
     two.run(300)
+    lines = two.do("boot") + two.run(5000)
+    assert outputs(lines) == [] and [line for line in lines if line.startswith("B")] == []
+    belt_runs(two)
     lines = two.do("boot") + two.run(5000)
     assert outputs(lines) == [] and [line for line in lines if line.startswith("B")] == ["B 0 0"]
     assert two.status["on"] == two_status(two)["on"] == two.status["belt"]["run"] == 0
@@ -437,6 +448,8 @@ def test_stop_button_stops_belt_and_arm_from_either_page(both, page):
     app = both if page == 1 else both.second
     for arm in (both, both.second):
         do(both, "belt", op="START")
+        do(app, "stop")
+        time.sleep(0.9)  # băng tải hết trôi thì tay máy mới được chạy
         do(arm, "servo", joint=0, angle=20)
         do(app, "stop")
         assert both.status["belt"]["run"] == 0 and not arm.status["busy"] and arm.status["a"][0] > 20
@@ -487,6 +500,9 @@ def test_arm_2_runs_when_arm_1_board_is_missing(hmi, bench):
     second = hmi.second
     do(second, "power")
     do(hmi, "belt", op="START")
+    refuse(second, "servo", "Băng tải đang chạy", joint=0, angle=20)
+    do(hmi, "stop")
+    time.sleep(0.9)
     do(second, "servo", joint=0, angle=20)
     do(hmi, "stop")
     assert not second.status["busy"] and hmi.status["belt"]["run"] == 0

@@ -16,6 +16,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import scan
+from eye import Eye
+from flow import Flow
 from serial_link import SerialLink, list_serial_ports, open_serial
 
 HERE = Path(__file__).resolve().parent
@@ -59,7 +61,8 @@ ERRORS = {
     "SCALE_WEIGHT": "Số gam này không khớp với vật trên cân. Kiểm tra lại số đã nhập.",
     "PCA2": "Không liên lạc được với mạch servo của tay 2. Kiểm tra dây SDA (GPIO8), SCL (GPIO9).",
     "ON": "Tay này đang bật. Tắt tay này trước, hoặc đưa nó về Home.",
-    "OBJ": "Đang có vật ở cảm biến. Lấy vật ra trước.",
+    "OBJ": "Đang có vật ở cảm biến IR. Lấy vật ra trước.",
+    "BELT_ON": "Băng tải đang chạy hoặc còn trôi. Dừng băng tải, chờ một giây rồi thử lại.",
 }
 EVENTS = {
     "PCA": "Mất liên lạc với mạch servo khi đang chạy. Ngắt công tắc nguồn servo, rồi kiểm tra dây.",
@@ -98,7 +101,7 @@ class Hmi:
     """Tay 1 cùng bo mạch, cân và băng tải. Tay 2 là self.second, dùng chung đường truyền."""
     number, names, tail = 1, JOINTS, ""
 
-    def __init__(self, folder, opener=open_serial, list_ports=list_serial_ports, flash_cmd=None):
+    def __init__(self, folder, opener=open_serial, list_ports=list_serial_ports, flash_cmd=None, scanner=None, eye=None, allow_real=False):
         self.main = self
         self.opener, self.list_ports, self.flash_cmd = opener, list_ports, flash_cmd
         self.lock = threading.Lock()       # trạng thái
@@ -116,6 +119,8 @@ class Hmi:
         self.log = deque(maxlen=200)
         self._init_arm(folder)
         self.second = SecondArm(self, folder)
+        self.scanner, self.eye = scanner or scan.Scanner(), eye or Eye()
+        self.flow = Flow(self, folder, Refused, Cancelled, self.scanner, self.eye, allow_real)
         self.closed = threading.Event()
         threading.Thread(target=self._poll_loop, daemon=True).start()
 
@@ -252,6 +257,7 @@ class Hmi:
                 arm._read_cal()
                 self.main._tell_rest()
             arm.call("STATUS", timeout)
+        self.main.flow.sync()
 
     def _drop(self, link):
         with self.send_lock:
@@ -276,7 +282,7 @@ class Hmi:
                 reply = self.call("HELLO", 0.7)
             except Refused:
                 continue
-            if re.match(r"HELLO:HMI2:2\.[456]\.", reply):
+            if re.match(r"HELLO:HMI2:2\.[4-7]\.", reply):
                 self._read_cal()
                 self._refresh()
                 self.fw = reply[11:]
@@ -308,12 +314,15 @@ class Hmi:
         gen = self.off_gen
         self.event = ""
         try:
-            action = getattr(self, "do_" + name, None)
+            flow = self.main.flow
+            action = getattr(flow, "do_" + name[5:], None) if name.startswith("flow_") else getattr(self, "do_" + name, None)
             if action is None:
                 raise Refused("Hành động không hợp lệ. Tải lại trang.")
             if self.flash["running"]:
                 raise Refused("Đang cài phần mềm cho bo mạch. Chờ xong rồi thử lại.")
-            if name in ("off", "stop", "clear"):
+            if flow.running and name not in ("off", "stop", "clear", "flow_answer", "flow_damaged", "flow_step", "flow_sim"):
+                raise Refused("Luồng tự động đang chạy. Bấm DỪNG hoặc Kết thúc trước.")
+            if name in ("off", "stop", "clear", "flow_damaged"):
                 action(body, gen)
             else:
                 with self.cmd_lock:
@@ -1033,7 +1042,7 @@ class Hmi:
             main.version += 1
             status = self.status
             if status and self is not main:  # băng tải và cảm biến nằm ở bo mạch chung
-                status = {**status, "belt": main.status["belt"], "obj": main.status["obj"]} if main.status else None
+                status = {**status, "belt": main.status["belt"]} if main.status else None
             failed = next((arm for arm in arms if arm.off_failed), None)
             shown = self if self.error else main
             state = {
@@ -1049,12 +1058,16 @@ class Hmi:
             }
             if failed:
                 state["error"], state["fix"] = failed._off_text(), "off"
+        if self is main:
+            state["flow"] = main.flow.snapshot()
         if with_log:
             state["log"] = list(main.log)
         return state
 
     def close(self):
         self.closed.set()
+        self.eye.stop()
+        self.scanner.stop()
         self._drop(self.link)
 
 
@@ -1131,6 +1144,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/api/frame.jpg"):
             frame = self.server.scan.picture()
             return self._reply(200 if frame else 204, frame, "image/jpeg")
+        if self.path.startswith("/api/yolo.jpg"):  # trang đang xem hình thì camera YOLO chạy
+            if not hmi.eye.error:
+                hmi.eye.start()
+            hmi.eye.latest()
+            return self._reply(200 if hmi.eye.jpeg else 204, hmi.eye.jpeg, "image/jpeg")
         self._reply(404, {"error": "not found"})
 
     def do_POST(self):
@@ -1154,7 +1172,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(404, {"error": "not found"})
         name, scanner = self.path[5:], self.server.scan
         arm = self.server.hmi.second if body.get("arm") == 2 else self.server.hmi
-        ok = scanner.act(name, body) if name in scan.ACTIONS else arm.act(name, body)
+        if name == "eye_retry":
+            self.server.hmi.eye.start()
+            ok = True
+        elif name in scan.ACTIONS and self.server.hmi.flow.running and name != "order_login":
+            ok = False  # luồng tự động đang giữ camera QR
+        else:
+            ok = scanner.act(name, body) if name in scan.ACTIONS else arm.act(name, body)
         self._reply(200, {"ok": ok, "state": arm.snapshot() | scanner.snapshot()})
 
 
@@ -1166,7 +1190,7 @@ def make_server(hmi, port=8020, scanner=None):
     server = Server(("127.0.0.1", port), Handler)
     server.daemon_threads = True
     server.hmi = hmi
-    server.scan = scanner or scan.Scanner()
+    server.scan = scanner or hmi.scanner
     return server
 
 
@@ -1196,4 +1220,5 @@ def pio_upload(port):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    serve(Hmi(HERE, flash_cmd=pio_upload if PIO.exists() else None))
+    # --cho-phep-that chỉ cho phép mở khóa; người dùng còn phải xác nhận trên trang sau mỗi lần kết nối.
+    serve(Hmi(HERE, flash_cmd=pio_upload if PIO.exists() else None, allow_real="--cho-phep-that" in sys.argv[1:]))

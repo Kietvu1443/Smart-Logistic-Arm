@@ -1,5 +1,5 @@
 // Chạy arm_logic.h thật trên PC. Đọc lệnh từ stdin, in kết quả, kết thúc mỗi lượt bằng ".".
-//   > dòng UART | t mili giây | fail off|start|pulse|save|read 0|1 | jam 0|1 | obj 0|1 | boot
+//   > dòng UART | t mili giây | fail off|start|pulse|save|read 0|1 | jam 0|1 | ir1 0|1 | ir2 0|1 | boot  (ir là mức điện, 1 là HIGH)
 //   scale ok|off|stuck | raw số đếm của HX711 | fail2 ... như fail, cho tay 2
 // Tham số "two": có cả hai mạch servo. "only2": chỉ có mạch của tay 2. Không có tham số: chỉ có mạch của tay 1.
 // xung của nó in là "P2".
@@ -15,7 +15,8 @@ struct SimHal : Hal {
   uint32_t now = 0, encoderAt = 0;
   bool failOff = false, failStart = false, failPulse = false, failSave = false, failRead = false;
   uint16_t channels = 0;  // thanh ghi PCA9685: giữ nguyên khi chỉ ESP32 khởi động lại
-  bool object = false;
+  bool ir[2] = {true, true};  // LM393: HIGH là trống
+  int pull[2] = {-1, -1};
   bool jam = false;  // băng tải kẹt: có công suất nhưng không quay
   Cal nvs = {};
   float nvsScale = 0;
@@ -56,7 +57,8 @@ struct SimHal : Hal {
     encoderAt = now;
     return (int32_t)(reverse > 0 ? -delta : delta);
   }
-  bool objectSeen() override { return object; }
+  bool irHigh(int n) override { return ir[n]; }
+  void irPull(int n, bool up) override { pull[n] = up; }
   bool weightReady() override { return scale == "stuck" || (scale == "ok" && now - weighedAt >= 100); }
   int32_t weightRead() override {
     weighedAt = now;
@@ -110,8 +112,10 @@ int main(int argc, char **argv) {
       (what == "off" ? one.failOff : what == "start" ? one.failStart : what == "pulse" ? one.failPulse : what == "read" ? one.failRead : one.failSave) = on;
     } else if (op == "jam") {
       in >> hal.jam;
-    } else if (op == "obj") {
-      in >> hal.object;
+    } else if (op == "ir1" || op == "ir2") {
+      in >> hal.ir[op == "ir2"];
+    } else if (op == "pull") {
+      printf("%d %d\n", hal.pull[0], hal.pull[1]);
     } else if (op == "scale") {
       in >> hal.scale;
     } else if (op == "raw") {

@@ -53,8 +53,12 @@ class FakeBoard:
         if first:
             self.cal = {"map": [0, 1, 2, 3], "min": [0, 0, 0, 70], "max": [180] * 3 + [105], "home": [90] * 4,
                         "pmin": [1000] * 4, "pmax": [2000] * 4, "inv": [0] * 4, "done": [int(scenario != "GIA-HAI-MOI")] * 4}
-        self.object = False
         self.unplugged = False
+        self.box = None         # kiện giả, xem put_box()
+        self.stuck = [None, None]  # ép một cảm biến IR luôn báo có vật (True) hoặc luôn trống (False)
+        self.silent_s = 2.0     # test chạy đồng hồ nhanh thì phải tăng theo
+        self.clash = False      # đã có lúc nào băng tải và tay máy cùng chạy chưa
+        self.dropped = []       # kiện đã thả: (kiện, góc các khớp lúc thả)
         self.other = first or FakeBoard(scenario, clock, self)
         if first:
             self.broken = not scenario.startswith("GIA-HAI")  # không cắm mạch của tay 2
@@ -70,8 +74,11 @@ class FakeBoard:
         self.on = False
         self.live = [False] * self.n
         self.angles = [float(a) for a in self.cal["home"]]
-        self.belt = {"run": 0, "dir": "FWD", "spd": 40, "rpm": 0, "duty": 0}
-        self.speed, self.pause, self.gap, self.resume_at, self.until_object = 100, 0.5, 0, None, False
+        self.belt = {"run": 0, "dir": "FWD", "spd": 40, "rpm": 0, "duty": 0, "goal": 0, "why": ""}
+        self.belt_until = self.belt_tail = 0.0
+        self.belt_stopped, self.met, self.left_at, self.ticked = None, False, None, self.clock()
+        self.ir_high, self.ir_ms = [0, 0], 80
+        self.speed, self.pause, self.gap, self.resume_at = 100, 0.5, 0, None
         self.path, self.move, self.total = [], None, 0
         self.smooth = [1] * self.n
         self.last_rx = self.clock()
@@ -111,6 +118,54 @@ class FakeBoard:
             time.sleep(0.01)
         return data
 
+    # ----- kiện giả -----
+    IR = (30.0, 60.0)  # cm tính từ đầu băng
+
+    def put_box(self, grams=100.0, slip=False):
+        """Đặt một kiện lên cân. slip: kẹp sẽ gắp trượt."""
+        with self.lock:
+            self.box = {"at": "scale", "g": grams, "front": 0.0, "slip": slip, "since": self.clock()}
+
+    def move_to_belt(self):
+        with self.lock:
+            self.box.update(at="belt", front=15.0)
+
+    def take_box(self):
+        with self.lock:
+            self.box = None
+
+    @property
+    def ir(self):
+        """Kiện dài 10 cm; cảm biến thấy phần nào của kiện cũng là có vật."""
+        on = self.box and self.box["at"] == "belt"
+        return [int(on and self.box["front"] - 10 <= place <= self.box["front"]) if forced is None else int(forced)
+                for place, forced in zip(self.IR, self.stuck)] if on else [int(bool(forced)) for forced in self.stuck]
+
+    SIDES = {"vuong": (200, 200), "doc": (300, 180), "ngang": (180, 300)}  # pixel trong hình 1280x720
+
+    def view(self, shape="vuong"):
+        """Camera YOLO giả phía trên IR 2 thấy khung kiện nào; kiện đang cầm mà tay chưa xoay đi thì vẫn thấy."""
+        with self.lock:
+            box = self.box
+            if box and box["at"] == "belt" and 45 < box["front"] < 75:
+                return [[640 + (box["front"] - 60) * 20, 360, *self.SIDES[shape]]]
+            if box and box["at"] == "held" and abs(self.angles[0] - box["base"]) < 15:
+                return [[640, 360, *self.SIDES[shape]]]
+            return []
+
+    def _carry(self):
+        """Kẹp đóng khi kiện ở chỗ gắp thì cầm kiện lên; kẹp mở thì thả."""
+        closing = (self.angles[5] - self.cal["min"][5]) / (self.cal["max"][5] - self.cal["min"][5])
+        closing = 1 - closing if self.cal["done"][5] == 2 else closing
+        box = self.box
+        if not box or not self.live[5]:
+            return
+        if box["at"] == "belt" and closing > 0.5 and self.ir[1] and self.angles[1] > 100 and not box["slip"]:
+            box.update(at="held", base=self.angles[0])
+        elif box["at"] == "held" and closing < 0.2:
+            self.dropped.append((box, [round(a) for a in self.angles]))
+            self.box = None
+
     # ----- chuyển động -----
     def _start(self, targets, gap=0):
         self.gap, self.resume_at = gap, None
@@ -132,19 +187,24 @@ class FakeBoard:
             self.other._tick()
             self.out, self.other.out = self.out + self.other.out, b""
         now = self.clock()
+        passed, self.ticked = now - self.ticked, now
         if self.belt["run"]:
+            self.clash |= bool(self.move or self.other and self.other.move)
             self.belt["rpm"], self.belt["duty"] = round(self.belt["spd"] * 0.6), round(self.belt["spd"] * 1.5)
-            if self.until_object and self.object:
-                self._stop_belt()
-                self.out += b"EVT:OBJ\n"
-            elif now - self.last_rx > 2:
-                self._stop_belt()
+            if self.box and self.box["at"] == "belt":
+                self.box["front"] += passed * self.belt["spd"] / 4 * (1 if self.belt["dir"] == "FWD" else -1)
+            if now - self.last_rx > self.silent_s:
+                self._stop_belt("SILENT")
                 self.out += b"EVT:SILENT\n"
+            elif self.belt["goal"]:
+                self._watch_belt(now)
+        if not self.first:
+            self._carry()
         while self.move:
             start, target, began, length = self.move
             # Máy tính im lặng 2 giây khi đang chạy: dừng tại chỗ và giữ.
-            silent = now - self.last_rx > 2
-            t = min(1.0, ((self.last_rx + 2 if silent else now) - began) / length)
+            silent = now - self.last_rx > self.silent_s
+            t = min(1.0, ((self.last_rx + self.silent_s if silent else now) - began) / length)
             eased = t * t * t * (t * (t * 6 - 15) + 10)
             self.angles = [a + (b - a) * (eased if m else 1) for a, b, m in zip(start, target, self.smooth)]
             if self.scenario == "GIA-RUT-CAP" and now - began > 0.3:
@@ -163,9 +223,34 @@ class FakeBoard:
     def _halt(self):
         self.path, self.move = [], None
 
-    def _stop_belt(self):
-        self.until_object = False
-        self.belt.update(run=0, rpm=0, duty=0)
+    def _watch_belt(self, now):
+        goal, ir = self.belt["goal"], self.ir
+        if goal == 3:
+            if ir[0]:
+                self.met, self.left_at = True, None
+            elif self.met and self.left_at is None:
+                self.left_at = now
+            if self.left_at is not None and now - self.left_at >= self.belt_tail:
+                return self._stop_belt("BACK")
+        elif ir[1]:
+            return self._stop_belt("IR2")
+        elif goal == 1 and ir[0]:
+            return self._stop_belt("IR1")
+        if now >= self.belt_until:
+            self._stop_belt("TIME")
+
+    def _stop_belt(self, why="STOP"):
+        if self.belt["run"]:
+            self.belt["why"], self.belt_stopped = why, self.clock()
+            if self.belt["goal"] == 3:
+                self.belt["dir"] = "FWD"
+        self.belt.update(run=0, rpm=0, duty=0, goal=0)
+
+    def _start_belt(self, goal=0):
+        if self.move or self.other and self.other.move:
+            raise Reject("BUSY")
+        if not self.belt["run"]:
+            self.belt.update(run=1, goal=goal, why="")
 
     def _cut(self):
         self._halt()
@@ -196,6 +281,9 @@ class FakeBoard:
         zero = int(self.had_zero or since >= 0)
         phase = since % 24
         counts, still = (500 * 99.713, phase - 10) if phase >= 10 else (0, phase)
+        if self.box or self.dropped:  # đang tập luồng tự động: cân đúng kiện giả
+            on = self.box and self.box["at"] == "scale"
+            counts, still = (self.box["g"] * 99.713, now - self.box["since"] + 3) if on else (0, 9)
         good = health == "ok" and zero and not zeroing
         return {"health": health, "zero": zero, "zeroing": int(zeroing), "stable": int(good and still >= 5),
                 "cal": self.calibrated, "factor": round(self.factor, 4),
@@ -230,6 +318,9 @@ class FakeBoard:
     def _motion_ready(self, joint=None, first=False):
         if not self.on:
             raise Reject("OFF")
+        station = self.first or self
+        if station.belt["run"] or station.belt_stopped is not None and self.clock() - station.belt_stopped < 0.8:
+            raise Reject("BELT_ON")
         if self.move:
             raise Reject("BUSY")
         self._check_other()
@@ -244,15 +335,16 @@ class FakeBoard:
 
     def _command(self, command):
         name, *args = command.split(":")
-        if self.first and name in ("HELLO", "SCALE", "BELT"):
+        if self.first and name in ("HELLO", "SCALE", "BELT", "IR"):
             raise Reject("BADCMD")
         if command == "HELLO":
-            return "HELLO:HMI2:2.6.0-gia"
+            return "HELLO:HMI2:2.7.0-gia"
         if command == "STATUS":
             moving = [bool(self.move) and abs(self.move[1][i] - self.move[0][i]) >= 0.5 for i in range(self.n)]
             joints = [0 if not live else 2 if m else 1 for live, m in zip(self.live, moving)]
             step = self.total - len(self.path) if self.move else 0
-            station = {} if self.first else {"two": int(self.other.seen), "belt": self.belt, "obj": int(self.object)}
+            station = {} if self.first else {"two": int(self.other.seen), "belt": self.belt, "ir": self.ir, "irraw": self.ir,
+                                                "irhigh": self.ir_high, "irms": self.ir_ms}
             return "STATUS:" + json.dumps({
                 "rest": self.rest, "safe": self.safe, "on": int(self.on), "busy": int(bool(self.move)), "j": joints, "a": [round(a) for a in self.angles],
                 "run": [step, self.total if self.move else 0], **station})
@@ -387,15 +479,24 @@ class FakeBoard:
             return
         if name == "BELT":
             if args == ["START"]:
-                self.belt["run"] = 1
-            elif args == ["START", "AUTO"]:
+                self._start_belt()
+            elif args[0] in ("TO", "BACK"):
+                if len(args) != 3:
+                    raise Reject("BADNUM")
+                which = number(args[1], 1, 2) if args[0] == "TO" else 3
+                limit = number(args[2 if which < 3 else 1], 1, 60)
+                tail = number(args[2], 0, 100) / 10 if which == 3 else 0
                 if self.belt["run"]:
                     raise Reject("BELT_RUN")
                 if self.move or self.other and self.other.move:
                     raise Reject("BUSY")
-                if self.object:
+                ir = self.ir
+                if which < 3 and (ir[1] or which == 1 and ir[0]):
                     raise Reject("OBJ")
-                self.belt["run"], self.until_object = 1, True
+                self._start_belt(which)
+                self.belt["dir"] = "REV" if which == 3 else "FWD"
+                self.belt_until, self.belt_tail = self.clock() + limit, tail
+                self.met, self.left_at = bool(ir[0]), None
             elif args == ["STOP"]:
                 self._stop_belt()
             elif args in (["DIR", "FWD"], ["DIR", "REV"]):
@@ -406,6 +507,17 @@ class FakeBoard:
                 self.belt["spd"] = number(args[1], 0, 100)
             else:
                 raise Reject("BADCMD")
+            return
+        if name == "IR":
+            if len(args) != 2:
+                raise Reject("BADNUM")
+            if args[0] == "MS":
+                self.ir_ms = number(args[1], 10, 500)
+                return
+            which, level = number(args[0], 1, 2), number(args[1], 0, 1)
+            if self.belt["run"]:
+                raise Reject("BELT_RUN")
+            self.ir_high = [level if n == which - 1 else old for n, old in enumerate(self.ir_high)]
             return
         if name in ("SPEED", "PAUSE") and len(args) == 1:
             if name == "SPEED":

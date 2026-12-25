@@ -499,7 +499,7 @@ def test_belt_direction_only_when_stopped_and_off_stops_it(hmi):
     assert hmi.act("belt", {"op": "START"})
     assert not hmi.act("belt", {"op": "DIR:REV"})
     assert hmi.act("off", {})
-    assert hmi.status["belt"] == {"run": 0, "dir": "FWD", "spd": 55, "rpm": 0, "duty": 0}
+    assert hmi.status["belt"] == {"run": 0, "dir": "FWD", "spd": 55, "rpm": 0, "duty": 0, "goal": 0, "why": "STOP"}
     assert hmi.act("belt", {"op": "DIR:REV"})
 
 

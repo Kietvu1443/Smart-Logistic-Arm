@@ -50,7 +50,8 @@ def grams(value):
 
 class Scanner:
     def __init__(self, worker=WORKER, config=ROOT / "config.yaml", labels=Path(__file__).with_name("nhan.json"),
-                 setting=camera_setting.FILE):
+                 setting=camera_setting.FILE, weights=None):
+        self.weights = weights or Path(labels).with_name("khoi_luong.json")
         self.worker, self.config, self.labels, self.setting = worker, config, labels, setting
         self.lock = threading.RLock()
         self.process = None
@@ -245,6 +246,7 @@ class Scanner:
                          ["Khối lượng", "Chưa có quy cách" if weight is None else
                           f"{grams(weight)} ± {grams(found['tolerance_g'])}"]],
                 "note": "" if good else "Đơn hoặc sản phẩm này không còn hoạt động.",
+                "expected_g": None if weight is None else float(weight), "blocked": not good,
             }
         except (requests.RequestException, ValueError, KeyError, TypeError):
             return self._offline(public_id)
@@ -275,6 +277,40 @@ class Scanner:
         except (requests.RequestException, ValueError, KeyError):
             return self._offline(code)
         return self.lookup(code)
+
+    # ---------- khối lượng đúng, cho luồng tự động ----------
+    def _weights(self):
+        """khoi_luong.json: {mã: số gam}. Chỉ nằm trên máy này. None là file hỏng."""
+        try:
+            weights = json.loads(self.weights.read_text(encoding="utf-8"))
+            return weights if isinstance(weights, dict) and all(type(g) in (int, float) and g > 0 for g in weights.values()) else None
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError):
+            return None
+
+    def expected(self, order):
+        """(số gam đúng, lý do không dùng được đơn này). Cơ sở dữ liệu trước, rồi tới bảng trên máy này."""
+        if order.get("blocked"):
+            return None, order["note"]
+        # Mã sai dạng hoặc đơn không tồn tại thì dừng. Cơ sở dữ liệu tắt hoặc chưa đăng nhập thì vẫn dùng được bảng trên máy.
+        if order["kind"] == "error" and order["action"] not in ("retry", "login"):
+            return None, order["title"]
+        if order.get("expected_g"):
+            return order["expected_g"], ""
+        weights = self._weights()
+        if weights is None:
+            return None, "File khoi_luong.json bị hỏng. Sửa hoặc đổi tên file rồi thử lại."
+        return weights.get(order["code"]), ""
+
+    def set_weight(self, code, grams):
+        weights = self._weights()
+        if weights is None:
+            return False
+        temp = self.weights.with_name(self.weights.name + ".tmp")
+        temp.write_text(json.dumps({**weights, code: grams}, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(temp, self.weights)
+        return True
 
     # ---------- chọn camera ----------
     def choose(self, name, body):

@@ -1,7 +1,9 @@
 """Camera giả cho HMI 2.0: chạy đúng camera_worker.run với hình vẽ sẵn.
 
+hmi2_fake_camera.py --theo FILE: hiện nhãn ghi ở "label" trong file JSON, cho luồng tự động.
 hmi2_fake_camera.py [none|busy|freeze|crash|dark] hoặc các nhãn, mỗi nhãn hiện 0,6 giây, giữa hai nhãn trống 1,4 giây.
 """
+import json
 import sys
 import time
 from pathlib import Path
@@ -27,10 +29,28 @@ def picture(text="", level=170):
     return frame
 
 
+def follow(out, path):
+    shown, frame = None, None
+
+    def read():
+        nonlocal shown, frame
+        time.sleep(0.05)
+        try:
+            label = json.loads(path.read_text(encoding="utf-8")).get("label", "")
+        except (OSError, ValueError):
+            label = shown or ""  # file đang được ghi
+        if label != shown:
+            shown, frame = label, picture(label)
+        return frame.copy()
+    camera_worker.run(read, out, "kiloarm.qd.je")
+
+
 def main(args):
     if "--xem" in args:  # xem thử webcam: vẫn hiện các nhãn đó
         args = args[:args.index("--xem")]
     out = sys.stdout.buffer
+    if args[:1] == ["--theo"]:
+        return follow(out, Path(args[1]))
     if args[:1] in (["none"], ["busy"]):
         return camera_worker.send(out, {"error": args[0]})
     shows = [picture(level=3)] if args == ["dark"] else [picture()] + [f for t in args for f in (picture(t), picture())]

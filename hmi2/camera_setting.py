@@ -1,4 +1,6 @@
-"""Camera nào dùng để quét QR: một chỗ duy nhất là camera.json, đổi trong Nâng cao.
+"""Camera nào dùng để quét QR (qr_camera) và để nhìn chỗ gắp (yolo_camera): một chỗ duy nhất là camera.json.
+
+Camera QR đổi trong Nâng cao; camera YOLO sửa trong file.
 
 Windows đặt tên hai webcam giống nhau nên phải nhận theo mã USB, không theo tên hay số thứ tự.
 """
@@ -11,18 +13,20 @@ FILE = Path(__file__).with_name("camera.json")
 USB_ID = re.compile(r"vid_[0-9a-f]{4}&pid_[0-9a-f]{4}")
 
 
-def load(file=FILE):
+def load(file=FILE, key="qr_camera"):
     """Mã USB đã chọn, hoặc rỗng khi chưa chọn hay file hỏng."""
     try:
-        camera = json.loads(file.read_text(encoding="utf-8"))["qr_camera"]
+        camera = json.loads(file.read_text(encoding="utf-8"))[key]
         return camera if USB_ID.fullmatch(camera) else ""
     except (OSError, ValueError, KeyError, TypeError):
         return ""
 
 
 def save(camera, file=FILE):
+    """Đổi camera QR, giữ nguyên camera YOLO."""
+    other = load(file, "yolo_camera")
     temp = file.with_name(file.name + ".tmp")
-    temp.write_text(json.dumps({"qr_camera": camera}, indent=1) + "\n", encoding="utf-8")
+    temp.write_text(json.dumps({"qr_camera": camera, **({"yolo_camera": other} if other else {})}, indent=1) + "\n", encoding="utf-8")
     os.replace(temp, file)
 
 

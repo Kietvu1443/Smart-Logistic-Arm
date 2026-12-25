@@ -312,29 +312,117 @@ def test_stop_during_a_pause_cancels_the_next_step(board):
 
 
 def test_sensor_is_debounced_and_counts_as_blocked_until_seen_clear(board):
-    assert board.status["obj"] == 1
+    assert board.status["ir"] == [1, 1]
     board.do("t 100")
-    assert board.status["obj"] == 0
-    board.do("obj 1"), board.do("t 60"), board.do("obj 0"), board.do("t 60")
-    assert board.status["obj"] == 0
-    board.do("obj 1"), board.do("t 100")
-    assert board.status["obj"] == 1
+    assert board.status["ir"] == [0, 0]
+    board.do("ir1 0"), board.do("t 60")
+    assert board.status["ir"] == [0, 0] and board.status["irraw"] == [1, 0]
+    board.do("ir1 1"), board.do("t 60")
+    assert board.status["ir"] == [0, 0]
+    board.do("ir1 0"), board.do("t 100")
+    assert board.status["ir"] == [1, 0]
+    assert board.send("IR:MS:300") == "OK"
+    board.do("ir2 0"), board.do("t 250")
+    assert board.status["ir"] == [1, 0]
+    board.do("t 100")
+    assert board.status["ir"] == [1, 1] and board.status["irms"] == 300
 
 
-def test_auto_belt_stops_itself_at_the_object(board):
-    assert board.send("BELT:START:AUTO") == "ERR:OBJ"
+def test_active_level_and_pull_make_a_broken_wire_read_object(board):
+    board.do("t 100")
+    assert board.do("pull")[0] == "0 0"
+    assert board.send("IR:2:1") == "OK"
+    assert board.status["ir"] == [0, 1] and board.status["irhigh"] == [0, 1]
+    assert board.do("pull")[0] == "0 1"
+    board.do("t 200")
+    assert board.status["ir"] == [0, 1]
+    board.do("ir2 0"), board.do("t 100")
+    assert board.status["ir"] == [0, 0]
+    for bad in ("IR:3:0", "IR:0:0", "IR:1:2", "IR:1", "IR:MS:9", "IR:MS:501"):
+        assert board.send(bad) == "ERR:BADNUM"
+
+
+@pytest.mark.parametrize("which", [1, 2])
+def test_auto_belt_stops_itself_at_the_sensor(board, which):
+    start = f"BELT:TO:{which}:20"
+    assert board.send(start) == "ERR:OBJ"
     board.do("t 100")
     board.all_on()
     board.send("SERVO:0:60")
-    assert board.send("BELT:START:AUTO") == "ERR:BUSY"
+    assert board.send(start) == "ERR:BUSY"
     board.run(1500)
-    assert board.send("BELT:START:AUTO") == "OK"
+    assert board.send(start) == "OK" and board.send(start) == "ERR:BELT_RUN"
     board.run(1000)
-    assert board.status["belt"]["rpm"] > 0 and board.status["belt"]["duty"] > 0
-    board.do("obj 1")
-    lines = board.do("t 100")
-    assert "< EVT:OBJ" in lines and belt_duties(lines)[-1] == (0, 0)
-    assert board.status["belt"]["run"] == 0
+    belt = board.status["belt"]
+    assert belt["rpm"] > 0 and belt["duty"] > 0 and belt["goal"] == which and belt["why"] == ""
+    board.do(f"ir{which} 0")
+    assert belt_duties(board.do("t 100"))[-1] == (0, 0)
+    belt = board.status["belt"]
+    assert belt["run"] == 0 and belt["why"] == f"IR{which}"
+
+
+def test_auto_belt_starts_from_ir1_to_ir2_and_stops_if_ir1_missed_the_box(board):
+    board.do("ir1 0"), board.do("t 100")
+    assert board.send("BELT:TO:2:20") == "OK"
+    board.run(500)
+    board.do("ir1 1")
+    board.run(500)
+    assert board.status["belt"]["run"] == 1
+    board.send("BELT:STOP")
+    assert board.status["belt"]["why"] == "STOP"
+    assert board.send("BELT:TO:1:20") == "OK"
+    board.do("ir2 0"), board.run(1200)
+    assert board.status["belt"]["why"] == "IR2"
+    assert board.send("BELT:TO:1:20") == board.send("BELT:TO:2:20") == "ERR:OBJ"
+
+
+def test_auto_belt_times_out_on_the_board(board):
+    board.do("t 100")
+    assert board.send("BELT:TO:1:3") == "OK"
+    board.run(2500)
+    assert board.status["belt"]["run"] == 1
+    assert belt_duties(board.run(1000))[-1] == (0, 0)
+    assert board.status["belt"]["why"] == "TIME"
+    for bad in ("BELT:TO:3:5", "BELT:TO:1:0", "BELT:TO:1:61", "BELT:TO:1", "BELT:BACK:5", "BELT:BACK:0:5", "BELT:BACK:5:101"):
+        assert board.send(bad) == "ERR:BADNUM"
+
+
+def test_return_runs_backwards_until_the_box_left_ir1(board):
+    board.do("t 100")
+    assert board.send("BELT:BACK:20:10") == "OK"  # kiện ở giữa hai cảm biến
+    board.run(2000)
+    assert board.status["belt"]["run"] == 1 and board.status["belt"]["dir"] == "REV"
+    board.do("ir1 0"), board.run(500)
+    assert board.status["belt"]["run"] == 1
+    board.do("ir1 1"), board.run(750)
+    assert board.status["belt"]["run"] == 1
+    board.run(500)
+    assert board.status["belt"]["why"] == "BACK" and board.status["belt"]["dir"] == "FWD"
+    assert board.send("BELT:BACK:2:10") == "OK"
+    board.run(2500)
+    assert board.status["belt"]["why"] == "TIME"
+
+
+def test_belt_and_arm_never_move_together(board):
+    board.do("t 100")
+    board.all_on()
+    board.send("SERVO:0:60")
+    for start in ("BELT:START", "BELT:TO:1:5", "BELT:BACK:5:5"):
+        assert board.send(start) == "ERR:BUSY"
+    board.run(1500)
+    assert board.send("BELT:START") == "OK"
+    motions = ("SERVO:0:70", "HOME", "TEST:0", "RUN:90,90,180,54,82,90")
+    for motion in motions:
+        assert board.send(motion) == "ERR:BELT_ON"
+    board.run(1000)
+    board.send("BELT:STOP")
+    board.run(500)
+    assert board.send("HOME") == "ERR:BELT_ON"  # còn trôi
+    board.run(500)
+    assert board.send("HOME") == "OK"
+
+
+def test_manual_belt_ignores_the_sensors(board):
     board.send("BELT:START")  # chạy tay thì cảm biến không dừng băng tải
     board.run(500)
     assert board.status["belt"]["run"] == 1
@@ -498,14 +586,20 @@ def test_scale_pins():
 
 
 def test_fake_board_answers_like_the_firmware(board):
-    fake = FakeBoard("GIA-MOI")
+    now = [100.0]
+    fake = FakeBoard("GIA-MOI", lambda: now[0])
     fake.read(1000)
     board.do("t 100")
     for command in ["SCALE", "SCALE:ZERO", "SCALE:CAL:500", "SCALE:CAL:0", "SCALE:CAL:99999", "SCALE:X", "STATUS", "GETCAL", "SERVO:0:90", "ENABLE", "SERVO:0:90", "TEST:1", "HOME", "SERVO:0:181:ON",
                     "SERVO:0:90:ON", "BELT:START", "BELT:DIR:REV", "BELT:SPEED:55", "STATUS", "OFF", "STATUS", "BELT:DIR:REV",
-                    "SETMAP:0,0,2,3,4,5", "SETMAP:7,1,2,3,4,5", "ENABLE", "CHANNELS", "SERVO:0:90:ON", "CHANNELS", "OFF", "CHANNELS", "SETCAL:5:75:110:90:1000:2000:1:1", "SETCAL:5:75:110:95:1000:2000:1:2",
+                    "BELT:TO:1:5", "BELT:TO:1:5", "SERVO:0:90:ON", "STATUS", "BELT:STOP", "STATUS", "BELT:TO:3:5", "BELT:TO:1", "BELT:BACK:5:20", "IR:1:1", "STATUS",
+                    "BELT:STOP", "IR:MS:90", "IR:MS:5", "IR:3:0", "IR:1", "STATUS", "WAIT", "SETMAP:0,0,2,3,4,5", "SETMAP:7,1,2,3,4,5", "ENABLE", "CHANNELS", "SERVO:0:90:ON", "CHANNELS", "OFF", "CHANNELS", "SETCAL:5:75:110:90:1000:2000:1:1", "SETCAL:5:75:110:95:1000:2000:1:2",
                     "SETCAL:5:75:110:120:1000:2000:1:2", "SPEED:50", "SPEED:20", "SMOOTH:1,1,1,1,1,0", "SMOOTH:1,1", "PAUSE:100", "PAUSE:9999", "GETCAL", "STATUS",
                     "STOP", "XYZ", "SERVO:9:1", "BELT:GO"]:
+        if command == "WAIT":  # băng tải hết trôi
+            now[0] += 0.9
+            board.do("t 900")
+            continue
         fake.write(b"@7 " + command.encode() + b"\n")
         fake_reply, real = fake.read(1000).decode().strip(), board.send("@7 " + command)
         if "{" in real:
@@ -563,7 +657,7 @@ def test_server_drives_the_real_firmware_logic(board, tmp_path, monkeypatch):
         assert app.act(action, body), (action, body, app.error)
     try:
         do("start")
-        assert app.fw == "2.6.0" and app.cal["done"] == [0] * 6
+        assert app.fw == "2.7.0" and app.cal["done"] == [0] * 6
         do("setup_begin")
         for joint in range(6):
             do("setup_on")

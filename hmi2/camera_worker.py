@@ -162,10 +162,10 @@ class Exposure:
             self.capture.set(cv2.CAP_PROP_EXPOSURE, step)
 
 
-def open_camera(index):
+def open_camera(index, modes=MODES):
     """Mở ở độ phân giải thật cao nhất. Đặt MJPG sau kích thước: đặt trước thì camera quay về YUY2, chỉ còn 5 hình/giây."""
     capture = cv2.VideoCapture(index, cv2.CAP_DSHOW)
-    for width, height in MODES:
+    for width, height in modes:
         capture.set(cv2.CAP_PROP_FRAME_WIDTH, width)
         capture.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
         capture.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))

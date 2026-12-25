@@ -11,7 +11,7 @@ constexpr uint8_t kSda = 10, kScl = 11, kPca = 0x40;  // tay 1
 constexpr uint8_t kSda2 = 8, kScl2 = 9;               // tay 2
 constexpr uint8_t kBeltForward = 2, kBeltReverse = 4;  // BTS7960 RPWM, LPWM
 constexpr uint8_t kEncoderA = 5, kEncoderB = 6;
-constexpr uint8_t kSensor = 19;  // LM393, LOW = có vật
+constexpr uint8_t kIr[2] = {17, 18};  // IR 1 dừng để quét QR, IR 2 dừng ở chỗ gắp. Không dùng 19 (USB)
 constexpr uint8_t kScaleDt = 15, kScaleSck = 16;  // HX711, cấp nguồn 3V3
 constexpr uint8_t kLed0 = 0x06, kAllLedOffH = 0xFD, kFullOff = 0x10;
 
@@ -77,7 +77,8 @@ struct BoardHal : Hal {
     return count;
   }
 
-  bool objectSeen() override { return digitalRead(kSensor) == LOW; }
+  bool irHigh(int n) override { return digitalRead(kIr[n]) == HIGH; }
+  void irPull(int n, bool up) override { pinMode(kIr[n], up ? INPUT_PULLUP : INPUT_PULLDOWN); }
 
   bool weightReady() override { return digitalRead(kScaleDt) == LOW; }
 
@@ -167,7 +168,6 @@ void setup() {
   const bool seen = hal.allOff(), seen2 = hal2.allOff();
   setupBelt();
   setupEncoder();
-  pinMode(kSensor, INPUT_PULLDOWN);  // đứt dây thì đọc LOW, coi như có vật nên băng tải không tự chạy
   digitalWrite(kScaleSck, LOW);
   pinMode(kScaleSck, OUTPUT);
   pinMode(kScaleDt, INPUT_PULLUP);  // chưa cắm cân thì đọc HIGH, không ra số

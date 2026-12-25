@@ -1,5 +1,12 @@
 # Active plan
 
+- Plan: HMI 2.0 one-box sorting flow, in the main folder: `.claude/plans/pasted-content-id-6cd9-this-r-soft-karp-of-bf7ae3ba-802e-4529-9dc1-aef026b7a729.md`. It replaces [the earlier auto-flow plan](plans/2026-12-25-hmi2-auto-flow-sim.md).
+- Execution: Built and tested in simulation only, uncommitted on branch `feat/hmi2-auto-flow` (worktree `awesome-blackburn-b8add4`). Firmware 2.7.0 compiled, not flashed.
+- Approval: Approved on 2026-12-25 for simulation. No flashing, push or real motion.
+- Next action: Bring the work to the main folder (ask first), then follow `hmi2/CHECKLIST_NGAY_MAI.md` on site.
+
+## Prior Vision Camera Discovery & Lifecycle
+
 - Plan: [Unified HMI Vision Camera Discovery, Shared Registry & Lifecycle Management](plans/2026-12-19-vision-camera-discovery-lifecycle.md)
 - Execution: **Complete** — Shared camera registry (`tools/unified_hmi/camera_registry.py`), Windows-native DirectShow/MF enumeration, canonical `pnp:` deduplication, async scan skipping active streams, explicit states (`AVAILABLE`/`IN_USE`/`BUSY`/`DISCONNECTED`/`ERROR`), `device_id` persistence, idle 2.5 s hotplug sync, EN/VI translations, and all 9 regression scenarios implemented (uncommitted, not pushed).
 - Approval: User requested investigation, fix, and extension into robust camera discovery & lifecycle management on 2026-12-19 (Phase 4 corrective refinement). No new packages; no commit/push; no AI/QR/FSM/firmware/actuation changes.

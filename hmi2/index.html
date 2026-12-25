@@ -117,13 +117,42 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
 .field { display: grid; gap: 6px; width: min(460px, 100%); text-align: left; }
 .field input { min-height: 56px; font-size: 20px; }
 
+/* Luồng tự động */
+#screen > #auto, #screen > #flowset { max-width: 1400px; }
+.mode { padding: 8px 14px; border-radius: 8px; font-weight: 700; margin-bottom: 14px; background: #0c4a6e; max-width: none; }
+.mode[data-kind=locked] { background: #451a1a; color: #fecaca; }
+.mode[data-kind=real] { background: #b45309; color: #fff; }
+.auto { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 24px; align-items: start; }
+.view.plain canvas { transform: none; }
+.view .muted { z-index: 1; text-align: center; padding: 0 20px; }
+#seen { margin-top: 10px; min-height: 52px; max-width: none; }
+#flowAsk { border-width: 2px; border-color: var(--accent); display: grid; gap: 14px; }
+#flowAsk[data-kind=error] { border-color: var(--amber); }
+#flowAskText { font-size: 20px; font-weight: 600; }
+#flowAsk input { width: 100%; }
+#damaged { background: #7c2d12; border-color: var(--amber); font-weight: 700; min-height: 56px; }
+dl.info { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; }
+dl.info dt { color: var(--muted); }
+dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+#auto ul, #flowset ul { padding-left: 20px; }
+#auto table, #flowset table { width: 100%; border-collapse: collapse; font-size: 15px; }
+#auto td, #auto th, #flowset td, #flowset th { padding: 6px 10px 6px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+#auto th, #flowset th { color: var(--muted); font-weight: 400; }
+#flowset .card { margin-top: 16px; }
+#flowset input[type=number] { width: 88px; }
+#flowset td select { width: 100%; min-width: 130px; }
+#zoneView { touch-action: none; cursor: crosshair; }
+.lamp { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.lamp::before { content: ""; width: 18px; height: 18px; border-radius: 50%; background: var(--green); }
+.lamp.seen::before { background: var(--red); }
+#flowBar { position: sticky; bottom: 0; margin-top: 16px; padding: 12px 0; background: var(--bg); }
 /* Hộp hỏi nằm dưới thanh trên cùng, nên nút cắt xung luôn bấm được. */
 #overlay { position: fixed; inset: 72px 0 0; z-index: 10; background: rgba(4, 7, 12, .82); display: grid; place-items: center; overflow: auto; }
 #overlay > div { width: min(560px, 94vw); background: var(--raised); border: 1px solid var(--border-strong); border-radius: 14px; padding: 24px; }
 #overlay p { margin: 6px 0 18px; }
 #overlay .row { justify-content: flex-end; }
 #overlay .main { min-height: 54px; padding: 0 24px; font-size: 18px; }
-@media (max-width: 900px) { .split, .teach, #scan { grid-template-columns: 1fr; } .split .arm { max-width: 300px; } .nudge { grid-template-columns: 58px 58px 84px 58px 58px; } }
+@media (max-width: 900px) { .split, .teach, #scan, .auto { grid-template-columns: 1fr; } .split .arm { max-width: 300px; } .nudge { grid-template-columns: 58px 58px 84px 58px 58px; } }
 </style>
 </head>
 <body>
@@ -300,6 +329,64 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
   <button class="back">Quay lại</button>
 </section>
 
+<section id="auto">
+  <p class="mode" id="flowMode"></p>
+  <div class="auto">
+    <div>
+      <div class="view plain"><span class="muted" id="yoloWait"></span><canvas id="yoloView" width="960" height="540" role="img" aria-label="Hình từ camera YOLO ở chỗ gắp"></canvas></div>
+      <p id="seen" aria-live="polite"></p>
+      <button id="yoloRetry">Mở lại camera YOLO</button>
+      <div class="card" id="simCard">
+        <h2>Kiện giả</h2>
+        <div class="row">
+          <label>Nặng (g) <input type="number" id="simGrams" value="100" min="1" max="5000" style="width:90px"></label>
+          <select id="simShape" aria-label="Hình dạng kiện giả"></select>
+          <label><input type="checkbox" id="simSlip"> Gắp trượt</label>
+        </div>
+        <div class="row" style="margin-top:10px"><button id="simPut">Đặt lên cân</button><button id="simMove">Chuyển sang băng</button><button id="simTake">Lấy kiện ra</button></div>
+      </div>
+    </div>
+    <div class="stack" style="align-items:stretch">
+      <h1 id="flowTitle"></h1>
+      <p id="flowNote"></p>
+      <div class="card" id="flowAsk"><p id="flowAskText"></p><input type="text" id="flowText" maxlength="200" autocomplete="off" spellcheck="false" aria-label="Mã trên nhãn" placeholder="Mã trên nhãn"><input type="number" id="flowGrams" min="1" max="5000" aria-label="Khối lượng đúng, gam" placeholder="Khối lượng đúng (g)"><div class="row" id="flowButtons"></div></div>
+      <div id="flowMissing"><h2>Còn thiếu trước khi chạy</h2><ul id="flowMissingList"></ul></div>
+      <button class="main" id="flowStart">Chạy 1 kiện</button>
+      <button id="flowUnlock">Mở khóa chế độ thật</button>
+      <button id="flowSafe2">Tay 2 đã tắt và an toàn</button>
+      <button id="damaged">Hộp hỏng</button>
+      <label class="row"><input type="checkbox" id="flowStep"> Chạy từng bước, chờ bấm Tiếp</label>
+      <dl class="info" id="flowInfo"></dl>
+      <div class="row"><button id="goFlowset">Cài đặt luồng</button><button class="back">Quay lại</button></div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:20px"><h2>Kết quả gần đây</h2><table><thead><tr><th>Giờ</th><th>Kết quả</th><th>Cân được</th><th>Bãi</th><th>Zone băng, hình dạng</th><th>Lý do</th></tr></thead><tbody id="flowRows"></tbody></table></div>
+</section>
+
+<section id="flowset">
+  <div class="row"><h1>Cài đặt luồng</h1></div>
+  <div class="card">
+    <h2>Zone băng</h2>
+    <p class="muted">Kéo trên hình để vẽ một zone mới. Kéo các góc để chỉnh. Zone băng là chỗ kiện nằm khi được gắp, không phải Bãi thả.</p>
+    <div class="auto" style="margin-top:12px">
+      <div><div class="view plain"><span class="muted" id="zoneWait"></span><canvas id="zoneView" width="960" height="540" role="img" aria-label="Hình camera YOLO để vẽ Zone băng"></canvas></div><p id="zoneSeen" style="margin-top:10px;max-width:none"></p><button id="zoneRetry">Mở lại camera YOLO</button></div>
+      <div class="stack"><div id="zoneList" class="stack"></div>
+        <label>Băng chạy theo chiều <select id="fsAxis"><option value="x">ngang hình</option><option value="y">dọc hình</option></select></label></div>
+    </div>
+  </div>
+  <div class="card"><h2>Bài gắp theo Zone băng và hình dạng</h2><table id="pickTable"></table></div>
+  <div class="card"><h2>Bài thả theo hình dạng và Bãi</h2><table id="dropTable"></table></div>
+  <div class="card"><h2>Bài bị từ chối</h2><p class="muted">Chương trình không tự sửa bài. Dạy lại ở màn Dạy tay máy.</p><ul id="refusedList"></ul></div>
+  <div class="card"><h2>Bãi theo khối lượng cân được</h2><div class="row" id="areaRows"></div></div>
+  <div class="card"><h2>Cảm biến IR</h2>
+    <div class="row"><span class="lamp" id="lamp1"></span><label>IR 1 có vật khi <select id="fsIr1"><option value="0">LOW</option><option value="1">HIGH</option></select></label></div>
+    <div class="row" style="margin-top:8px"><span class="lamp" id="lamp2"></span><label>IR 2 có vật khi <select id="fsIr2"><option value="0">LOW</option><option value="1">HIGH</option></select></label></div></div>
+  <div class="card"><h2>Ngưỡng và thời hạn</h2><div class="row" id="numberRows"></div>
+    <label class="row" style="margin-top:12px">Khi trả hàng <select id="fsReturn"><option value="person">dừng, người lấy kiện ra</option><option value="reverse">băng chạy lùi, rồi người lấy ra</option></select></label>
+    <p class="warn">Chỉ chọn băng chạy lùi sau khi đã thấy băng thật chạy lùi đúng. Đầu băng không có cảm biến, kiện có thể rơi.</p></div>
+  <div class="row" id="flowBar"><button class="main" id="fsSave">Lưu cài đặt</button><button id="fsUndo">Bỏ thay đổi</button><button id="fsBack">Quay lại</button></div>
+</section>
+
 <section id="flash" class="center">
   <h1>Đang cài phần mềm cho bo mạch</h1>
   <progress id="flashBar" max="100" aria-label="Tiến độ"></progress>
@@ -362,6 +449,7 @@ const FIX = { start: "Thử lại", flash: "Cài phần mềm", off: "Cắt lạ
 // Ô lớn ở màn Sẵn sàng (Quét QR, Tra đơn, Cân, Kiểm tra hộp). Chỉ thêm vào đây khi chức năng đã chạy được: {name, open}.
 const TILES = [{ name: "Quét QR", open: () => openScan() }, { name: "Tra đơn", open: () => openOrder() },
   { name: "Cân", open: () => { view = "scale"; render(); } }];
+if (ARM === 1) TILES.unshift({ name: "Chạy tự động", open: () => { view = "auto"; render(); } });
 let state = null, busy = false, offline = false, view = "ready", again = false, current = "";
 
 const make = (tag, props = {}, ...children) => {
@@ -417,7 +505,7 @@ function accept(next) {
   state = { ...next, log: next.log || (state && state.log) || [] };
 }
 async function post(action, body = {}) {
-  const urgent = ["off", "stop", "clear"].includes(action);
+  const urgent = ["off", "stop", "clear", "flow_damaged"].includes(action);
   if (busy && !urgent) return false;
   if (!urgent) busy = true;
   render();
@@ -433,7 +521,7 @@ async function post(action, body = {}) {
   return ok;
 }
 async function poll() {
-  try { accept(await (await fetch(`/api/state?arm=${ARM}` + (!$("adv").hidden ? "&log=1" : !$("scale").hidden ? "&scale=1" : ""))).json()); }
+  try { accept(await (await fetch(`/api/state?arm=${ARM}` + (!$("adv").hidden ? "&log=1" : !$("scale").hidden || !$("auto").hidden ? "&scale=1" : ""))).json()); }
   catch { offline = true; }
   render();
   setTimeout(poll, 250);
@@ -535,6 +623,7 @@ function screenName() {
   if (state.flash.running) return "flash";
   if (state.fix === "off") return "start";  // chưa cắt được: chỉ còn một việc để làm
   if (["scan", "order", "scale", "adv"].includes(view) && !state.setup) return view;
+  if (ARM === 1 && ["auto", "flowset"].includes(view) && !state.setup) return view;
   if (ARM === 2 && state.fw && !state.two) return "missing";
   if (!state.fw || !state.status || !state.cal) return "start";
   if (state.setup) return "setup";
@@ -564,6 +653,7 @@ function render() {
   else if (name === "start") line = !state ? "Đang mở…" : state.step === "find" ? "Đang tìm bo mạch…" : state.step ? "Đang kết nối…" : "Chưa kết nối";
   else if (name === "flash") line = `Đang cài phần mềm ${state.flash.pct}%`;
   else if (state.other_busy) line = `Tay ${3 - ARM} đang chạy…`;
+  else if (state.flow && state.flow.running) line = `Luồng tự động: ${state.flow.title}`;
   else if (name === "missing") line = "Không thấy tay 2";
   else if (!s) line = "Tay máy chưa kết nối";
   else if (name === "intro") line = "Tay máy chưa cài đặt xong";
@@ -646,6 +736,8 @@ function render() {
     text("beltPct", $("beltSpeed").value + "%");
     text("beltInfo", b.run ? `Tốc độ đo được ${b.rpm} vòng/phút, công suất ${Math.round(b.duty / 2.55)}%` : "Đổi chiều được khi băng tải dừng.");
   }
+  if (name === "auto") renderAuto();
+  if (name === "flowset") renderFlowset();
   if (name === "scan") renderScan();
   if (name === "order") renderOrder();
   if (name === "scale") renderScale();
@@ -867,6 +959,218 @@ function renderAdvanced(s) {
     if (atEnd) log.scrollTop = log.scrollHeight;
   }
 }
+
+// ---------- luồng tự động ----------
+const RESULT = { ok: "Đã thả", returned: "Trả hàng", stopped: "Đã dừng" };
+const COLORS = ["#38bdf8", "#a78bfa", "#34d399", "#f472b6", "#fbbf24", "#fb7185"];
+let yoloRunning = false, yoloImage = null;
+const seeing = () => !$("auto").hidden || !$("flowset").hidden;
+/** Lấy hình liên tục khi đang mở một trong hai màn. Còn xin hình thì camera YOLO còn chạy. */
+async function filmYolo() {
+  if (yoloRunning) return;
+  yoloRunning = true;
+  while (seeing() && !offline && !state.flow.eye_error) {
+    const img = new Image();
+    const ok = await new Promise(done => { img.onload = () => done(true); img.onerror = () => done(false); img.src = "/api/yolo.jpg?" + Date.now(); });
+    yoloImage = ok ? img : null;
+    drawYolo();
+    await new Promise(done => setTimeout(done, ok ? 60 : 300));
+  }
+  yoloImage = null;
+  yoloRunning = false;
+}
+function drawZones(ctx, zones, W, H, shares, picked, handles) {
+  ctx.font = "600 20px Segoe UI, sans-serif";
+  zones.forEach((zone, i) => {
+    const color = COLORS[i % COLORS.length], points = zone.points.map(([x, y]) => [x * W, y * H]);
+    ctx.beginPath(); points.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+    ctx.fillStyle = color + (zone.name === picked ? "55" : "22"); ctx.fill();
+    ctx.strokeStyle = color; ctx.lineWidth = zone.name === picked ? 5 : 2; ctx.stroke();
+    const left = Math.min(...points.map(p => p[0])), top = Math.min(...points.map(p => p[1]));
+    const label = zone.name + (shares && zone.name in shares ? ` ${shares[zone.name]}%` : "");
+    ctx.fillStyle = "#090d14cc"; ctx.fillRect(left + 4, top + 4, ctx.measureText(label).width + 12, 28);
+    ctx.fillStyle = color; ctx.fillText(label, left + 10, top + 25);
+    if (handles) points.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fillStyle = "#fff"; ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.stroke(); });
+  });
+}
+function drawYolo() {
+  const editing = !$("flowset").hidden, canvas = $(editing ? "zoneView" : "yoloView"), ctx = canvas.getContext("2d"), seen = state.flow.view;
+  const [W, H] = yoloImage ? [yoloImage.naturalWidth, yoloImage.naturalHeight] : [960, 540];
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  canvas.parentElement.style.aspectRatio = `${W} / ${H}`;
+  ctx.clearRect(0, 0, W, H);
+  if (yoloImage) ctx.drawImage(yoloImage, 0, 0);
+  if (editing && !draft) return;
+  drawZones(ctx, editing ? draft.zones : state.flow.config.zones, W, H, seen && !editing ? seen.shares : null, seen && !editing ? seen.zone : "", editing);
+  if (seen && yoloImage) for (const [cx, cy, w, h, conf] of seen.boxes) {
+    const kx = W / seen.size[0], ky = H / seen.size[1];
+    ctx.strokeStyle = seen.why ? "#f59e0b" : "#22c55e"; ctx.lineWidth = 4;
+    ctx.strokeRect((cx - w / 2) * kx, (cy - h / 2) * ky, w * kx, h * ky);
+    const label = `${Math.round(conf * 100)}%${seen.shape ? " " + state.flow.shapes[seen.shape] : ""}`;
+    ctx.font = "600 20px Segoe UI, sans-serif";
+    ctx.fillStyle = "#090d14cc"; ctx.fillRect((cx - w / 2) * kx, (cy + h / 2) * ky - 30, ctx.measureText(label).width + 14, 30);
+    ctx.fillStyle = "#fff"; ctx.fillText(label, (cx - w / 2) * kx + 7, (cy + h / 2) * ky - 8);
+  }
+  if (editing && drag && drag.from) { ctx.strokeStyle = "#fff"; ctx.setLineDash([8, 6]); ctx.strokeRect(...rect(drag).map((v, i) => v * (i % 2 ? H : W))); ctx.setLineDash([]); }
+}
+function seenText(seen) {
+  if (!seen) return "";
+  const parts = [];
+  if (seen.shape) parts.push(state.flow.shapes[seen.shape]);
+  const shares = Object.entries(seen.shares).filter(([, v]) => v > 0).map(([n, v]) => `${n} ${v}%`);
+  if (shares.length) parts.push(shares.join(", "));
+  if (seen.pick) parts.push(`bài gắp ${seen.pick}`);
+  return parts.join(" · ") + (seen.why ? (parts.length ? ". " : "") + seen.why : "");
+}
+/** Chỉ dựng lại khi dữ liệu đổi, để không mất con trỏ và tiêu điểm. */
+function fill(id, data, build) {
+  const key = JSON.stringify(data);
+  if ($(id).dataset.key === key) return;
+  $(id).dataset.key = key;
+  $(id).replaceChildren(...build());
+}
+function renderEye(wait, retry) {
+  const f = state.flow;
+  if (!f.eye_error) filmYolo();
+  text(wait, f.eye_error || (yoloImage ? "" : "Đang mở camera YOLO và nạp mô hình…"));
+  show(retry, !!f.eye_error);
+}
+function renderAuto() {
+  const f = state.flow, ask = f.prompt, i = f.info;
+  renderEye("yoloWait", "yoloRetry");
+  text("seen", seenText(f.view)); $("seen").className = f.view && f.view.why ? "warn" : "";
+  $("flowMode").dataset.kind = !state.fw ? "" : f.simulated ? "sim" : f.locked ? "locked" : "real";
+  text("flowMode", !state.fw ? "Chưa kết nối bo mạch" : f.simulated ? "MÔ PHỎNG: không có gì thật chuyển động" : f.locked ? "CHẾ ĐỘ THẬT ĐANG KHÓA" : "CHẾ ĐỘ THẬT: băng tải và tay máy sẽ chạy");
+  text("flowTitle", f.running ? f.title : f.state ? `${f.title}${f.results[0] && f.results[0].result === "returned" ? ", đã trả hàng" : ""}` : "Chạy tự động");
+  text("flowNote", f.running ? f.note : ""); show("flowNote", f.running && !!f.note);
+  show("flowAsk", !!ask);
+  if (ask) {
+    $("flowAsk").dataset.kind = ask.kind;
+    text("flowAskText", ask.text);
+    if (!ask.choices.includes("code")) $("flowText").value = "";
+    if (!ask.choices.includes("weight")) $("flowGrams").value = "";
+    show("flowText", ask.choices.includes("code")); show("flowGrams", ask.choices.includes("weight"));
+  }
+  fill("flowButtons", ask ? ask.choices : [], () => (ask ? ask.choices : []).map((c, n) => make("button", { textContent: f.choices[c], className: n ? "" : "main", onclick: () => answerFlow(c) })));
+  show("flowMissing", !f.running && f.missing.length > 0);
+  fill("flowMissingList", f.missing, () => f.missing.map(m => make("li", { textContent: m })));
+  show("flowStart", !f.running); $("flowStart").disabled = busy || f.missing.length > 0;
+  show("flowUnlock", !!state.fw && f.locked); $("flowUnlock").disabled = !f.allow_real;
+  text("flowUnlock", f.allow_real ? "Mở khóa chế độ thật" : "Mở khóa: đóng chương trình, mở lại bằng run_that.bat");
+  show("flowSafe2", !f.running && f.missing.some(m => m.startsWith("Chưa xác nhận tay 2")));
+  show("damaged", f.running); $("damaged").disabled = !f.may_damage;
+  if (!busy) $("flowStep").checked = f.step;
+  show("goFlowset", !f.running); show("simCard", !!f.sim);
+  const rows = [["Cân được", i.weight_g && `${i.weight_g} g`], ["Nhãn", i.code], ["Đơn ghi", i.expected_g && `${i.expected_g} g`], ["Bãi", i.area],
+    ["Zone băng", i.zone && `${i.zone} (${i.share}%)`], ["Hình dạng", i.shape && f.shapes[i.shape]], ["Bài gắp", i.pick], ["Bài thả", i.drop]].filter(r => r[1]);
+  fill("flowInfo", rows, () => rows.flatMap(([k, v]) => [make("dt", { textContent: k }), make("dd", { textContent: v })]));
+  fill("flowRows", f.results, () => f.results.map(r => make("tr", {}, ...[r.time.slice(11), RESULT[r.result] + (r.mode === "gia" ? " (giả)" : ""), r.weight_g ? `${r.weight_g} g` : "", r.area,
+    [r.zone, f.shapes[r.shape]].filter(Boolean).join(", "), r.reason].map(v => make("td", { textContent: v })))));
+}
+const answerFlow = choice => post("flow_answer", { choice, value: choice === "code" ? $("flowText").value : choice === "weight" ? Number($("flowGrams").value) : null });
+
+// ---------- cài đặt luồng: sửa trên bản nháp, bấm Lưu mới gửi ----------
+let draft = null, dirty = false, drag = null;
+const NUMBERS = [["tolerance_g", "Lệch cho phép so với đơn (g)", 0.1], ["min_share", "Phần kiện nằm trong zone, ít nhất (%)", 1], ["frames", "Số khung hình phải giống nhau", 1],
+  ["square_max", "Hộp vuông: cạnh dài/ngắn tới", 0.01], ["rect_min", "Chữ nhật: cạnh dài/ngắn từ", 0.01], ["look_limit_s", "Chờ nhận dạng (s)", 1], ["qr_limit_s", "Chờ quét QR (s)", 1],
+  ["belt_speed", "Tốc độ băng (%)", 1], ["belt_limit_s", "Băng chạy tối đa (s)", 1], ["ir_ms", "Lọc nhiễu IR (ms)", 10], ["back_limit_s", "Chạy lùi tối đa (s)", 1], ["back_tail_ds", "Lùi thêm sau IR 1 (x0,1 s)", 1]];
+const field = (label, input) => make("label", {}, label + " ", input);
+const touch = () => { dirty = true; render(); };
+const numberInput = (value, step, set) => make("input", { type: "number", step, value, oninput: e => { set(e.target.value === "" ? null : Number(e.target.value)); touch(); } });
+function sequencePick(value, set, label) {
+  const names = state.sequences.map(s => s.name);
+  if (value && !names.includes(value)) names.unshift(value);
+  return make("select", { ariaLabel: label, onchange: e => { set(e.target.value); touch(); } }, ...["", ...names].map(n => make("option", { value: n, textContent: n || "chưa gán", selected: n === (value || "") })));
+}
+function assignTable(id, rows, columns, table, corner) {
+  const names = state.sequences.map(s => s.name);
+  fill(id, [rows, columns, table, names], () => [
+    make("tr", {}, make("th", { textContent: corner }), ...columns.map(([, title]) => make("th", { textContent: title }))),
+    ...rows.map(([row, title]) => make("tr", {}, make("td", { textContent: title }), ...columns.map(([col, name]) =>
+      make("td", {}, sequencePick((table[row] || {})[col], v => { table[row] = { ...table[row], [col]: v }; if (!v) delete table[row][col]; }, `${title}, ${name}`)))))]);
+}
+function renderFlowset() {
+  const f = state.flow, s = state.status;
+  if (!draft) { draft = structuredClone(f.config); dirty = false; for (const id of ["zoneList", "areaRows", "numberRows"]) $(id).dataset.key = ""; }
+  renderEye("zoneWait", "zoneRetry");
+  if (!yoloRunning) drawYolo();
+  text("zoneSeen", dirty ? "Lưu cài đặt để thấy kết quả theo zone mới." : seenText(f.view));
+  fill("zoneList", draft.zones.map((_, n) => n), () => draft.zones.map((zone, n) => make("div", { className: "row" },
+    make("input", { type: "text", maxLength: 20, value: zone.name, ariaLabel: `Tên zone ${n + 1}`, style: `width:150px;border-color:${COLORS[n % COLORS.length]}`, oninput: e => {
+      const name = e.target.value; if (zone.name in draft.pick && !(name in draft.pick)) { draft.pick[name] = draft.pick[zone.name]; delete draft.pick[zone.name]; } zone.name = name; touch(); } }),
+    make("button", { textContent: "Xóa", ariaLabel: `Xóa ${zone.name}`, onclick: () => { delete draft.pick[zone.name]; draft.zones.splice(n, 1); $("zoneList").dataset.key = ""; touch(); } }))));
+  const shapes = Object.entries(f.shapes);
+  assignTable("pickTable", draft.zones.map(z => [z.name, z.name]), shapes, draft.pick, "Zone băng");
+  assignTable("dropTable", shapes, ["A", "B", "C"].map(a => [a, `Bãi ${a}`]), draft.drop, "Hình dạng");
+  const bad = f.assigned.filter(a => a.why.length);
+  fill("refusedList", [bad, f.assigned.length], () => bad.length ? bad.map(a => make("li", { textContent: `${a.name} (${a.kind === "pick" ? "gắp" : "thả"}: ${a.for}): ${a.why.join(" ")}` }))
+    : [make("li", { textContent: f.assigned.length ? "Không có. Mọi bài đã gán đều dùng được." : "Chưa gán bài nào." })]);
+  fill("areaRows", 1, () => Object.keys(draft.areas).map(a => make("div", { className: "card" }, make("b", { textContent: `Bãi ${a} ` }),
+    field("từ", numberInput(draft.areas[a][0], 1, v => { draft.areas[a][0] = v; })), field(" đến", numberInput(draft.areas[a][1], 1, v => { draft.areas[a][1] = v; })), " g")));
+  fill("numberRows", 1, () => NUMBERS.map(([key, label, step]) => field(label, numberInput(draft[key], step, v => { draft[key] = v; }))));
+  $("fsAxis").value = draft.belt_axis; $("fsReturn").value = draft.return; $("fsIr1").value = draft.ir_high[0]; $("fsIr2").value = draft.ir_high[1];
+  for (const n of [1, 2]) {
+    const known = s && s.ir;
+    $("lamp" + n).classList.toggle("seen", !known || !!s.ir[n - 1]);
+    text("lamp" + n, `IR ${n} (chân ${16 + n}): ${!known ? "chưa đọc được" : s.ir[n - 1] ? "CÓ VẬT" : "trống"}`);
+  }
+  $("fsSave").disabled = $("fsUndo").disabled = busy || !dirty;
+}
+$("fsAxis").onchange = e => { draft.belt_axis = e.target.value; touch(); };
+$("fsReturn").onchange = e => { draft.return = e.target.value; touch(); };
+for (const n of [0, 1]) $("fsIr" + (n + 1)).onchange = e => { draft.ir_high[n] = Number(e.target.value); touch(); };
+$("fsSave").onclick = async () => { if (await post("flow_config", { config: draft })) { draft = null; render(); } };
+$("fsUndo").onclick = () => { draft = null; render(); };
+$("fsBack").onclick = async () => {
+  if (dirty && !await box("Bỏ các thay đổi chưa lưu?", "Các thay đổi trên màn này sẽ mất.", [["Bỏ thay đổi", true], ["Ở lại", null]])) return;
+  draft = null; view = "auto"; render();
+};
+const clamp01 = v => Math.round(Math.min(1, Math.max(0, v)) * 1e4) / 1e4;
+const rect = ({ from: [a, b], to: [c, d] }) => [Math.min(a, c), Math.min(b, d), Math.abs(a - c), Math.abs(b - d)];
+const pointer = e => { const r = $("zoneView").getBoundingClientRect(); return [clamp01((e.clientX - r.left) / r.width), clamp01((e.clientY - r.top) / r.height)]; };
+$("zoneView").onpointerdown = e => {
+  const [x, y] = pointer(e), r = $("zoneView").getBoundingClientRect();
+  $("zoneView").setPointerCapture(e.pointerId);
+  let best = 18;
+  drag = { from: [x, y], to: [x, y] };
+  draft.zones.forEach(zone => zone.points.forEach((p, k) => {
+    const far = Math.hypot((p[0] - x) * r.width, (p[1] - y) * r.height);
+    if (far < best) { best = far; drag = { zone, k }; }
+  }));
+};
+$("zoneView").onpointermove = e => {
+  if (!drag) return;
+  if (drag.zone) { drag.zone.points[drag.k] = pointer(e); dirty = true; } else drag.to = pointer(e);
+  drawYolo();
+};
+$("zoneView").onpointerup = () => {
+  if (drag && drag.from) {
+    const [x, y, w, h] = rect(drag);
+    if (w > 0.03 && h > 0.03 && draft.zones.length < 12) {
+      const name = Array.from({ length: 13 }, (_, n) => `Zone ${n + 1}`).find(n => !draft.zones.some(z => z.name === n));
+      draft.zones.push({ name, points: [[x, y], [clamp01(x + w), y], [clamp01(x + w), clamp01(y + h)], [x, clamp01(y + h)]] });
+      dirty = true;
+    }
+  }
+  drag = null;
+  render();
+};
+$("zoneView").onpointercancel = () => { drag = null; };
+$("goFlowset").onclick = () => { draft = null; view = "flowset"; render(); };
+$("yoloRetry").onclick = $("zoneRetry").onclick = () => post("eye_retry");
+$("flowStart").onclick = () => post("flow_start", { step: $("flowStep").checked });
+$("flowStep").onchange = () => post("flow_step", { on: $("flowStep").checked });
+$("damaged").onclick = () => post("flow_damaged");
+$("flowSafe2").onclick = () => confirmSafe(2);
+$("flowUnlock").onclick = async () => {
+  if (await box("Mở khóa chế độ thật?", "Băng tải và tay máy thật sẽ chạy. Không có ai trong tầm với, tay để gần công tắc nguồn servo, và đã thử từng bài bằng tay. Kết nối lại bo mạch thì phải mở khóa lại.",
+    [["Đã kiểm tra, mở khóa", true], ["Hủy", null]])) post("flow_unlock", { sure: true });
+};
+for (const id of ["flowText", "flowGrams"]) $(id).onkeydown = e => { if (e.key === "Enter") answerFlow(id === "flowText" ? "code" : "weight"); };
+$("simPut").onclick = () => post("flow_sim", { op: "put", grams: Number($("simGrams").value), shape: $("simShape").value, slip: $("simSlip").checked });
+$("simMove").onclick = () => post("flow_sim", { op: "move" });
+$("simTake").onclick = () => post("flow_sim", { op: "take" });
+$("simShape").append(...[["vuong", "hộp vuông"], ["doc", "chữ nhật dọc băng"], ["ngang", "chữ nhật ngang băng"]].map(([value, textContent]) => make("option", { value, textContent })));
 
 // ---------- nút ----------
 let beltHeld = false, prefsHeld = false;
