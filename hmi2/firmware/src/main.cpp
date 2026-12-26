@@ -4,6 +4,7 @@
 #include <Preferences.h>
 #include <Wire.h>
 #include <driver/pcnt.h>
+#include <soc/usb_serial_jtag_struct.h>
 
 #include "arm_logic.h"
 
@@ -11,7 +12,7 @@ constexpr uint8_t kSda = 10, kScl = 11, kPca = 0x40;  // tay 1
 constexpr uint8_t kSda2 = 8, kScl2 = 9;               // tay 2
 constexpr uint8_t kBeltForward = 2, kBeltReverse = 4;  // BTS7960 RPWM, LPWM
 constexpr uint8_t kEncoderA = 5, kEncoderB = 6;
-constexpr uint8_t kIr[2] = {17, 18};  // IR 1 dừng để quét QR, IR 2 dừng ở chỗ gắp. Không dùng 19 (USB)
+constexpr uint8_t kIr[2] = {20, 19};  // IR 1 dừng để quét QR, IR 2 dừng ở chỗ gắp. Là chân USB riêng của chip, xem releaseUsbPins()
 constexpr uint8_t kScaleDt = 15, kScaleSck = 16;  // HX711, cấp nguồn 3V3
 constexpr uint8_t kLed0 = 0x06, kAllLedOffH = 0xFD, kFullOff = 0x10;
 
@@ -130,6 +131,17 @@ Cal loadCal(Preferences &store, const char *key) {
   return cal;
 }
 
+// Chân 19, 20 (D-, D+) mặc định thuộc USB của chip, D+ còn có điện trở kéo lên làm dây đứt đọc thành "trống".
+// Trả về làm chân thường: cổng USB riêng của chip không dùng được nữa, chỉ còn cổng UART.
+void releaseUsbPins() {
+  USB_SERIAL_JTAG.conf0.usb_pad_enable = 0;
+  USB_SERIAL_JTAG.conf0.pad_pull_override = 1;
+  USB_SERIAL_JTAG.conf0.dp_pullup = 0;
+  USB_SERIAL_JTAG.conf0.dp_pulldown = 0;
+  USB_SERIAL_JTAG.conf0.dm_pullup = 0;
+  USB_SERIAL_JTAG.conf0.dm_pulldown = 0;
+}
+
 void setupBelt() {
   ledcSetup(0, 5000, 8);
   ledcSetup(1, 5000, 8);
@@ -166,6 +178,7 @@ void setup() {
   Wire.setTimeOut(20);  // bus hỏng chỉ làm chậm chừng này, không treo việc cắt tay kia
   Wire1.setTimeOut(20);
   const bool seen = hal.allOff(), seen2 = hal2.allOff();
+  releaseUsbPins();  // trước khi đặt chân IR làm ngõ vào
   setupBelt();
   setupEncoder();
   digitalWrite(kScaleSck, LOW);

@@ -571,7 +571,7 @@ def test_real_mode_is_locked_until_confirmed_and_locks_again_after_reconnect(rig
 def test_only_the_fake_board_counts_as_simulation(rig):
     app = rig()
     assert app.flow.simulated and not app.flow.locked
-    app.fw = "2.7.0"
+    app.fw = "2.7.1"
     assert not app.flow.simulated and app.flow.locked
 
 

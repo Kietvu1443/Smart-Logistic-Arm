@@ -1119,7 +1119,7 @@ function renderFlowset() {
   for (const n of [1, 2]) {
     const known = s && s.ir;
     $("lamp" + n).classList.toggle("seen", !known || !!s.ir[n - 1]);
-    text("lamp" + n, `IR ${n} (chân ${16 + n}): ${!known ? "chưa đọc được" : s.ir[n - 1] ? "CÓ VẬT" : "trống"}`);
+    text("lamp" + n, `IR ${n} (chân ${21 - n}): ${!known ? "chưa đọc được" : s.ir[n - 1] ? "CÓ VẬT" : "trống"}`);
   }
   $("fsSave").disabled = $("fsUndo").disabled = busy || !dirty;
 }

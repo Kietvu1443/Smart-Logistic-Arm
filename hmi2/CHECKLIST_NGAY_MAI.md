@@ -11,11 +11,11 @@ Làm đúng thứ tự trong `C:\Work\Kilo-Arm\hmi2`. Bước nào sai thì dừ
 
 **A. Chưa bật nguồn servo**
 - [ ] 1. Đóng HMI cũ và Serial Monitor.
-- [ ] 2. Rút hết nguồn. Tháo dây cảm biến cũ ở GPIO19. Kiểm tra GPIO17 không còn dây rơ-le băng tải cũ.
-- [ ] 3. Nối IR 1 (chỗ quét QR) OUT vào **GPIO17**, IR 2 (chỗ gắp) OUT vào **GPIO18**, VCC vào 3V3, GND chung. Đo OUT: **không được quá 3,3 V**.
+- [ ] 2. Rút hết nguồn. Không cắm cáp vào cổng USB riêng của chip (dùng chung GPIO19, GPIO20 với cảm biến), chỉ cắm cổng UART.
+- [ ] 3. Nối IR 1 (chỗ quét QR) OUT vào **GPIO20**, IR 2 (chỗ gắp) OUT vào **GPIO19**, VCC vào 3V3, GND chung. Đo OUT: **không được quá 3,3 V**.
 - [ ] 4. **Lưu cài đặt trước khi nạp:** cắm USB, mở `cai_dat_luu.bat`. Phải thấy "ĐÃ LƯU" và đủ số của **cả hai tay**. Báo "THẤT BẠI" thì chưa nạp. Chép file `cai_dat_....json` ra USB hoặc điện thoại.
-- [ ] 5. Nạp firmware **2.7.0** bằng `flash.bat`. Servo vẫn tắt.
-- [ ] 6. **So lại sau khi nạp:** mở `cai_dat_so.bat`. Phải ghi 2.7.0 và "GIỐNG HẾT". Ghi "KHÁC NHAU" hoặc "THẤT BẠI" thì **không bật nguồn servo**, dừng ở đây.
+- [ ] 5. Nạp firmware **2.7.1** bằng `flash.bat`. Servo vẫn tắt.
+- [ ] 6. **So lại sau khi nạp:** mở `cai_dat_so.bat`. Phải ghi 2.7.1 và "GIỐNG HẾT". Ghi "KHÁC NHAU" hoặc "THẤT BẠI" thì **không bật nguồn servo**, dừng ở đây.
 - [ ] 7. Mở `run.bat`, vào Chạy tự động, **Cài đặt luồng**. Che từng cảm biến: đèn phải đổi "trống" và "CÓ VẬT" đúng cái. Mặc định là LOW; ngược thì đổi sang HIGH rồi Lưu. Rút dây OUT: phải báo "CÓ VẬT".
 - [ ] 8. **Cân:** màn Cân, đặt về 0. Hiệu chỉnh (Nâng cao, Hiệu chỉnh cân) bằng vật đã biết khối lượng **khoảng 200 g**. Lấy ra, đặt lại, số phải đúng. Rồi cân **hộp demo**: phải trong **70-130 g**. Ghi số: ______ g. Đây là khối lượng đúng của nhãn, nhập ở bước 22.
 - [ ] 9. **Gắn chắc camera YOLO** ngay trên chỗ gắp, nhìn thẳng xuống. Sau này camera xê dịch thì phải **vẽ lại zone**.
