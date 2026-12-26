@@ -75,6 +75,16 @@ Tập không cần phần cứng: mở `run_mo_phong.bat`. Lần đầu chạy t
 
 Dây cảm biến: IR 1 vào chân 17, IR 2 vào chân 18, VCC vào 3V3, GND chung, tín hiệu không quá 3,3 V. Chân 19 không còn dùng.
 
+## Giao diện dễ xem ở `/pqc`
+Mở `http://127.0.0.1:8020/pqc` khi HMI đang chạy. Trang này dùng chung máy chủ với HMI hiện tại: mở cả hai cùng lúc được, trả lời ở trang nào thì câu hỏi ở trang kia mất.
+
+- **Giám sát:** sáu công đoạn của kiện đang chạy và một nút lớn cho việc cần làm tiếp.
+- **Hàng đạt**, **Hàng không đạt:** 500 lần chạy gần nhất trong `ket_qua.jsonl`, kèm lý do trả hàng. Lần chạy bị dừng giữa chừng nằm riêng ở **Chưa hoàn tất**.
+- **Điều khiển:** tay 1 có hình 3D, tay 2 chỉ xem góc. Dạy tay 2, giới hạn khớp, cài đặt luồng và phần mềm bo mạch vẫn ở giao diện hiện tại, bấm **Giao diện kỹ thuật**.
+- **DỪNG** và **CẮT XUNG** luôn ở trên cùng, dùng được cả khi đang mở hộp thoại.
+
+Tập với bo mạch giả: `.venv\Scripts\python.exe tests\hmi2_demo_flow.py`. Thêm `--hai-tay` để có cả tay 2. Trang `/pqc` không có nút giả lập, nên đặt kiện giả ở màn **Chạy tự động** của giao diện hiện tại.
+
 ## Quét QR và tra đơn
 Dùng được cả khi chưa cắm tay máy.
 1. Bấm **Quét QR**, đưa nhãn vào khung hình, cách camera khoảng 15 đến 30 cm.
@@ -104,6 +114,7 @@ Cân HX711 nối chung bo mạch với tay máy: DT vào chân 15, SCK vào châ
 ## Cần biết
 - **DỪNG** giữ tay máy tại chỗ. **CẮT XUNG** làm tay máy thả lỏng và dừng băng tải.
 - Đóng cửa sổ khi chưa **Tắt tay máy**: chuyển động và băng tải tự dừng sau khoảng 2 giây, nhưng servo vẫn giữ.
+- Đóng hết các trang HMI (hoặc mất kết nối tới trang) khi máy đang chạy: sau khoảng 3 giây băng tải và tay máy tự dừng, servo vẫn giữ. Chuyển sang tab khác thì không dừng. Mở lại trang thì máy không tự chạy tiếp: kiểm tra kiện trên băng và trong kẹp trước.
 - Bài đã dạy nằm trong `bai.json` trên máy tính này. Cài đặt khớp nằm trên bo mạch.
 - Tốc độ, kênh, xung, nhật ký và cài phần mềm bo mạch nằm trong **Nâng cao**.
 
