@@ -1,6 +1,6 @@
 /* Ghép các trang: thanh an toàn dùng chung, Giám sát, kết quả, Điều khiển và vòng vẽ lại. */
 import { NAMES, store, watch, post, poll, live, allOn, setUp, moving, flowing } from './api.js';
-import { make, text, show, button, label, box, mountDialog } from './dom.js';
+import { make, text, show, button, label, box, mountDialog, halt } from './dom.js';
 import { mountArmView } from './armview.js';
 import { mountJoints } from './joints.js';
 import { mountCamera } from './camera.js';
@@ -16,8 +16,8 @@ mountDialog(body, [body.querySelector('.scroll')]);
 
 // ---------- thanh an toàn: có ở mọi trang, nằm ngoài vùng hộp hỏi phủ lên ----------
 const mode = make('span', { class: 'mode' }), dot = make('i', { class: 'kc-dot' }), title = make('b'), sub = make('small');
-const stop = button('DỪNG', () => post('stop'), { kind: 'warn kc-big', ic: 'stop', title: 'Dừng băng tải và cả hai tay tại chỗ. Servo vẫn giữ.' });
-const cut = button('CẮT XUNG', () => post('off'), { kind: 'danger kc-big', ic: 'cut', title: 'Cắt xung mọi servo và dừng băng tải. Tay máy thả lỏng và sẽ rơi.' });
+const stop = button('DỪNG', halt('stop'), { kind: 'warn kc-big', ic: 'stop', title: 'Dừng băng tải và cả hai tay tại chỗ. Servo vẫn giữ.' });
+const cut = button('CẮT XUNG', halt('off'), { kind: 'danger kc-big', ic: 'cut', title: 'Cắt xung mọi servo và dừng băng tải. Tay máy thả lỏng và sẽ rơi.' });
 const alertText = make('span'), alertFix = button('Đóng', () => fixError(), { kind: 'small' }), alert = make('div', { class: 'kc-alert', role: 'alert', hidden: true }, alertText, alertFix);
 document.getElementById('safe').append(make('div', { class: 'safe-row' }, mode, make('div', { class: 'kc-status', role: 'status' }, dot, make('div', {}, title, sub)), make('div', { class: 'kc-safe' }, stop, cut)), alert);
 const FIX = { start: 'Kết nối lại', flash: 'Mở giao diện kỹ thuật', off: 'Cắt lại', safe: 'Tay 2 đã tắt và an toàn' };

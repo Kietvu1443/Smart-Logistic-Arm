@@ -1,5 +1,5 @@
 /* Công cụ dựng giao diện dùng chung: tạo phần tử, biểu tượng, hộp hỏi, nút giữ. */
-import { store, changed } from './api.js';
+import { store, changed, post } from './api.js';
 
 export const make = (tag, props = {}, ...children) => {
   const el = document.createElement(tag);
@@ -44,6 +44,8 @@ export function mountDialog(parent, behind) {
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && answer) answer(null); });
 }
 export const closeDialog = value => { if (answer) answer(value === undefined ? null : value); };
+/** Nút dừng: gửi lệnh trước, rồi đóng hộp hỏi đang mở. Bấm nhầm hộp cũ sau khi dừng sẽ làm tay máy chạy lại. */
+export const halt = action => () => { post(action); closeDialog(); };
 /** buttons: [[chữ, giá trị], ...], nút đầu là nút chính. Trả về giá trị, hoặc null nếu đóng. */
 export function box(title, message, buttons, body) {
   closeDialog();

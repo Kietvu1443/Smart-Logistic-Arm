@@ -1,5 +1,7 @@
 """HMI 2.0: giao diện /pqc, tự dừng khi mất trang điều khiển, câu hỏi có số, và kết quả đã lưu."""
 import json
+import shutil
+import subprocess
 import threading
 import time
 from http.client import HTTPConnection
@@ -227,6 +229,36 @@ def test_the_stop_button_is_still_recorded_as_the_user(rig, page):
     place(app)
     app.act("stop", {})
     assert "Người dùng bấm DỪNG" in finish(app, "stopped")["reason"] and app.alone == ""
+
+
+# ---------- hộp hỏi còn mở khi dừng ----------
+HALT = """
+const element = () => ({ dataset: {}, style: {}, hidden: false, append() {}, replaceChildren() {}, focus() {}, setAttribute() {}, addEventListener() {}, querySelector: () => null });
+globalThis.document = { createElement: element, addEventListener() {}, activeElement: null };
+const sent = [];
+globalThis.fetch = url => { sent.push(url); return new Promise(() => {}); };
+const { mountDialog, box, halt } = await import(process.argv[1]);
+mountDialog(element(), []);
+const out = [];
+for (const action of ['stop', 'off']) {
+  const reply = box('Đưa tay 1 về Home?', '', [['Đã kiểm tra, về Home', true], ['Chưa', null]]);
+  halt(action)();
+  out.push(await Promise.race([reply, new Promise(done => setTimeout(done, 300, 'còn mở'))]));
+}
+console.log(JSON.stringify({ sent, out }));
+process.exit(0);
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="cần Node.js")
+def test_stop_and_cut_close_an_open_motion_question():
+    """Bấm DỪNG hoặc CẮT XUNG rồi thì câu hỏi "cho tay máy chạy" cũ không còn bấm được."""
+    folder = hmi2.UI / "assets" / "control"
+    run = subprocess.run(["node", "--input-type=module", "-e", HALT, (folder / "dom.js").as_uri()], capture_output=True, encoding="utf-8", timeout=30)
+    assert run.returncode == 0, run.stderr
+    assert json.loads(run.stdout) == {"sent": ["/api/stop", "/api/off"], "out": [None, None]}
+    main = (folder / "main.js").read_text(encoding="utf-8")
+    assert "button('DỪNG', halt('stop')" in main and "button('CẮT XUNG', halt('off')" in main
 
 
 # ---------- câu hỏi có số ----------
