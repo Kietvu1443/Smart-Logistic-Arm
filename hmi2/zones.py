@@ -105,7 +105,10 @@ def look(boxes, size, config):
     if len(boxes) > 1:
         return {**seen, "why": f"Thấy {len(boxes)} kiện. Chỉ để lại một kiện."}
     seen["shares"] = shares(boxes[0], size, config["zones"])
-    seen["shape"] = shape_of(boxes[0], config["belt_axis"], config["square_max"], config["rect_min"])
+    read, only = shape_of(boxes[0], config["belt_axis"], config["square_max"], config["rect_min"]), config["only_shape"]
+    if {read, only} == {"doc", "ngang"}:  # có thể kiện bị đặt sai hướng: không gắp
+        return {**seen, "why": f"Camera thấy {SHAPES[read]}, nhưng hôm nay chỉ chạy {SHAPES[only]}. Xoay lại kiện."}
+    seen["shape"] = only or read
     if not seen["shape"]:
         return {**seen, "why": "Chưa chắc kiện vuông hay chữ nhật. Đặt kiện thẳng theo băng."}
     if not seen["shares"]:

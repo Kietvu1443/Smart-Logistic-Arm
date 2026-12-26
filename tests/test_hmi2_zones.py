@@ -10,7 +10,7 @@ import zones
 SIZE = (1000, 1000)
 LEFT = {"name": "Zone 1", "points": [[0, 0], [.5, 0], [.5, 1], [0, 1]]}
 RIGHT = {"name": "Zone 2", "points": [[.5, 0], [1, 0], [1, 1], [.5, 1]]}
-CONFIG = {"zones": [LEFT, RIGHT], "belt_axis": "x", "square_max": 1.15, "rect_min": 1.35, "min_share": 60,
+CONFIG = {"zones": [LEFT, RIGHT], "belt_axis": "x", "square_max": 1.15, "rect_min": 1.35, "min_share": 60, "only_shape": "",
           "pick": {"Zone 1": {"vuong": "gắp 1"}, "Zone 2": {"doc": "gắp 2"}}}
 
 
@@ -57,6 +57,15 @@ def test_every_reason_to_stop(boxes, why):
     seen = zones.look(boxes, SIZE, CONFIG)
     assert why in seen["why"] and bool(seen["pick"]) == (not why)
     assert zones.look([[200, 500, 100, 100]], SIZE, {**CONFIG, "zones": []})["why"] == "Chưa vẽ Zone băng nào."
+
+
+@pytest.mark.parametrize("w, h, shape", [
+    (200, 100, "doc"), (110, 100, "doc"), (125, 100, "doc"),  # đọc đúng; đọc nhầm ra vuông; chưa chắc
+    (100, 200, "")])                                          # đọc ra hướng ngược lại: dừng và hỏi
+def test_only_one_parcel_type_today(w, h, shape):
+    seen = zones.look([[700, 500, w, h]], SIZE, {**CONFIG, "only_shape": "doc"})
+    assert (seen["shape"], seen["pick"]) == ((shape, "gắp 2") if shape else ("", ""))
+    assert ("Xoay lại kiện" in seen["why"]) == (not shape)
 
 
 BELT = [[.4, .2], [1, .2], [1, .8], [.4, .8]]

@@ -21,6 +21,7 @@ LIGHTEST = 5        # gam; nhẹ hơn thì coi như cân trống
 DEFAULTS = {
     "areas": {"A": [70, 130], "B": [170, 230], "C": [270, 330]}, "tolerance_g": 20,
     "min_share": 60, "frames": 5, "square_max": 1.15, "rect_min": 1.35, "belt_axis": "x",
+    "only_shape": "",  # hôm nay chỉ có một loại kiện: khóa trong zones.SHAPES; rỗng là chọn theo hình YOLO
     "belt_speed": 40, "belt_limit_s": 15, "qr_limit_s": 15, "look_limit_s": 8,
     "return": "person", "back_limit_s": 15, "back_tail_ds": 20,
     "ir_high": [0, 0], "ir_ms": 80, "belt": [], "zones": [], "pick": {}, "drop": {},
@@ -68,7 +69,7 @@ def check_config(new, refuse):
             refuse(f"Giá trị {key} phải từ {low} đến {high}.")
     if new["square_max"] >= new["rect_min"]:
         refuse("Tỉ lệ của hộp vuông phải nhỏ hơn tỉ lệ của hộp chữ nhật.")
-    if new["belt_axis"] not in ("x", "y") or new["return"] not in ("person", "reverse"):
+    if new["belt_axis"] not in ("x", "y") or new["return"] not in ("person", "reverse") or new["only_shape"] not in ("", *zones.SHAPES):
         refuse("Lựa chọn không hợp lệ. Tải lại trang.")
     if type(new["ir_high"]) is not list or len(new["ir_high"]) != 2 or any(type(v) is not int or v not in (0, 1) for v in new["ir_high"]):
         refuse("Mức của cảm biến không hợp lệ.")

@@ -374,7 +374,8 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
     <div class="auto" style="margin-top:12px">
       <div><div class="view plain"><span class="muted" id="zoneWait"></span><canvas id="zoneView" width="960" height="540" role="img" aria-label="Hình camera YOLO để vẽ Zone băng"></canvas></div><p id="zoneSeen" style="margin-top:10px;max-width:none"></p><button id="zoneRetry">Mở lại camera YOLO</button></div>
       <div class="stack"><button id="beltSet">Đặt 4 góc mặt băng</button><div id="zoneList" class="stack"></div>
-        <label>Băng chạy theo chiều <select id="fsAxis"><option value="x">ngang hình</option><option value="y">dọc hình</option></select></label></div>
+        <label>Băng chạy theo chiều <select id="fsAxis"><option value="x">ngang hình</option><option value="y">dọc hình</option></select></label>
+        <label>Hôm nay chỉ có một loại kiện <select id="fsOnly"><option value="">tắt, chọn theo hình YOLO</option><option value="vuong">hộp vuông</option><option value="doc">chữ nhật dọc băng</option><option value="ngang">chữ nhật ngang băng</option></select></label></div>
     </div>
   </div>
   <div class="card"><h2>Bài gắp theo Zone băng và hình dạng</h2><table id="pickTable"></table></div>
@@ -1115,7 +1116,7 @@ function renderFlowset() {
   fill("areaRows", 1, () => Object.keys(draft.areas).map(a => make("div", { className: "card" }, make("b", { textContent: `Bãi ${a} ` }),
     field("từ", numberInput(draft.areas[a][0], 1, v => { draft.areas[a][0] = v; })), field(" đến", numberInput(draft.areas[a][1], 1, v => { draft.areas[a][1] = v; })), " g")));
   fill("numberRows", 1, () => NUMBERS.map(([key, label, step]) => field(label, numberInput(draft[key], step, v => { draft[key] = v; }))));
-  $("fsAxis").value = draft.belt_axis; $("fsReturn").value = draft.return; $("fsIr1").value = draft.ir_high[0]; $("fsIr2").value = draft.ir_high[1];
+  $("fsAxis").value = draft.belt_axis; $("fsOnly").value = draft.only_shape; $("fsReturn").value = draft.return; $("fsIr1").value = draft.ir_high[0]; $("fsIr2").value = draft.ir_high[1];
   for (const n of [1, 2]) {
     const known = s && s.ir;
     $("lamp" + n).classList.toggle("seen", !known || !!s.ir[n - 1]);
@@ -1125,6 +1126,7 @@ function renderFlowset() {
 }
 $("beltSet").onclick = () => { draft.belt = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]; touch(); render(); };
 $("fsAxis").onchange = e => { draft.belt_axis = e.target.value; touch(); };
+$("fsOnly").onchange = e => { draft.only_shape = e.target.value; touch(); };
 $("fsReturn").onchange = e => { draft.return = e.target.value; touch(); };
 for (const n of [0, 1]) $("fsIr" + (n + 1)).onchange = e => { draft.ir_high[n] = Number(e.target.value); touch(); };
 $("fsSave").onclick = async () => { if (await post("flow_config", { config: draft })) { draft = null; render(); } };
