@@ -21,6 +21,7 @@ Làm đúng thứ tự trong `C:\Work\Kilo-Arm\hmi2`. Bước nào sai thì dừ
 - [ ] 9. **Gắn chắc camera YOLO** ngay trên chỗ gắp, nhìn thẳng xuống. Sau này camera xê dịch thì phải **vẽ lại zone**.
 - [ ] 10. **Camera QR:** Quét QR ra đúng hình. Đọc 5 nhãn thật và so chữ với nhãn (lần đo mới nhất 23/12 đọc được 4/5). Nhãn không đọc được thì gõ mã tay.
 - [ ] 11. **YOLO với hộp thật trên băng:** mở Cài đặt luồng, đặt hộp ở chỗ gắp, xem 30 giây ở vài vị trí. Hộp xanh lá trên băng xanh lá nên dễ mất khung. Khung chập chờn, mất hoặc sai cỡ thì dán giấy **trắng hoặc nâu** lên mặt trên (không che nhãn QR) rồi thử lại. Lấy hộp ra: không được còn khung nào.
+  - [ ] Làm sau: đặt **hai kiện thật chạm nhau** trên băng, màn hình phải báo 2 kiện (mới thử bằng ảnh ghép).
 
 **B. Chỉ băng tải (servo vẫn tắt)**
 - [ ] 12. Màn Băng tải: chạy tới, **DỪNG**. Dừng phải ăn ngay. Encoder có số.

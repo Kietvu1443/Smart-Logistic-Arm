@@ -59,6 +59,23 @@ def test_every_reason_to_stop(boxes, why):
     assert zones.look([[200, 500, 100, 100]], SIZE, {**CONFIG, "zones": []})["why"] == "Chưa vẽ Zone băng nào."
 
 
+BELT = [[.4, .2], [1, .2], [1, .8], [.4, .8]]
+BIG = [700, 500, 300, 200, .75]
+
+
+@pytest.mark.parametrize("extra, count", [
+    ([200, 500, 300, 300, .6], 1),    # ngoài băng
+    ([600, 500, 80, 180, .28], 1),    # khung thừa nằm trong kiện
+    ([600, 500, 80, 180, .6], 2),     # nằm trong nhưng YOLO chắc: có thể là kiện thật
+    ([900, 500, 100, 200, .3], 2),    # kiện thật nằm sát bên
+    ([700, 230, 100, 200, .8], 2)])   # kiện cao ở mép băng
+def test_only_real_boxes_are_counted(extra, count):
+    for boxes in ([BIG, extra], [extra, BIG]):
+        kept = zones.real_boxes(boxes, SIZE, BELT, .5)
+        assert len(kept) == count and BIG in kept
+    assert zones.real_boxes([extra], SIZE, [], .5) == [extra]
+
+
 def test_agreement_restarts_when_a_frame_disagrees():
     agreement = zones.Agreement(3)
     assert [agreement.add(k) for k in ("a", "a", None, "a", "a", "b", "b", "b", "b")] == [False] * 7 + [True, True]
