@@ -231,6 +231,75 @@ def test_the_stop_button_is_still_recorded_as_the_user(rig, page):
     assert "Người dùng bấm DỪNG" in finish(app, "stopped")["reason"] and app.alone == ""
 
 
+# ---------- hình 3D ----------
+CONTROL = hmi2.UI / "assets" / "control"
+PICK = [[104, 41, 37, 180, 94, 0], [104, 68, 37, 148, 94, 0], [104, 68, 37, 148, 94, 50], [104, 41, 37, 180, 94, 50], [43, 41, 0, 125, 94, 50]]
+DROP = [[43, 41, 0, 125, 94, 50], [43, 100, 0, 98, 94, 50], [43, 100, 0, 98, 94, 0], [43, 41, 0, 125, 94, 0]]
+HOME = [103, 41, 81, 54, 94, 0]
+needs_node = pytest.mark.skipif(not shutil.which("node"), reason="cần Node.js")
+
+
+def node(*args):
+    run = subprocess.run(["node", *args], capture_output=True, encoding="utf-8", timeout=60)
+    assert run.returncode == 0, run.stderr
+    return json.loads(run.stdout)
+
+
+@needs_node
+def test_drawn_arm_never_passes_through_itself():
+    """Home, mọi bước gắp và thả, và quãng đường giữa hai bước liền nhau."""
+    poses, path = [], [HOME, *PICK, *DROP, HOME]
+    for n, (a, b) in enumerate(zip(path, path[1:])):
+        poses += [[f"{n}+{t}/8", [x + (y - x) * t / 8 for x, y in zip(a, b)]] for t in range(8)]
+    found = node("tests/pqc_arm_check.mjs", json.dumps(poses))
+    assert len(found) == len(poses) and {k: v for k, v in found.items() if v} == {}
+
+
+FOLLOW = """
+const { followBox, toModel } = await import(process.argv[1]);
+const out = {};
+for (const [name, rows] of Object.entries(JSON.parse(process.argv[2]))) {
+  let box = null; out[name] = rows.map(([a, ir, run, flow, on = 1]) => { box = followBox(box, { a, ir, belt: { run }, j: Array(6).fill(on) }, flow); return box && box.at; });
+}
+console.log(JSON.stringify(out));
+"""
+
+
+@needs_node
+def test_drawn_box_follows_only_what_the_board_reports():
+    on, off, none = [0, 1], [0, 0], None
+    ride = [[HOME, [1, 0], 0, none], [HOME, off, 1, none], [HOME, on, 0, none], [PICK[1], on, 0, none], [PICK[2], on, 0, none]]
+    seen = node("--input-type=module", "-e", FOLLOW, (CONTROL / "arm3d.js").as_uri(), json.dumps({
+        "đạt": ride + [[PICK[3], off, 0, none], [PICK[4], off, 0, none], [DROP[1], off, 0, none], [DROP[2], off, 0, none], [HOME, off, 0, none]],
+        "gắp trượt, rồi người lấy hộp ra": ride + [[PICK[3], on, 0, none], [PICK[4], on, 0, none], [PICK[4], off, 0, none]],
+        "cắt xung khi đang giữ": ride + [[PICK[3], off, 0, none], [PICK[3], off, 0, none, 0]],
+        "lấy hộp khỏi băng": ride[:3] + [[HOME, off, 0, none]],
+        "mất một lần hỏi": ride[:4] + [[PICK[3], off, 0, none]],
+        "IR 2 hụt nhưng camera còn thấy": ride + [[PICK[3], off, 0, none], [PICK[4], off, 0, {"running": True, "state": "check", "prompt": {"id": 1}}], [PICK[4], off, 0, {"running": True, "state": "check", "prompt": None}]],
+        "phần mềm cũ không có IR": [[HOME, none, 0, none]],
+    }))
+    start = ["ir1", "belt", "ir2", "ir2", "ir2"]
+    assert seen == {"đạt": start + ["held", "held", "held", "out", "out"], "gắp trượt, rồi người lấy hộp ra": start + ["ir2", "ir2", None],
+                    "cắt xung khi đang giữ": start + ["held", None], "lấy hộp khỏi băng": ["ir1", "belt", "ir2", None],
+                    "mất một lần hỏi": start[:4] + ["held"], "IR 2 hụt nhưng camera còn thấy": start + ["held", "ir2", None], "phần mềm cũ không có IR": [None]}
+
+
+STEPS = """
+const { stageOfRow, passed, failWord, STAGES } = await import(process.argv[1]);
+console.log(JSON.stringify(JSON.parse(process.argv[2]).map(r => { const now = stageOfRow(r); return [STAGES[now].name, STAGES.filter((s, n) => passed(n, now, r)).map(s => s.name), failWord(r)]; })));
+"""
+
+
+@needs_node
+def test_a_weight_mismatch_fails_the_weighing_stage():
+    rows = [{"fail_at": "decide", "at": "return", "weight_g": 45, "expected_g": 31, "tolerance_g": 8}, {"at": "place"}, {"at": "belt2"}, {"at": "check"}]
+    got = node("--input-type=module", "-e", STEPS, (CONTROL / "stages.js").as_uri(), json.dumps(rows))
+    assert got[0] == ["Cân hàng", ["Quét QR"], "Sai cân"]
+    assert got[1][:2] == ["Băng chuyền", ["Cân hàng"]]
+    assert got[2][:2] == ["Băng chuyền", ["Cân hàng", "Quét QR"]]
+    assert got[3][:2] == ["Gắp hộp", ["Cân hàng", "Quét QR", "Băng chuyền", "Nhận diện hộp"]]
+
+
 # ---------- hộp hỏi còn mở khi dừng ----------
 HALT = """
 const element = () => ({ dataset: {}, style: {}, hidden: false, append() {}, replaceChildren() {}, focus() {}, setAttribute() {}, addEventListener() {}, querySelector: () => null });

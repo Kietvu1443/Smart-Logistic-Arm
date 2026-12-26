@@ -61,7 +61,7 @@ def watch(scanner, condition):
 def test_label_is_read_through_the_camera_process(camera):
     scanner = camera("P001|HN")
     watch(scanner, lambda: scanner.order)
-    assert scanner.order["title"] == "Kiện P001" and scanner.order["rows"][1] == ["Vùng thả", "A"]
+    assert scanner.order["title"] == "Kiện P001" and scanner.order["rows"] == [["Nơi đến", "HN"]]  # Bãi do luồng chọn theo khối lượng
     assert scanner.frame.startswith(b"\xff\xd8")
 
 
@@ -179,7 +179,7 @@ def test_printed_label_is_assigned_once(camera, offline):
     assert scanner.act("order_assign", {"code": PRINTED, "place": "HCM"})
     again = scan.Scanner(config=offline, labels=scanner.labels)  # mở lại chương trình
     for order in (scanner.order, again.lookup(PRINTED, scanned=True), again.lookup(PRINTED)):
-        assert order["kind"] == "ok" and dict(order["rows"])["Vùng thả"] == "B"
+        assert order["kind"] == "ok" and dict(order["rows"])["Nơi đến"] == "HCM" and "Vùng thả" not in dict(order["rows"])
 
 
 def test_place_without_a_zone_is_not_ok(offline):

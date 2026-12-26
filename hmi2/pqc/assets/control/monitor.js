@@ -3,22 +3,12 @@ import { store, post, live, allOn, moving } from './api.js';
 import { make, text, show, button, rebuild, box } from './dom.js';
 import { film, zeroScale } from './camera.js';
 import { mountArmView } from './armview.js';
+import { STAGES, stageOfRow, passed, failWord, shortCode } from './stages.js';
 import { ICON } from '../ui/icons.js';
 import { go } from '../ui/nav.js';
 
 const q = id => document.getElementById(id);
 export const NONE = 'Chưa có dữ liệu';
-export const STAGES = [
-  { name: 'Cân hàng', icon: 'scale', states: ['weigh', 'place'] },
-  { name: 'Quét QR', icon: 'qr', states: ['belt1', 'qr', 'decide'] },
-  { name: 'Băng chuyền', icon: 'conveyor', states: ['belt2'] },
-  { name: 'Nhận diện hộp', icon: 'scan', states: ['look'] },
-  { name: 'Gắp hộp', icon: 'arm', states: ['pick', 'check'] },
-  { name: 'Thả vào bãi', icon: 'box', states: ['drop', 'home'] },
-];
-export const stageOf = state => STAGES.findIndex(s => s.states.includes(state));
-/** Lần chạy đã xong dừng ở công đoạn nào. -1 nếu dòng cũ không ghi. */
-export const stageOfRow = r => stageOf(r.fail_at || r.at);
 export const svg = (d, cls = 'ic') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const MARK = { ok: '<path d="M5 12l5 5 10-11"/>', no: '<path d="M6 6l12 12M18 6L6 18"/>' };
 const DOING = {
@@ -36,8 +26,6 @@ const DOING = {
   return: ['Đang trả kiện lại', 'Chờ băng dừng hẳn.'],
 };
 const blank = v => v === null || v === undefined || v === '';
-/** Nhãn là đường dẫn thì chỉ lấy phần mã ở cuối. */
-const shortCode = code => String(code || '').split('/').pop();
 /** Ghi một giá trị, hoặc gạch ngang khi máy chủ chưa có. */
 const put = (el, value) => { text(el, blank(value) ? '—' : value); el.classList.toggle('none', blank(value)); };
 
@@ -77,10 +65,27 @@ export function mountMonitor() {
   // ---------- hình camera: chỉ xin hình khi luồng đang tự mở camera đó, để trang này không bao giờ tự bật camera ----------
   const eye = make('canvas', { hidden: true, role: 'img', 'aria-label': 'Hình từ camera' }), waiting = make('p'), tag = make('span', { class: 'm-tag' });
   q('mView').append(waiting, eye, tag);
-  let from = ''; // hình đang nằm trên canvas là của camera nào
+  let from = '', taken = '', source = ''; // lúc chụp hình cuối
+  // Giữ hình cuối qua lần mở trang sau, riêng cho mô phỏng và chạy thật, để hình ảo không bao giờ hiện như hình thật.
+  const keep = f => 'kilo-anh-cuoi-' + (f.simulated ? 'ao' : 'that');
+  let live0 = false, kept = '';
+  function lastPicture(f, direct) {
+    if (live0 && !direct && from) try { localStorage.setItem(kept = source, JSON.stringify({ from, taken, src: eye.toDataURL('image/jpeg', .75) })); } catch { /* hết chỗ thì chỉ mất hình cuối */ }
+    live0 = direct;
+    if (from && source !== keep(f)) from = ''; // vừa đổi giữa mô phỏng và chạy thật
+    if (direct || kept === keep(f)) return;
+    kept = keep(f); from = '';
+    let old = null; try { old = JSON.parse(localStorage.getItem(kept)); } catch { /* chưa có hình */ }
+    if (!old) return;
+    const img = new Image();
+    img.onload = () => { if (from || kept !== keep(store.state.flow)) return; eye.width = img.naturalWidth; eye.height = img.naturalHeight; eye.getContext('2d').drawImage(img, 0, 0); ({ from, taken } = old); source = kept; renderCamera(store.state.flow); };
+    img.src = old.src;
+  }
+  const stamp = () => { source = keep(store.state.flow); taken = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }); };
+  // hình đang nằm trên canvas là của camera nào
   const flow = () => store.page === 'monitor' && !store.offline && store.state && store.state.flow && store.state.flow.running ? store.state.flow : null;
   const qrOn = () => !!flow() && flow().state === 'qr' && store.state.scan.on, yoloOn = () => !!flow() && ['look', 'pick', 'check'].includes(flow().state) && flow().eye_on;
-  const playQr = film(eye, qrOn, '/api/frame.jpg', () => { from = 'qr'; }), playYolo = film(eye, yoloOn, '/api/yolo.jpg?xem', ctx => { from = 'yolo'; outline(ctx); });
+  const playQr = film(eye, qrOn, '/api/frame.jpg', () => { from = 'qr'; stamp(); }), playYolo = film(eye, yoloOn, '/api/yolo.jpg?xem', ctx => { from = 'yolo'; stamp(); outline(ctx); });
 
   /** Khung YOLO và vùng gắp, đúng như máy chủ đã kết luận từ hình của camera. */
   function outline(ctx) {
@@ -101,11 +106,12 @@ export function mountMonitor() {
     }
   }
   function renderCamera(f) {
-    if (f && f.running && f.state === 'weigh') from = '';
     const on = qrOn() ? 'qr' : yoloOn() ? 'yolo' : '', name = { qr: 'camera quét QR', yolo: 'camera nhận diện hộp' }, direct = !!on && on === from, seen = f && f.view;
+    if (f && live()) lastPicture(f, direct);
+    q('mView').dataset.empty = !from && !on ? 1 : '';
     show(eye, on ? direct : !!from); show(tag, !eye.hidden); tag.dataset.kind = direct ? 'live' : ''; text(tag, direct ? 'Trực tiếp' : 'Ảnh cuối');
     text(waiting, on ? `Đang mở ${name[on]}…` : 'Camera tự bật khi quét QR và khi nhận diện hộp.');
-    text(q('mCap'), !from ? 'Camera' : (f && f.simulated ? 'Hình ảo, ' : 'Hình từ ') + name[from] + (direct && on === 'yolo' && seen ? '. ' + (seen.why || `Hộp nằm ${seen.shares[seen.zone]}% trong ${seen.zone}.`) : ''));
+    text(q('mCap'), !from ? 'Camera' : (f && f.simulated ? 'Hình ảo, ' : 'Hình từ ') + name[from] + (direct ? '' : `, lúc ${taken}`) + (direct && on === 'yolo' && seen ? '. ' + (seen.why || `Hộp nằm ${seen.shares[seen.zone]}% trong ${seen.zone}.`) : ''));
   }
   const arm = mountArmView(q('mArm'));
 
@@ -209,18 +215,18 @@ export function mountMonitor() {
     put(wanted.dd, blank(i.expected_g) ? null : `${i.expected_g} g`); text(wanted.sub, blank(tol) ? '' : `Cho phép lệch ${tol} g`);
     const wrong = off !== null && !blank(tol) && Math.abs(off) > tol;
     put(gap.dd, off === null ? null : `${off > 0 ? '+' : ''}${off} g`); gap.dd.dataset.kind = off === null || blank(tol) ? '' : wrong ? 'no' : 'ok'; text(gap.sub, off === null || blank(tol) ? '' : wrong ? 'Vượt mức cho phép' : 'Trong mức cho phép');
-    put(code1.dd, shortCode(i.code)); text(code1.sub, shortCode(i.code) === (i.code || '') ? '' : i.code);
+    put(code1.dd, shortCode(i.code));
     put(shape.dd, blank(i.shape) ? null : f.shapes[i.shape]); text(shape.sub, blank(i.zone) ? '' : `${i.share}% nằm trong ${i.zone}`);
     put(area.dd, i.area); text(area.sub, blank(i.area) ? '' : 'Chọn theo khối lượng');
 
     // công đoạn
-    const back = !!i.fail_reason || (row && row.result === 'returned'), ok = !!row && row.result === 'ok', now = !f || !f.state ? -1 : ok ? STAGES.length : f.running && f.state !== 'return' ? stageOf(f.state) : stageOfRow({ ...i, at: row ? row.at : f.state });
+    const back = !!i.fail_reason || (row && row.result === 'returned'), ok = !!row && row.result === 'ok', spot = f ? { ...i, at: row ? row.at : f.state } : {}, now = !f || !f.state ? -1 : ok ? STAGES.length : stageOfRow(spot);
     cells.forEach(({ el, name: title, sub, dot }, n) => {
-      const k = n < now ? 'ok' : n > now ? '' : back ? 'no' : row ? 'halt' : f.prompt ? 'ask' : 'now';
+      const k = passed(n, now, spot) ? 'ok' : n !== now ? '' : back ? 'no' : row ? 'halt' : f.prompt ? 'ask' : 'now';
       if (el.dataset.kind !== k || !dot.firstChild) { el.dataset.kind = k; dot.innerHTML = k === 'ok' || k === 'no' ? svg(MARK[k]) : svg(ICON[STAGES[n].icon]); }
       if (k === 'now' || k === 'ask') el.setAttribute('aria-current', 'step'); else el.removeAttribute('aria-current');
       if (n === 5) text(title, i.area ? `Thả vào Bãi ${i.area}` : 'Thả vào bãi');
-      text(sub, { ok: 'Xong', no: 'Không đạt', halt: 'Dừng ở đây', ask: 'Chờ bạn', now: 'Đang làm', '': 'Chưa tới' }[k]);
+      text(sub, { ok: 'Xong', no: failWord(spot), halt: 'Dừng ở đây', ask: 'Chờ bạn', now: 'Đang làm', '': 'Chưa tới' }[k]);
     });
   };
 }

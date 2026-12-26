@@ -1,6 +1,7 @@
 /* Khu vực trái: camera QR, cân và hai cảm biến IR. Hình lấy từ camera_worker.py qua /api/frame.jpg. */
 import { store, post, live, flowing } from './api.js';
 import { make, text, show, button, label, rebuild, box, enter } from './dom.js';
+import { shortCode } from './stages.js';
 
 const PLACES = ['HN', 'HCM', 'DN'];
 /** Vẽ hình camera lên canvas chừng nào wanted() còn đúng. Backend tự tắt camera khi 5 giây không ai xin hình.
@@ -85,13 +86,15 @@ export function mountCamera(parent) {
     show(order, !!o);
     if (o) {
       order.dataset.kind = o.kind;
-      rebuild(order, [o, !!store.busy], () => {
+      const info = s.flow.info || {}, area = info.code === o.code ? info.area : '';
+      const rows = [...o.rows.filter(([k]) => k !== 'Nội dung'), ['Bãi', area || 'Chọn theo khối lượng khi chạy']]; // toàn bộ chữ trên nhãn chỉ nằm trong bảng chi tiết
+      rebuild(order, [o, area, !!store.busy], () => {
         const extra = [];
         if (o.assign !== undefined) extra.push(make('div', { class: 'kc-assign' }, make('span', { class: 'kc-mut', textContent: o.assign ? 'Đổi nơi đến' : 'Gán nơi đến' }), ...PLACES.map(p => { const b = button(p, () => post('order_assign', { code: o.code, place: p }), { kind: 'small' }); b.disabled = !!store.busy || p === o.assign; return b; })));
         if (o.action === 'login') extra.push(button('Đăng nhập', () => login(o.code), { kind: 'small' }));
         if (o.action === 'retry') extra.push(button('Thử lại', () => post('order_lookup', { code: o.code }), { kind: 'small' }));
         return [make('div', { class: 'kc-order-top' }, make('b', { textContent: o.title }), button('', () => post('order_clear'), { ic: 'minus', kind: 'mini', title: 'Ẩn kết quả' })),
-          o.rows.length ? make('dl', { class: 'kc-kv' }, ...o.rows.flatMap(([k, v]) => [make('dt', { textContent: k }), make('dd', { textContent: v })])) : make('span', { class: 'kc-code', textContent: o.code }),
+          rows.length ? make('dl', { class: 'kc-kv' }, ...rows.flatMap(([k, v]) => [make('dt', { textContent: k }), make('dd', { textContent: v })])) : make('span', { class: 'kc-code', textContent: shortCode(o.code) }),
           o.note ? make('p', { class: o.kind === 'warn' ? 'kc-warn' : 'kc-mut', textContent: o.note }) : '', ...extra];
       });
     }

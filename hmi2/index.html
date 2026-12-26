@@ -954,7 +954,7 @@ function renderAdvanced(s) {
     const w = state.scale, step = scaleStep();
     text("scaleNow", w && w.g !== null ? `Cân đang báo ${w.g} g, ${w.stable ? "đã đứng yên" : "chưa đứng yên"}. Hệ số ${w.factor}, ${w.cal ? "đã hiệu chỉnh" : "chưa hiệu chỉnh"}.` : SCALE[step][0] + (step === "empty" ? " rồi đặt về 0 ở màn Cân." : ""));
   }
-  text("boardInfo", state.fw ? `${state.port}, phần mềm ${state.fw}${state.old_fw ? " (chỉ một tay)" : " (hai tay)"}` : "Chưa kết nối.");
+  text("boardInfo", state.fw ? `${state.fw.endsWith("-gia") ? "Bo mạch ảo" : state.port}, phần mềm ${state.fw.replace("-gia", "")}${state.old_fw ? " (chỉ một tay)" : " (hai tay)"}` : "Chưa kết nối.");
   text("raw", s ? JSON.stringify(s) : "Chưa có");
   if (s) calRows.forEach((row, j) => {
     if (!row.held) row.channel.value = state.cal.map[j];

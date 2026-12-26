@@ -92,7 +92,8 @@
 .kc-stage.unknown>canvas{filter:grayscale(1) contrast(.72) opacity(.6)}
 .kc-over{position:absolute;left:14px;top:14px;right:64px;pointer-events:none}
 .kc-over .kc-chip{font-size:12.5px;padding:5px 12px}
-#phone .kc-sure{font-size:11.5px;color:var(--soft);margin-top:6px;max-width:27ch}
+#phone .kc-sure{width:fit-content;font-size:12px;font-weight:600;line-height:1.35;padding:4px 10px;border-radius:9px;background:#ffe7b0;color:#3b2a00;margin:0 0 6px}
+.kc-over .kc-chip{margin-bottom:6px}#phone .kc-about{max-width:44ch;padding:10px 12px;border-radius:12px;background:var(--panel);color:var(--ink);box-shadow:var(--sh2);font-size:13px;line-height:1.5}
 .kc-zoom{position:absolute;right:14px;top:14px;display:grid;gap:8px}
 .kc-strip{position:absolute;left:14px;right:14px;bottom:14px;display:grid;grid-template-columns:repeat(6,1fr);gap:2px;padding:7px 6px;border-radius:16px;background:var(--glass-hi);border:1px solid var(--edge);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
 .kc-strip div{text-align:center;border-radius:10px;padding:2px 0;transition:background-color .2s}
@@ -181,7 +182,7 @@
   .kc-pane{padding:14px}.kc-setup{grid-template-columns:1fr;gap:14px}.kc-art{max-width:230px}
 }
 @media(min-width:600px) and (max-width:999px){.kc-left{display:grid;grid-template-columns:1fr 1fr;align-items:start}}
-@media(max-width:480px){.kc-top .kc-btn{padding:0 11px}.kc-top .kc-btn.kc-big{padding:0 8px;font-size:14px}.kc-pad{grid-template-columns:repeat(2,50px) 74px repeat(2,50px);gap:6px}.kc-bar .brief{display:none}.kc-bar .kc-seg{margin-left:auto}.kc-strip b{font-size:13px}.kc-sure{display:none}}
+@media(max-width:480px){.kc-top .kc-btn{padding:0 11px}.kc-top .kc-btn.kc-big{padding:0 8px;font-size:14px}.kc-pad{grid-template-columns:repeat(2,50px) 74px repeat(2,50px);gap:6px}.kc-bar .brief{display:none}.kc-bar .kc-seg{margin-left:auto}.kc-strip b{font-size:13px}}
 @media(prefers-reduced-motion:reduce){.kc-drawer{transition:none}}
 
 .kc-dialog{border-radius:0;z-index:12}
@@ -192,3 +193,4 @@
 .kc-links{display:flex;flex-wrap:wrap;gap:10px}a.kc-btn{text-decoration:none}
 @media(max-width:999px){.kc-safe{flex:1 1 100%}}
 .kc-section>.kc-group{width:100%;max-width:960px}.kc-section .kc-steps{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
+.kc-view:has(>canvas[hidden]){background:var(--fill)}.kc-view:has(>canvas[hidden])>span{color:var(--mut)}

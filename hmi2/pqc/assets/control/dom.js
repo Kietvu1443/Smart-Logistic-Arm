@@ -23,6 +23,7 @@ const PATHS = {
   edit: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>', copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5h10"/>',
   trash: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', goto: '<path d="M4 12h15M13 6l6 6-6 6"/>', insert: '<path d="M4 6h16M4 18h16M12 9v6M9 12h6"/>',
   open: '<path d="M4 18V8l4-3h5l2 3h5v10z"/>', fit: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/>',
   camera: '<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/>', box: '<path d="M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/>',
   wrench: '<path d="M14 7a4 4 0 015-4l-3 3 2 2 3-3a4 4 0 01-5 5l-8 8-3-3z"/>', scale: '<rect x="3" y="4" width="18" height="17" rx="2.5"/><path d="M8 11a4 4 0 018 0M12 11l2-2"/>',
 };

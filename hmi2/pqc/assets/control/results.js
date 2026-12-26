@@ -2,7 +2,8 @@
 import { store } from './api.js';
 import { make, text, button } from './dom.js';
 import { ICON } from '../ui/icons.js';
-import { NONE, STAGES, stageOfRow, svg } from './monitor.js';
+import { NONE, svg } from './monitor.js';
+import { STAGES, stageOfRow, passed, failWord, shortCode } from './stages.js';
 
 const q = id => document.getElementById(id);
 const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
@@ -29,13 +30,13 @@ export function mountResults() {
   }
 
   function item(r) {
-    const [kind, chip, words] = LOOK[r.group], n = stageOfRow(r), title = make('b', {}, r.code || 'Chưa có mã', tag(r)), open = () => detail(r);
+    const [kind, chip, words] = LOOK[r.group], n = stageOfRow(r), title = make('b', {}, shortCode(r.code) || 'Chưa có mã', tag(r)), open = () => detail(r);
     if (r.group === 'pass') return make('button', { type: 'button', class: 'item pi', onclick: open }, drawn(ICON.box, 'ico ok'), make('span', { class: 'main' }, title, make('small', { textContent: r.area ? `Bãi ${r.area}` : NONE })),
       make('span', { class: 'cell w' }, make('small', { textContent: 'Cân được' }), make('b', { textContent: or(r.weight_g, ' g') })), make('span', { class: 'cell t' }, make('small', { textContent: 'Lúc' }), make('b', { textContent: day(r) })),
       make('span', { class: 'meta', textContent: `${or(r.weight_g, ' g')} · ${day(r)}` }), make('span', { class: 'chip ' + chip, textContent: words }));
     return make('button', { type: 'button', class: `item fi ${r.group}`, onclick: open }, drawn(n < 0 ? ICON.box : ICON[STAGES[n].icon], 'ico ' + kind),
       make('span', { class: 'main' }, title, make('small', { textContent: `${or(r.weight_g, ' g')} · ${day(r)}` }), make('em', { class: 'cause', textContent: or(why(r)) })),
-      make('span', { class: 'foot' }, make('span', { class: 'chip ' + chip, textContent: words }), make('span', { class: 'stagetag', textContent: n < 0 ? 'Công đoạn: ' + NONE.toLowerCase() : `Ở công đoạn ${STAGES[n].name}` })));
+      make('span', { class: 'foot' }, make('span', { class: 'chip ' + chip, textContent: words }), make('span', { class: 'stagetag', textContent: n < 0 ? 'Công đoạn: ' + NONE.toLowerCase() : `${STAGES[n].name}: ${r.group === 'fail' ? failWord(r) : 'Dừng ở đây'}` })));
   }
 
   function draw() {
@@ -61,12 +62,12 @@ export function mountResults() {
   }
   function detail(r) {
     const [kind, , words] = LOOK[r.group], n = stageOfRow(r), shapes = store.state && store.state.flow ? store.state.flow.shapes : {};
-    const facts = [['Lúc', day(r)], ['Mã trên nhãn', or(r.code)], ['Cân được', or(r.weight_g, ' g')], ['Đơn ghi', or(r.expected_g, ' g')], ['Cho phép lệch', or(r.tolerance_g, ' g')], ['Bãi', or(r.area)], ['Vị trí trên băng', or(r.zone)],
+    const facts = [['Lúc', day(r)], ['Mã kiện', shortCode(r.code) || NONE], ['Toàn bộ chữ trên nhãn', or(r.code)], ['Cân được', or(r.weight_g, ' g')], ['Đơn ghi', or(r.expected_g, ' g')], ['Cho phép lệch', or(r.tolerance_g, ' g')], ['Bãi', or(r.area)], ['Vị trí trên băng', or(r.zone)],
       ['Hình dạng', r.shape ? shapes[r.shape] || r.shape : NONE], ['Chế độ', r.mode === 'gia' ? 'Mô phỏng' : 'Chạy thật']];
     const steps = STAGES.map((s, i) => {
-      const state = r.group === 'pass' || i < n ? 'ok' : i > n || n < 0 ? 'skip' : r.group === 'fail' ? 'no' : 'wait';
+      const state = r.group === 'pass' || passed(i, n, r) ? 'ok' : i !== n ? 'skip' : r.group === 'fail' ? 'no' : 'wait';
       const dot = drawn(state === 'no' ? '<path d="M6 6l12 12M18 6L6 18"/>' : state === 'ok' ? '<path d="M5 12l5 5 10-11"/>' : '', 'nd');
-      return make('li', { class: state }, dot, make('b', { textContent: s.name }), make('span', { class: 't', textContent: { ok: 'Xong', no: 'Không đạt', wait: 'Dừng ở đây', skip: n < 0 ? NONE : 'Chưa làm' }[state] }));
+      return make('li', { class: state }, dot, make('b', { textContent: s.name }), make('span', { class: 't', textContent: { ok: 'Xong', no: failWord(r), wait: 'Dừng ở đây', skip: n < 0 ? NONE : 'Chưa làm' }[state] }));
     });
     const x = make('button', { type: 'button', class: 'dx', 'aria-label': 'Đóng', textContent: '×', onclick: close });
     opener = document.activeElement;

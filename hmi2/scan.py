@@ -169,12 +169,14 @@ class Scanner:
 
     def _printed_label(self, code, config):
         """Nhãn có sẵn trên hộp: nơi đến do người dùng gán một lần. Chưa gán thì không có vùng thả, tay máy không được gắp."""
+        from backend.app.qr_contract import PUBLIC_ID
         places = self._places()
         place = (places or {}).get(code, "")
         zone = config["origin_to_zone"].get(place)
+        name = code.rsplit("/", 1)[-1].upper()
         return {
-            "kind": "ok" if zone else "warn", "code": code, "action": "scan", "title": "Nhãn có sẵn trên hộp",
-            "rows": [["Nội dung", code], ["Nơi đến", place or UNASSIGNED]] + ([["Vùng thả", zone]] if zone else []),
+            "kind": "ok" if zone else "warn", "code": code, "action": "scan", "title": name if PUBLIC_ID.fullmatch(name) else "Nhãn có sẵn trên hộp",
+            "rows": [["Nội dung", code], ["Nơi đến", place or UNASSIGNED]],
             "note": BROKEN if places is None else "" if zone else "Đừng cho tay máy gắp kiện này."
                     + ("" if place else " Chọn nơi đến một lần, lần sau tự nhớ."),
             "assign": place,
@@ -212,7 +214,7 @@ class Scanner:
         return {
             "kind": "ok" if zone else "warn", "code": code, "action": "scan",
             "title": f"Kiện {legacy['parcel_id']}",
-            "rows": [["Nơi đến", legacy["origin"]], ["Vùng thả", zone or "Chưa có"]],
+            "rows": [["Nơi đến", legacy["origin"]]],
             "note": "Đọc từ nhãn, không cần cơ sở dữ liệu." if zone else
                     f"Nơi đến {legacy['origin']} chưa được gán vùng thả. Đừng cho tay máy gắp kiện này.",
         }

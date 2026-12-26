@@ -156,7 +156,7 @@ export function mountMaintenance(parent) {
     if (!store.state) return;
     store.want = isOpen() && current === 'log' ? 'log' : '';
     const b = live() && store.state.status.belt, todo = live() && store.state.cal ? store.state.cal.done.filter(d => !d).length : 0;
-    text(brief, store.state.flash.running ? `Đang cài phần mềm ${store.state.flash.pct}%` : !live() ? 'Chưa kết nối' : todo ? `Còn ${todo} khớp chưa cài đặt` : b.run ? `Băng tải đang chạy ${b.rpm} vòng/phút` : `Bo mạch ${store.state.fw}`);
+    text(brief, store.state.flash.running ? `Đang cài phần mềm ${store.state.flash.pct}%` : !live() ? 'Chưa kết nối' : todo ? `Còn ${todo} khớp chưa cài đặt` : b.run ? `Băng tải đang chạy ${b.rpm} vòng/phút` : `${store.state.fw.endsWith("-gia") ? "Bo mạch ảo" : "Bo mạch"} ${store.state.fw.replace("-gia", "")}`);
     [...sizes.children].forEach((s, i) => s.setAttribute('aria-pressed', i === (!height ? 0 : height >= top() - 4 ? 2 : 1)));
     for (const s of list) { const on = s.id === current; show(s.el, on); s.tab.setAttribute('aria-current', on ? 'true' : 'false'); if (on && isOpen()) s.render(); }
   } };

@@ -79,7 +79,7 @@ Dây cảm biến: IR 1 vào chân 20, IR 2 vào chân 19, VCC vào 3V3, GND chu
 Mở `http://127.0.0.1:8020/pqc` khi HMI đang chạy. Trang này dùng chung máy chủ với HMI hiện tại: mở cả hai cùng lúc được, trả lời ở trang nào thì câu hỏi ở trang kia mất.
 
 - **Giám sát:** sáu công đoạn, hình camera có khung YOLO, robot 3D theo góc bo mạch báo, khối lượng, mã QR, Bãi, kết quả gần đây và một nút lớn cho việc cần làm tiếp. Còn thiếu gì thì nút lớn làm luôn việc đó.
-- Góc trên hình là góc lệnh, vì tay máy không có cảm biến góc. Tỉ lệ góc của hình 3D chưa đo trên robot (xem `pqc/assets/control/arm-map.js`).
+- Góc trên hình là góc lệnh, vì tay máy không có cảm biến góc. Hình 3D chưa khớp tay thật: đo và chụp theo `pqc/CAN_CHINH_3D.md`, số đo nằm trong `pqc/assets/control/arm-config.js`.
 - **Hàng đạt**, **Hàng không đạt:** 500 lần chạy gần nhất trong `ket_qua.jsonl`, kèm lý do trả hàng. Lần chạy bị dừng giữa chừng nằm riêng ở **Chưa hoàn tất**.
 - **Điều khiển:** tay 1 có hình 3D, tay 2 chỉ xem góc. Dạy tay 2, giới hạn khớp, cài đặt luồng và phần mềm bo mạch vẫn ở giao diện hiện tại, bấm **Giao diện kỹ thuật**.
 - **DỪNG** và **CẮT XUNG** luôn ở trên cùng, dùng được cả khi đang mở hộp thoại.

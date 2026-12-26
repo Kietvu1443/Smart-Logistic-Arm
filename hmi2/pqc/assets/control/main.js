@@ -59,7 +59,7 @@ function statusLine() {
   if (s.flash.running) return ['run', `Đang cài phần mềm ${s.flash.pct}%`, 'Đừng rút cáp USB'];
   if (s.step) return ['run', s.step === 'find' ? 'Đang tìm bo mạch…' : 'Đang kết nối…', ''];
   if (!live()) return [s.error ? 'bad' : 'off', 'Chưa kết nối', 'Cắm cáp USB rồi bấm Kết nối'];
-  const on = st.j.filter(Boolean).length, where = `${s.port} · phần mềm ${s.fw}`;
+  const on = st.j.filter(Boolean).length, where = `${s.flow.simulated ? 'Bo mạch ảo' : s.port} · phần mềm ${s.fw.replace('-gia', '')}`;
   if (flowing()) return ['run', `Luồng tự động: ${s.flow.title}`, st.busy ? 'Tay 1 đang chạy' : st.belt.run ? 'Băng tải đang chạy' : ''];
   if (s.other_busy) return ['run', 'Tay 2 đang chạy', where];
   if (s.setup) return ['run', 'Tay 1 đang cài đặt lần đầu', NAMES[s.setup.joint]];

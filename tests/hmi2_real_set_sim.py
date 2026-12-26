@@ -501,7 +501,7 @@ def prepare():
         before = load(ORIGINAL / "luong.json")
         rig.check("chỉ đổi 4 mục cài đặt", {k for k in config if config[k] != before.get(k)} == set(CHANGE), [k for k in config if config[k] != before.get(k)])
         order = rig.app.scanner.lookup(LABEL, scanned=True)
-        rig.check("trang QR hiện vùng C cho nhãn này, trong khi luồng chọn Bãi A theo cân", ["Vùng thả", "C"] in order["rows"], order["rows"])
+        rig.check("trang QR chỉ hiện nơi đến, còn Bãi do luồng chọn theo cân", "Vùng thả" not in dict(order["rows"]) and "Nơi đến" in dict(order["rows"]), order["rows"])
         margin(rig, config)
     finally:
         rig.close()
