@@ -3,8 +3,9 @@ import { store, post, live, flowing } from './api.js';
 import { make, text, show, button, label, rebuild, box, enter } from './dom.js';
 
 const PLACES = ['HN', 'HCM', 'DN'];
-/** Vẽ hình camera lên canvas chừng nào wanted() còn đúng. Backend tự tắt camera khi 5 giây không ai xin hình. */
-export function film(canvas, wanted, url = '/api/frame.jpg') {
+/** Vẽ hình camera lên canvas chừng nào wanted() còn đúng. Backend tự tắt camera khi 5 giây không ai xin hình.
+    drawn(ctx): vẽ thêm lên mỗi hình; có drawn thì hình cuối được giữ lại, nơi gọi tự ẩn canvas. */
+export function film(canvas, wanted, url = '/api/frame.jpg', drawn = null) {
   let on = false;
   return async () => {
     if (on || !wanted()) return;
@@ -12,11 +13,12 @@ export function film(canvas, wanted, url = '/api/frame.jpg') {
     const img = new Image();
     while (wanted()) {
       const ok = await new Promise(done => { img.onload = () => done(true); img.onerror = () => done(false); img.src = url + '?' + Date.now(); });
-      if (ok) { canvas.width = img.naturalWidth; canvas.height = img.naturalHeight; canvas.getContext('2d').drawImage(img, 0, 0); }
-      canvas.hidden = !ok;
+      if (ok) { canvas.width = img.naturalWidth; canvas.height = img.naturalHeight; const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0); if (drawn) drawn(ctx); }
+      if (!drawn) canvas.hidden = !ok;
       await new Promise(done => setTimeout(done, ok ? 30 : 200));
     }
-    canvas.hidden = true; on = false;
+    if (!drawn) canvas.hidden = true;
+    on = false;
   };
 }
 

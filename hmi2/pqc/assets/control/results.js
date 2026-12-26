@@ -1,7 +1,7 @@
 /* Trang Hàng đạt và Hàng không đạt: đọc các lần chạy thật máy chủ đã lưu (GET /api/results). */
 import { store } from './api.js';
 import { make, text, button } from './dom.js';
-import { ICON } from '../ui/scenes.js';
+import { ICON } from '../ui/icons.js';
 import { NONE, STAGES, stageOfRow, svg } from './monitor.js';
 
 const q = id => document.getElementById(id);

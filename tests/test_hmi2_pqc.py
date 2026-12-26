@@ -74,6 +74,35 @@ def test_only_interface_files_are_served_and_the_current_page_stays(hmi, page):
     assert web.get("/api/results", Origin="http://evil.example")[0] == 403
 
 
+def test_one_connection_serves_many_requests(hmi, page):
+    """Mỗi yêu cầu một kết nối mới thì Windows hết chỗ, file không tải được và trang trắng."""
+    web = page(hmi, lease=None)
+    link = HTTPConnection("127.0.0.1", web.port, timeout=5)
+    link.connect()
+    socket = link.sock
+    for path, code in (("/pqc/", 200), ("/api/state", 200), ("/api/frame.jpg", 204), ("/khong-co", 404), ("/pqc", 302), ("/api/state", 200)):
+        link.request("GET", path)
+        reply = link.getresponse()
+        reply.read()
+        assert reply.status == code and link.sock is socket, path
+    link.request("POST", "/api/stop", b"", {"Content-Type": "application/json", "Content-Length": "sai"})
+    reply = link.getresponse()
+    assert reply.status == 400 and reply.will_close  # nội dung chưa đọc không được hiểu là yêu cầu kế tiếp
+
+
+def test_the_new_page_never_opens_the_yolo_camera(hmi, page, monkeypatch):
+    web, opened = page(hmi, lease=None), []
+    monkeypatch.setattr(hmi.eye, "start", lambda: opened.append(1))
+    assert web.get("/api/yolo.jpg?xem?1")[0] == 204 and not opened
+    assert web.get("/api/yolo.jpg?1")[0] == 204 and opened
+
+
+def test_a_real_program_offers_no_virtual_parcels(hmi):
+    flow = hmi.flow.snapshot()
+    assert flow["sim"] is False and flow["sim_boxes"] == []
+    assert not hmi.act("flow_sim", {"op": "put", "grams": 31, "shape": "ngang"})
+
+
 # ---------- mất trang điều khiển ----------
 @pytest.mark.parametrize("which", [1, 2])
 def test_closing_the_page_stops_a_moving_arm_without_cutting(both, page, which):

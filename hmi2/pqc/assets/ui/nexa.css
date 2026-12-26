@@ -22,7 +22,7 @@ body{display:block;background:var(--bg-b);color:var(--ink)}
 #phone *{scrollbar-width:thin;scrollbar-color:var(--hair) transparent}
 
 /* ---------- 3. Kính dùng chung ---------- */
-#phone .tabs,#phone .card,#phone .item,#phone .search,#phone .ibtn,#phone .operator,#phone .strip .st,#phone .ovi,#phone .ovt,#phone .seg,#phone select,#phone .menu{
+#phone .tabs,#phone .card,#phone .item,#phone .search,#phone .ibtn,#phone .operator,#phone .ovi,#phone .ovt,#phone .seg,#phone select,#phone .menu{
   -webkit-backdrop-filter:blur(var(--blur)) saturate(160%);backdrop-filter:blur(var(--blur)) saturate(160%)}
 #phone .card,#phone .item,#phone .ovi,#phone .ovt{background:var(--glass);border:1px solid var(--edge);box-shadow:var(--inset),var(--sh1)}
 #phone.no-blur *{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
@@ -94,80 +94,14 @@ body{display:block;background:var(--bg-b);color:var(--ink)}
 
 /* ---------- 7. Trang Giám sát ---------- */
 /* hero: animation ở giữa, hai bảng kính nổi ôm hai bên (cạnh trong khoét cong bằng mask) */
-.hero{display:grid;grid-template-columns:1fr 1fr;grid-template-areas:"stage stage" "pl pr";gap:0 12px;position:relative}
-.hero .stage{grid-area:stage;margin:0 -12px;aspect-ratio:auto;height:clamp(250px,min(42dvh,86vw),430px);border-radius:0;background:none;box-shadow:none;position:relative}
-.hero .stage:before{content:"";position:absolute;inset:8% 14%;border-radius:50%;background:radial-gradient(closest-side,var(--glow-c),transparent);opacity:.55;pointer-events:none}
-.hero .stage>canvas{position:relative}
-.panel{position:relative;z-index:2;min-width:0;align-self:stretch;margin-top:-10px;padding:16px 14px;color:var(--ink);display:flex;flex-direction:column;justify-content:space-between;
-  filter:drop-shadow(0 1px 1px rgba(20,24,32,.06)) drop-shadow(0 8px 10px rgba(20,24,32,.07)) drop-shadow(0 18px 22px rgba(20,24,32,.07))}
-[data-theme="dark"] .panel{filter:drop-shadow(0 1px 1px rgba(0,0,0,.4)) drop-shadow(0 12px 18px rgba(0,0,0,.35)) drop-shadow(0 28px 40px rgba(0,0,0,.4))}
-.panel:before{content:"";position:absolute;inset:0;z-index:-1;border-radius:26px;
-  background:
-    radial-gradient(120% 70% at 0% 0%,var(--glow-1),transparent 62%),
-    radial-gradient(90% 70% at 100% 100%,var(--glow-2),transparent 62%),
-    radial-gradient(70% 50% at 50% 115%,var(--glow-3),transparent 70%),
-    linear-gradient(155deg,var(--glass-hi),var(--glass));
-  box-shadow:var(--inset),inset 0 -1px 0 var(--edge);
-  -webkit-mask:var(--cut);mask:var(--cut)}
-.pl{--cut:radial-gradient(circle 170px at calc(100% + 150px) 50%,transparent 99%,#000 100%);padding-right:26px}
-.pr{--cut:radial-gradient(circle 170px at -150px 50%,transparent 99%,#000 100%);padding-left:26px;padding-right:16px;text-align:right}
-.pl{padding-left:16px}
-.panel .spec{flex:1;justify-content:space-between;gap:10px}
-#phone .pkghead{display:flex;flex-direction:column;align-items:flex-end;gap:6px;margin-bottom:12px}
-#phone .pkghead b{display:block;font-size:14px;font-weight:700;letter-spacing:.01em;line-height:1.3}
-#phone .pkghead small{display:block;font-size:11.5px;color:var(--mut);line-height:1.3}
-#phone .pkghead .chip{font-size:11px;padding:2px 9px}
-.spec{margin:0;display:flex;flex-direction:column;gap:11px}
-.sp{min-width:0}
-.sp dt{font-size:11px;color:var(--mut);margin-bottom:2px}
-.sp dd{margin:0;font-size:18px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;line-height:1.2;overflow-wrap:anywhere}
-.sp dd em{font-style:normal;font-size:11.5px;font-weight:500;color:var(--mut);margin-left:3px;letter-spacing:0}
-.sp .sub{display:block;font-size:11px;color:var(--mut);margin-top:2px;line-height:1.3}
-.sp.lg dd{font-size:30px;font-weight:500}
-.sp .tone-ok,.sp dd.tone-ok{color:var(--ok-tx)}.sp .tone-no,.sp dd.tone-no{color:var(--no-tx)}.sp .tone-warn{color:var(--hold-tx)}
-.dv{display:inline-block;margin-top:3px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--fill);color:var(--soft)}
-.dv.tone-ok{background:var(--ok-bg)}.dv.tone-no{background:var(--no-bg)}
-.pb2{display:block;height:4px;border-radius:3px;background:var(--hair);margin-top:6px;overflow:hidden}
-.pb2 b{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--acc),#f6c15b);transition:width .5s}
 
 /* thanh tiến trình: 6 ô kính */
-#phone .strip{display:flex;height:108px;padding:12px 0;gap:5px;align-items:center;margin:0}
-#phone .strip .st{--ac:var(--edge);position:relative;flex:1 1 0;min-width:0;height:50px;padding:0 1px;gap:3px;flex-direction:column;
-  border-radius:14px;transform:none;background:var(--glass-lo);border:1px solid var(--ac);color:var(--mut);overflow:visible;
-  box-shadow:var(--inset),var(--sh1);
-  transition:flex-grow .55s cubic-bezier(.3,.8,.3,1),flex-basis .55s cubic-bezier(.3,.8,.3,1),height .55s cubic-bezier(.3,.8,.3,1),
-    border-radius .55s,border-color .45s,background .45s,box-shadow .55s,transform .55s cubic-bezier(.3,.8,.3,1),color .3s}
-#phone .strip .st .dot{width:18px;height:18px;flex:none;background:none;color:inherit;transition:width .5s,height .5s}
-#phone .strip .st .ic{width:15px;height:15px;transition:width .5s,height .5s}
-#phone .strip .st span{display:block;max-height:24px;opacity:.9;overflow:hidden;font-size:9.5px;font-weight:500;line-height:1.15;text-align:center;padding:0}
-#phone .strip .st .tk,#phone .strip .st.done .tk{display:none}
-#phone .strip .st.done{color:var(--soft)}
-#phone .strip .st.cur{--ac:var(--acc-ring);flex:0 0 86px;height:86px;border-radius:24px;gap:7px;transform:translateY(-4px);background:var(--glass-hi);color:var(--ink);
-  box-shadow:var(--inset),var(--sh3),0 0 0 3px var(--acc-soft)}
-[data-theme="dark"] #phone .strip .st.cur{box-shadow:var(--inset),var(--sh3),0 0 0 3px var(--acc-soft),0 0 26px rgba(255,166,61,.26)}
-#phone .strip .st.cur .dot{width:32px;height:32px}
-#phone .strip .st.cur .ic{width:27px;height:27px;stroke-width:1.7}
-#phone .strip .st.cur span{opacity:1;font-size:11.5px;font-weight:700;max-height:28px}
+
 /* dấu kết quả nhỏ cạnh từng ô */
-.bd{position:absolute;top:-6px;right:-5px;width:17px;height:17px;border-radius:50%;display:grid;place-items:center;opacity:0;transform:scale(.3);
-  pointer-events:none;box-shadow:0 0 0 2px var(--glass-hi),0 3px 8px rgba(20,24,32,.28);z-index:2}
-.bd svg{width:9px;height:9px;fill:none;stroke:#fff;stroke-width:4.2;stroke-linecap:round;stroke-linejoin:round}
-.bd[data-s="ok"]{background:var(--ok);opacity:1;transform:none}
-.bd[data-s="no"]{background:var(--no);opacity:1;transform:none}
-.bd.pop{animation:bdPop .4s cubic-bezier(.2,1.5,.4,1)}
-.bd[data-s="no"].pop:after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--no);animation:bdRing .9s ease-out 2}
+
 @keyframes bdPop{from{opacity:0;transform:scale(.25)}}
 @keyframes bdRing{from{transform:scale(1);opacity:.8}to{transform:scale(2.3);opacity:0}}
-#phone .prog{height:2px;margin:2px 10px 16px;background:var(--hair)}
-#phone .prog i{background:linear-gradient(90deg,var(--acc),#f6c15b)}
 
-#phone .sinfo{padding:0 6px 20px;text-align:center}
-#phone .sinfo .sm{justify-content:center;gap:14px;color:var(--mut)}
-#phone .sinfo h2{font-size:21px;letter-spacing:.14em}
-#phone .sinfo p{margin:0 auto 10px;color:var(--soft)}
-#phone .sinfo .stt{justify-content:center;color:var(--mut)}
-
-#phone #v-monitor>.checkpanel{max-width:1040px;margin:0 auto;padding:16px 16px 8px;border-radius:28px;box-shadow:var(--inset),var(--sh2)}
 #phone .checkpanel h3{display:flex;justify-content:space-between;align-items:baseline;font-size:14px}
 #phone .checkpanel h3 small{font-size:11.5px;font-weight:500;color:var(--mut)}
 #phone .row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n chip" "t chip";gap:1px 12px;padding:10px 8px;margin:0;border-radius:14px;border:0;
@@ -304,27 +238,14 @@ button.ovt[aria-pressed="true"]{box-shadow:var(--inset),var(--sh2),0 0 0 2px var
 
 @media(max-width:379px){
   #phone .scroll{padding-left:8px;padding-right:8px}
-  #phone .strip{gap:4px}#phone .strip .st{padding:0}#phone .strip .st span{font-size:8.5px}
-  #phone .strip .st.cur{flex-basis:78px;height:80px}#phone .strip .st.cur span{font-size:10.5px}
-  .hero .stage{margin:0 -8px}
-  .panel{padding:14px 10px}.pl{padding-left:12px;padding-right:20px}.pr{padding-left:20px;padding-right:12px}.sp dd{font-size:16.5px}.sp.lg dd{font-size:26px}
+
   .ovi b,.ovt b{font-size:24px}
 }
 
 /* ---------- 11. Máy tính bảng / máy tính ---------- */
 @media(min-width:600px){
   #phone .brand b{font-size:12px}
-  #phone .strip{height:152px;gap:12px;max-width:920px;margin:0 auto}
-  #phone .strip .st{height:64px;gap:4px;border-radius:18px}
-  #phone .strip .st .dot{width:22px;height:22px}#phone .strip .st .ic{width:19px;height:19px}
-  #phone .strip .st span{font-size:11.5px;max-height:28px}
-  #phone .strip .st.cur{flex-basis:128px;height:128px;border-radius:32px;gap:10px;transform:translateY(-6px)}
-  #phone .strip .st.cur .dot{width:46px;height:46px}#phone .strip .st.cur .ic{width:40px;height:40px;stroke-width:1.5}
-  #phone .strip .st.cur span{font-size:13.5px;max-height:34px}
-  .bd{width:20px;height:20px;top:-7px;right:-6px}.bd svg{width:11px;height:11px}
-  #phone .prog{max-width:900px;margin:0 auto 14px}
-  .hero{max-width:760px;margin:0 auto}
-  .sp dd{font-size:20px}.sp.lg dd{font-size:34px}
+
   #phone .toast{left:auto;right:20px;width:380px;top:84px}
   .fbar .search{flex:1 1 260px}
   .seg{flex:0 1 auto}.seg button{padding:7px 14px}
@@ -344,17 +265,7 @@ button.ovt[aria-pressed="true"]{box-shadow:var(--inset),var(--sh2),0 0 0 2px var
   #phone .tab{padding:9px 20px;font-size:13px;flex:none}
   .tools{justify-self:end}
   #phone .scroll{padding:0 28px 80px}
-  .hero{max-width:1500px;grid-template-columns:clamp(252px,20vw,300px) minmax(0,1fr) clamp(252px,20vw,300px);grid-template-areas:"pl stage pr";gap:0;align-items:center}
-  .hero .stage{margin:0 -28px;height:clamp(330px,calc(100dvh - 390px),660px)}
-  .panel{margin:46px 0;padding:26px 24px;align-self:stretch;filter:drop-shadow(0 1px 1px rgba(20,24,32,.06)) drop-shadow(0 10px 14px rgba(20,24,32,.08)) drop-shadow(0 26px 34px rgba(20,24,32,.10))}
-  .pl{--cut:radial-gradient(circle 330px at calc(100% + 280px) 50%,transparent 99%,#000 100%);padding-left:30px;padding-right:50px}
-  .pr{--cut:radial-gradient(circle 330px at -280px 50%,transparent 99%,#000 100%);padding-left:50px;padding-right:30px}
-  .panel:before{border-radius:32px}
-  .spec{gap:16px}
-  .sp dd{font-size:23px}.sp.lg dd{font-size:36px}.pr .sp dd{font-size:25px}.sp dt{font-size:12px}.sp .sub{font-size:12px}
-  #phone .pkghead{gap:10px;margin-bottom:0}
-  #phone .pkghead b{font-size:22px}#phone .pkghead small{font-size:13px;margin-top:2px}
-  #phone .pkghead .chip{font-size:12.5px;padding:4px 13px}
+
   /* trang không đạt: cột tổng quan cố định + danh sách */
   #v-fail{max-width:1280px}
   .fgrid{display:grid;grid-template-columns:340px minmax(0,1fr);gap:24px;align-items:start}
@@ -367,7 +278,7 @@ button.ovt[aria-pressed="true"]{box-shadow:var(--inset),var(--sh2),0 0 0 2px var
   .fi{grid-template-columns:46px minmax(0,1fr) auto;grid-template-areas:"ico main foot";gap:4px 16px}
   .fi .foot{flex-direction:column;align-items:flex-end;margin:0;gap:8px}
 }
-@media(min-width:1000px) and (max-width:1279px){#phone .pkghead b{font-size:19px}.pr .sp dd{font-size:21px}.sp dd{font-size:21px}.sp.lg dd{font-size:32px}}
+
 #pCode{white-space:nowrap}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{transition-duration:.01s!important}}
 
@@ -389,84 +300,10 @@ button.ovt[aria-pressed="true"]{box-shadow:var(--inset),var(--sh2),0 0 0 2px var
    • Cách làm: .hero / .panel / .spec dùng display:contents để từng thông số trở thành thẻ riêng
      trong lưới 12 cột của #v-monitor, rồi sắp thứ tự bằng `order` (không đổi DOM, không đổi dữ liệu).
    ====================================================================================== */
-@media(max-width:999px){
-  #phone #v-monitor.on{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:10px;align-content:start}
-  #phone .hero,#phone .panel,#phone .spec{display:contents}
-  #phone .panel:before{display:none}
-  #phone .panel.pr,#phone .panel.pl{text-align:left}
-  #phone #v-monitor>*{min-width:0}
 
-  /* 1 · animation 3D: nhỏ hơn, nằm trọn trong khung, không đè lên thông số */
-  #phone .hero .stage{grid-column:1/-1;order:1;margin:0 -12px;height:clamp(210px,58vw,300px)}
-  /* 2 · 6 công đoạn ngay dưới animation */
-  #phone #v-monitor>.strip{grid-column:1/-1;order:2;position:relative;height:100px;padding:10px 0 8px}
-  #phone #v-monitor>.prog{grid-column:1/-1;order:3;margin:0 8px 2px}
-  /* 3 · thông số chính: khối lượng → tiêu chuẩn → (tiến độ | công đoạn đạt | lỗi) */
-  #specL>.sp,#specR>.sp,#phone .pkghead{background:var(--glass);border:1px solid var(--edge);border-radius:20px;padding:11px 14px;
-    box-shadow:var(--inset),var(--sh1);-webkit-backdrop-filter:blur(var(--blur)) saturate(160%);backdrop-filter:blur(var(--blur)) saturate(160%)}
-  #specL>.sp:nth-child(1){order:4;grid-column:1/-1}
-  #specL>.sp:nth-child(2){order:5;grid-column:1/-1}
-  #specL>.sp:nth-child(3){order:6;grid-column:span 4}
-  #specL>.sp:nth-child(4){order:7;grid-column:span 4}
-  #specL>.sp:nth-child(5){order:8;grid-column:span 4}
-  #phone #v-monitor>.sinfo{order:9;grid-column:1/-1;padding:6px 6px 4px}
-  /* 4 · nhóm kiện hàng: mã + tên + trạng thái, rồi kết quả */
-  #phone .pkghead{order:10;grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between;gap:10px;margin:0}
-  #phone .pkghead>div{min-width:0}
-  #phone .pkghead b{font-size:16px}#phone .pkghead small{font-size:12px;overflow-wrap:anywhere}
-  #phone .pkghead .chip{flex:none}
-  #specR>.sp:nth-child(1){order:11;grid-column:span 6}
-  #specR>.sp:nth-child(2){order:12;grid-column:span 6}
-  #specR>.sp:nth-child(3){order:13;grid-column:1/-1}
-  #phone #v-monitor>.checkpanel{order:14;grid-column:1/-1;width:100%;max-width:none;margin:4px 0 0}
-
-  /* nội dung từng thẻ */
-  #specL .sp dt,#specR .sp dt{font-size:11.5px;margin-bottom:3px}
-  #specL .sp dd,#specR .sp dd{font-size:19px;line-height:1.2}
-  #specL .sp .sub,#specR .sp .sub{font-size:11.5px;line-height:1.35}
-  #specL>.sp:nth-child(1){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;column-gap:10px}
-  #specL>.sp:nth-child(1) dt{grid-column:1/-1}
-  #specL>.sp:nth-child(1) dd{font-size:36px;font-weight:500;line-height:1.05}
-  #specL>.sp:nth-child(1) .dv{margin:0 0 4px;max-width:12.5rem;text-align:right;line-height:1.3;border-radius:12px;padding:3px 9px}
-  #specL>.sp:nth-child(2){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:center;padding-top:9px;padding-bottom:9px}
-  #specL>.sp:nth-child(2) dt{grid-column:1}#specL>.sp:nth-child(2) .sub{grid-column:1}
-  #specL>.sp:nth-child(2) dd{grid-column:2;grid-row:1/3;text-align:right;white-space:nowrap}
-  #specL>.sp:nth-child(n+3) dd{font-size:26px;font-weight:600}
-  #specL>.sp:nth-child(n+3) dd em{font-size:12px}
-  #specL>.sp:nth-child(n+3) .sub{display:none}
-  #specL>.sp:nth-child(3) .pb2{margin-top:8px}
-  #specR>.sp:nth-child(1) dd,#specR>.sp:nth-child(2) dd{font-size:18px}
-}
 /* điện thoại nhỏ */
-@media(max-width:379px){
-  #phone .hero .stage{margin:0 -8px}
-  #specL>.sp,#specR>.sp,#phone .pkghead{padding:10px 12px;border-radius:18px}
-  #specL>.sp:nth-child(1) dd{font-size:32px}
-  #specL>.sp:nth-child(n+3) dd{font-size:23px}
-}
-@media(max-width:359px){
-  /* quá hẹp để vừa 6 ô: cho cuộn ngang, ô đang chạy được JS cuộn vào giữa */
-  #phone #v-monitor>.strip{overflow-x:auto;scrollbar-width:none;scroll-snap-type:x proximity}
-  #phone #v-monitor>.strip::-webkit-scrollbar{display:none}
-  #phone .strip .st{flex:1 0 48px;scroll-snap-align:center}
-  #phone .strip .st.cur{flex:0 0 78px}
-}
+
 /* máy tính bảng dọc / điện thoại ngang (600–999px): thẻ rộng hơn, nhiều cột hơn */
-@media(min-width:600px) and (max-width:999px){
-  #phone #v-monitor.on{gap:12px}
-  #phone .hero .stage{height:clamp(280px,46vw,400px);margin:0 -12px}
-  #phone #v-monitor>.strip{height:150px}
-  #specL>.sp:nth-child(1){grid-column:span 6}
-  #specL>.sp:nth-child(2){grid-column:span 6}
-  #specL>.sp:nth-child(n+3) .sub{display:block}
-  #specL>.sp:nth-child(1) dd{font-size:42px}
-  #specL .sp dd,#specR .sp dd{font-size:22px}
-  #specL>.sp:nth-child(n+3) dd{font-size:30px}
-  #phone .pkghead{grid-column:span 4;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px}
-  #specR>.sp:nth-child(1){grid-column:span 4}
-  #specR>.sp:nth-child(2){grid-column:span 4}
-  #phone .pkghead b{font-size:18px}
-}
 
 /* ---------- 14. KILO ARM: thanh an toàn, thẻ hành động, trang kết quả ---------- */
 #phone .body{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;z-index:1}
@@ -478,26 +315,9 @@ button.ovt[aria-pressed="true"]{box-shadow:var(--inset),var(--sh2),0 0 0 2px var
 .mode{flex:none;border-radius:999px;padding:5px 13px;font-size:12px;font-weight:700;background:var(--wait-bg);color:var(--wait-tx)}
 .mode[data-kind=sim]{background:var(--run-bg);color:var(--run-tx)}.mode[data-kind=locked]{background:var(--hold-bg);color:var(--hold-tx)}.mode[data-kind=real]{background:var(--no-bg);color:var(--no-tx)}
 #safe .kc-alert{margin-top:8px;font-size:14px}
-#phone .hero .stage>canvas{position:absolute;inset:0}
-#phone .stage .eye{z-index:1;border-radius:22px;object-fit:contain;background:#0c1220;transition:none}
-.stage .cap2{position:absolute;z-index:2;left:50%;bottom:10px;transform:translateX(-50%);padding:5px 14px;border-radius:999px;background:var(--panel);color:var(--ink);font-size:12px;font-weight:600;white-space:nowrap}
+
 .none{color:var(--mut);font-weight:500;font-size:15px!important}
-.pr .area dd{font-size:46px;line-height:1.05}
-#phone .strip .st.bad{--ac:var(--no);color:var(--no-tx)}
-.act{position:sticky;bottom:0;z-index:4;max-width:920px;margin:0 auto;padding:16px 20px;border-radius:26px;background:var(--panel);border:1px solid var(--edge);box-shadow:var(--sh3);display:grid;gap:10px;justify-items:center;text-align:center}
-.act[data-kind=bad]{box-shadow:var(--sh3),0 0 0 3px var(--no)}.act[data-kind=ask]{box-shadow:var(--sh3),0 0 0 3px var(--acc-ring)}.act[data-kind=ok]{box-shadow:var(--sh3),0 0 0 3px var(--ok)}
-.act [hidden]{display:none!important}
-#phone .act h2{font-size:20px;font-weight:700;line-height:1.3}
-#phone .act[data-kind=bad] h2{color:var(--no-tx)}
-.act p{font-size:15px;line-height:1.45;color:var(--soft);max-width:72ch}
-.act ul{margin:0;padding:0;list-style:none;display:grid;gap:6px;width:100%;max-width:640px;text-align:left}
-.act li{display:flex;align-items:center;gap:10px;padding:7px 8px 7px 14px;border-radius:12px;background:var(--hold-bg);color:var(--hold-tx);font-size:13.5px;font-weight:600;min-height:44px}
-.act li span:first-child{flex:1}
-.act .go{width:min(420px,calc(100vw - 80px));min-height:62px;padding:0 34px;border:0;border-radius:20px;background:var(--ok);color:#fff;font:700 21px var(--ff);cursor:pointer;box-shadow:0 10px 26px rgba(23,160,93,.32)}
-#phone .act .go:disabled{background:var(--wait-bg);color:var(--wait-tx);box-shadow:none;cursor:not-allowed}
-.act .more{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
-.act .fields{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
-#phone .act .kc-in{width:240px}
+
 .ovt .dotc{background:var(--no)}.ovt .dotc.wait{background:var(--hold-tx)}
 #phone .ov4{grid-template-columns:repeat(2,1fr)}
 .fi.stopped:before{background:var(--acc)}.item .ico.wait{background:var(--hold-bg);color:var(--hold-tx)}.fi.stopped .cause{color:var(--hold-tx)}
@@ -505,16 +325,15 @@ button.ovt[aria-pressed="true"]{box-shadow:var(--inset),var(--sh2),0 0 0 2px var
 .tag{display:inline-block;margin-left:7px;padding:1px 8px;border-radius:999px;background:var(--run-bg);color:var(--run-tx);font-size:11px;font-weight:600;vertical-align:1px}
 .tl li.skip .nd{background:var(--wait-bg)}.tl li.skip b{color:var(--mut)}.tl li.wait .nd{background:var(--acc)}
 @media(min-width:1000px){#safe{margin:6px 28px 8px}#phone .ov4{grid-template-columns:1fr}
-  #phone .hero .stage{height:clamp(230px,calc(100dvh - 520px),560px)}.panel{margin:10px 0}
-  #phone .strip{height:132px;padding:8px 0}#phone .strip .st.cur{height:112px;transform:none}}
-@media(max-width:999px){#phone #v-monitor>.act{order:3;grid-column:1/-1;width:100%}#phone .strip{order:2}
-  #specL>.sp:nth-child(1),#specL>.sp:nth-child(2),#specL>.sp:nth-child(3){order:5}#specL>.sp:nth-child(n+2){grid-column:span 6}
+  
+  }
+@media(max-width:999px){
+  
   .safe-row{flex-wrap:wrap;gap:8px 12px}.safe-row .kc-safe{flex:1 1 100%}.safe-row .kc-safe .kc-btn{flex:1;padding:0 8px;font-size:13.5px}
   #phone .tabs{overflow-x:auto}#phone .ibtn.wide{font-size:11.5px;padding:0 11px}}
-#phone .act{background:var(--solid)}
-#phone .pkghead{margin-bottom:12px}
+
 #phone .ovt[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc-ring);background:var(--glass-hi)}
 @media(max-width:999px){#phone .tabs{scrollbar-width:none}#phone .tabs::-webkit-scrollbar{display:none}}
 @media(max-width:480px){#phone .tab{padding:8px 7px;font-size:11.5px}#phone .tab i{margin-left:3px;padding:1px 5px}}
-@media(min-width:1000px){#phone .act:has(.go:disabled){position:static}}
+
 @media(max-width:480px){#safe .kc-alert{flex-direction:column;align-items:stretch;font-size:13px}}

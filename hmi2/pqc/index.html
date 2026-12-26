@@ -27,34 +27,14 @@ button,select{font:inherit}
 .scroll{flex:1;overflow-y:auto;padding:12px 12px 20px}
 .view{display:none}.view.on{display:block}
 .card{background:var(--card);border-radius:14px;box-shadow:0 1px 3px rgba(15,48,87,.08),0 4px 14px rgba(15,48,87,.05);padding:12px;margin-bottom:12px}
-.pkghead{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.pkghead b{font-size:15px}
-.pkghead small{color:var(--mut);display:block}
+
 .chip{display:inline-block;border-radius:20px;padding:3px 10px;font-size:12px;font-weight:600;white-space:nowrap}
 .c-ok{background:#e3f6ec;color:#0f7d47}.c-no{background:#fde8e8;color:#b32626}.c-run{background:#e2edff;color:#1648a8}.c-wait{background:#eef1f5;color:#6b7a8d}.c-hold{background:#fff4d6;color:#8a6200}
-.stage{position:relative;background:#e6eaef;border-radius:16px;overflow:hidden;aspect-ratio:16/11;margin-bottom:10px;box-shadow:0 6px 18px rgba(15,48,87,.25)}
-.stage>svg,.stage>img,.stage>video{width:100%;height:100%;display:block;object-fit:cover}
-.cap{position:absolute;left:0;right:0;bottom:0;padding:22px 14px 10px;color:#fff;background:linear-gradient(transparent,rgba(5,15,30,.85))}
-.cap b{font-size:15px;display:block}.cap span{font-size:12px;opacity:.8}
-.live{position:absolute;top:10px;left:10px;background:rgba(0,0,0,.45);color:#fff;border-radius:20px;padding:3px 10px 3px 8px;font-size:11px;display:flex;align-items:center;gap:6px}
-.live:before{content:"";width:8px;height:8px;border-radius:50%;background:#9aa7b7}
-.live.run:before{background:#ff5b5b;animation:blink 1s infinite}
+
 @keyframes blink{50%{opacity:.25}}
-.prog{height:8px;background:#dfe6ee;border-radius:6px;overflow:hidden;margin:2px 0 4px}
-.prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--green));border-radius:6px;transition:width .5s}
-.pinfo{display:flex;justify-content:space-between;color:var(--mut);font-size:12px;margin-bottom:10px}
-.strip{display:flex;gap:6px;align-items:stretch;margin-bottom:12px}
-.st{flex:1;min-width:0;background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:8px 2px;text-align:center;color:var(--mut);transition:all .35s;display:flex;flex-direction:column;align-items:center;gap:5px;justify-content:center}
-.st .dot{position:relative;width:28px;height:28px;border-radius:50%;background:#eef1f5;display:grid;place-items:center}
+
 .ic{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.tk{position:absolute;right:-4px;bottom:-4px;width:13px;height:13px;border-radius:50%;background:var(--green);border:1.5px solid #fff;display:grid;place-items:center}
-.tk svg{width:7px;height:7px}
-.st span{font-size:11px;font-weight:500;line-height:1.15;padding:0 2px}
-.st.done{color:#0f7d47;border-color:#bfe8d2}.st.done .dot{background:#e3f6ec;color:var(--green)}
-.st.cur{flex:1.7}
-.st.cur .dot{width:34px;height:34px}
-.st.cur .ic{width:19px;height:19px}
-.st.cur span{font-size:12.5px;font-weight:600}
+
 .btns{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin-bottom:12px}
 .btn{grid-column:span 2;border:0;border-radius:11px;padding:11px 4px;font-weight:600;font-size:13px;cursor:pointer;background:#fff;color:var(--navy);box-shadow:inset 0 0 0 1.5px var(--line);transition:transform .1s}
 .btn:active{transform:scale(.97)}
@@ -102,17 +82,9 @@ body{background:radial-gradient(circle at 30% 15%,#f6f7f8,#d3d8de)}
 .tab.on{background:var(--ink);color:#fff}
 .tab i{background:rgba(120,125,135,.18)}.tab.on i{background:rgba(255,255,255,.22)}
 .card{background:var(--glass);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-radius:22px;box-shadow:var(--sh);border:1px solid rgba(255,255,255,.75);padding:14px}
-.pkghead b{font-size:17px;letter-spacing:.02em}
+
 h3{color:var(--ink);font-size:14px;font-weight:600;margin-bottom:6px}
-.stage{background:#e6eaef;border-radius:26px;box-shadow:var(--sh)}
-.cap{left:10px;right:10px;bottom:10px;padding:9px 13px;border-radius:16px;background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);color:var(--ink)}
-.cap span{opacity:1;color:#5b616b}
-.live{background:rgba(255,255,255,.75);color:var(--ink);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-.prog{height:6px;background:rgba(27,29,34,.1)}
-.prog i{background:linear-gradient(90deg,#f6c15b,#ef9f27)}
-.st{background:var(--glass);border:0;box-shadow:var(--sh);border-radius:18px;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
-.st .dot{background:rgba(27,29,34,.06)}
-.st.done{color:#2a8a57}.st.done .dot{background:#e3f6ec}
+
 .row{border-top:0;padding:10px 0}
 .row.cur{background:rgba(29,95,209,.07);border-radius:12px;margin:0 -8px;padding:10px 8px}
 .item{background:var(--glass);box-shadow:var(--sh);border-radius:18px;padding:13px 14px}
@@ -123,29 +95,7 @@ h3{color:var(--ink);font-size:14px;font-weight:600;margin-bottom:6px}
 .btn{border-radius:14px}
 </style>
 <style id="theme2">
-#v-monitor>.card:first-child{background:none;box-shadow:none;border:0;padding:0 6px;-webkit-backdrop-filter:none;backdrop-filter:none;margin-bottom:0}
-.pkghead b{font-size:15px}
-.stage{background:none;box-shadow:none;border-radius:0;overflow:hidden;aspect-ratio:320/230;margin:0 -12px;position:relative}
-.stage>img,.stage>video{object-fit:contain}
-.stage>svg{filter:drop-shadow(0 14px 10px rgba(20,24,32,.2))}
-.stage:after{content:"";position:absolute;left:14%;right:14%;bottom:7%;height:7%;background:radial-gradient(ellipse at center,rgba(20,24,32,.2),transparent 70%);filter:blur(6px);pointer-events:none}
-.strip{display:flex;gap:6px;align-items:flex-end;height:92px;padding-top:8px;margin:2px 0 6px}
-.st{flex:1 1 0;min-width:0;height:36px;padding:0;gap:0;justify-content:center;border-radius:14px;background:var(--glass);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:var(--sh);transition:flex-basis .5s cubic-bezier(.3,.8,.3,1),flex-grow .5s cubic-bezier(.3,.8,.3,1),height .5s cubic-bezier(.3,.8,.3,1),border-radius .5s,background .4s,color .4s,transform .5s,box-shadow .5s}
-.st .dot{width:22px;height:22px;background:transparent;transition:width .5s,height .5s,background .4s}
-.st span{display:block;max-height:0;opacity:0;overflow:hidden;font-size:11px;font-weight:600;line-height:1.15;transition:max-height .5s,opacity .4s .1s;margin-top:0}
-.st .tk{display:none}.st.done .tk{display:grid}
-.st.done .dot{background:transparent}
-.st.cur{flex:0 0 82px;height:82px;border-radius:22px;gap:5px;padding:0;transform:translateY(-4px)}
-.st.cur .dot{width:36px;height:36px}
-.st.cur span{max-height:30px;opacity:1}
-.prog{height:3px;margin:6px 6px 14px}
-.pinfo{display:none}
-.sinfo{padding:0 6px 16px}
-.sinfo .sm{display:flex;justify-content:space-between;color:var(--mut);font-size:11.5px;margin-bottom:4px}
-.sinfo h2{font-size:19px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--ink);margin-bottom:4px}
-.sinfo p{color:#4b5766;font-size:13.5px;line-height:1.45;max-width:40ch;margin-bottom:9px}
-.sinfo .stt{font-size:12.5px;color:var(--mut);display:flex;align-items:center;gap:8px}
-#v-monitor>.card:last-child{padding:16px 14px 8px;border-radius:24px;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:0 2px 4px rgba(20,24,32,.04),0 18px 40px rgba(20,24,32,.1)}
+
 .row{padding:11px 0}
 .chip .ic{width:12px;height:12px;stroke-width:3;margin-right:4px;vertical-align:-2px}
 .chip.c-run .ic{animation:spin 1.2s linear infinite}
@@ -154,33 +104,23 @@ h3{color:var(--ink);font-size:14px;font-weight:600;margin-bottom:6px}
 <style id="theme3">
 .phone:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 18% 34%,rgba(239,159,39,.26),transparent 38%),radial-gradient(circle at 88% 52%,rgba(29,95,209,.18),transparent 42%),radial-gradient(circle at 42% 88%,rgba(23,160,93,.16),transparent 40%)}
 .top,.scroll{position:relative;z-index:1}
-.stage{aspect-ratio:100/86;margin:0 -12px}
-.stage>canvas{display:block;width:100%;height:100%;transition:opacity .26s ease,transform .38s cubic-bezier(.3,.8,.3,1),filter .26s}
-.stage>canvas.out{opacity:0;transform:scale(.94) translateY(8px);filter:blur(4px)}
-.stage.on3d:after{display:none}
-.card,#v-monitor>.card:last-child{border:1px solid rgba(255,255,255,.8);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 2px 4px rgba(20,24,32,.04),0 18px 40px rgba(20,24,32,.1)}
+
+.card{border:1px solid rgba(255,255,255,.8);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 2px 4px rgba(20,24,32,.04),0 18px 40px rgba(20,24,32,.1)}
 </style>
 <style id="theme4">
 /* Hệ thống kính mờ dùng chung cho cả 3 trạng thái (chưa làm / đã xong / hiện tại): chỉ khác kích thước, độ nổi, màu nhấn */
-.strip .st{--ac:rgba(255,255,255,.65);--sh1:0 1px 2px rgba(20,24,32,.05);--sh2:0 6px 14px rgba(20,24,32,.07);--sh3:0 18px 34px rgba(20,24,32,.08);
- background:rgba(255,255,255,.35);border:1px solid var(--ac);color:#5b616b;
- -webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%);
- box-shadow:inset 0 1px 0 rgba(255,255,255,.85),inset 0 -1px 0 rgba(255,255,255,.25),var(--sh1),var(--sh2),var(--sh3);
- transition:flex-basis .5s cubic-bezier(.3,.8,.3,1),flex-grow .5s cubic-bezier(.3,.8,.3,1),height .5s cubic-bezier(.3,.8,.3,1),border-radius .5s,border-color .5s,color .4s,transform .5s,box-shadow .5s}
-.strip .st.done{color:#2a8a57}
-.strip .st.cur{--ac:rgba(239,159,39,.55);--sh1:0 2px 4px rgba(20,24,32,.07);--sh2:0 12px 26px rgba(20,24,32,.14);--sh3:0 26px 48px rgba(20,24,32,.16);color:#1b1d22;
- box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(255,255,255,.3),var(--sh1),var(--sh2),var(--sh3),0 0 0 3px rgba(239,159,39,.16),0 0 24px rgba(239,159,39,.22)}
-.strip .st .dot,.strip .st.cur .dot,.strip .st.done .dot{background:transparent;color:inherit}
-.strip .st.cur .ic{width:22px;height:22px}
+
 </style>
 <meta name="theme-color" content="#eceff2" id="mTheme">
 <script>try{var t=localStorage.getItem('pqc-theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="assets/ui/tokens.css">
 <link rel="stylesheet" href="assets/ui/nexa.css">
 <link rel="stylesheet" href="assets/control/control.css">
+<link rel="stylesheet" href="assets/control/monitor.css">
 </head>
 <body>
 <div class="phone" id="phone">
+  <p class="simband" id="simBand" role="note" hidden><b>MÔ PHỎNG</b> Bo mạch, kiện hàng và camera đều là ảo. Không có gì thật chuyển động.</p>
   <header class="top">
     <div class="brand">
       <svg width="34" height="34" viewBox="0 0 34 34"><rect width="34" height="34" rx="10" fill="#1b1d22"/><path d="M17 6l9 4.5v9L17 24l-9-4.5v-9z" fill="#17a05d"/><path d="M8 10.5L17 15l9-4.5M17 15v9" stroke="#fff" stroke-width="1.6" fill="none"/><path d="M12 27h10" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
@@ -202,16 +142,12 @@ h3{color:var(--ink);font-size:14px;font-weight:600;margin-bottom:6px}
   <div class="body" id="body">
   <main class="scroll">
     <section class="view on" id="v-monitor">
-      <div class="hero">
-        <aside class="panel pl" aria-label="Khối lượng"><dl class="spec" id="specL"></dl></aside>
-        <div class="stage on3d" id="stage"></div>
-        <aside class="panel pr" aria-label="Kiện hàng hiện tại">
-          <div class="pkghead"><div><small>Mã trên nhãn</small><b id="pCode"></b></div><span class="chip" id="pChip"></span></div>
-          <dl class="spec" id="specR"></dl>
-        </aside>
-      </div>
-      <div class="strip" id="strip"></div>
-      <div class="act" id="act" aria-live="polite"></div>
+      <ol class="m-steps" id="mSteps" aria-label="Các công đoạn"></ol>
+      <div class="m-side"><div class="act" id="act" aria-live="polite"></div><div class="m-sim" id="mSim" hidden></div></div>
+      <figure class="m-cam"><div class="m-view" id="mView"></div><figcaption id="mCap"></figcaption></figure>
+      <div class="m-arm kc-stage" id="mArm"></div>
+      <dl class="m-facts" id="mFacts"></dl>
+      <div class="m-last"><h3>Kết quả gần đây</h3><div id="mLast"></div></div>
     </section>
     <section class="view" id="v-pass">
       <header class="phead">
@@ -247,6 +183,7 @@ h3{color:var(--ink);font-size:14px;font-weight:600;margin-bottom:6px}
 </div>
 
 <script src="assets/vendor/three.min.js"></script>
-<script type="module" src="assets/control/main.js"></script>
+<!-- Thiếu một file thì trang trắng và không có nút DỪNG, nên tự tải lại. -->
+<script type="module" src="assets/control/main.js" onerror="setTimeout(() => location.reload(), 1000)"></script>
 </body>
 </html>

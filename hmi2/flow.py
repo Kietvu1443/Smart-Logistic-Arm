@@ -116,6 +116,7 @@ class Flow:
         self.config, self.broken = dict(DEFAULTS), ""
         self._load()
         self.sim = None       # chỉ chương trình mô phỏng gán vào: đặt, chuyển, lấy kiện giả
+        self.sim_boxes = []   # và các kiện giả mẫu cho trang /pqc: {name, grams, shape, slip}
         self.unlocked = None  # kết nối đã được mở khóa chế độ thật; kết nối lại là khóa lại
         self.running, self.state, self.step_mode = False, "", False
         self.prompt, self.answer, self.damaged, self.may_damage = None, None, False, False
@@ -661,5 +662,5 @@ class Flow:
             "may_damage": self.running and self.may_damage, "info": self.info, "results": self.results[::-1], "config": self.config,
             "missing": [] if self.running else self.missing(), "assigned": self.assigned(), "simulated": self.simulated, "locked": self.locked, "allow_real": self.allow_real,
             "view": self.judge(self.eye.shot) if self.eye else None, "eye_on": bool(self.eye and self.eye.process), "eye_error": self.eye.error if self.eye else "",
-            "sim": bool(self.sim), "choices": CHOICES, "shapes": zones.SHAPES,
+            "sim": bool(self.sim), "sim_boxes": self.sim_boxes, "choices": CHOICES, "shapes": zones.SHAPES,
         }

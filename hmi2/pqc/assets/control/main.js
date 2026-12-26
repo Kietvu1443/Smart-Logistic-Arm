@@ -1,13 +1,12 @@
 /* Ghép các trang: thanh an toàn dùng chung, Giám sát, kết quả, Điều khiển và vòng vẽ lại. */
-import { NAMES, GRIP, store, watch, post, poll, live, allOn, setUp, moving, flowing } from './api.js';
+import { NAMES, store, watch, post, poll, live, allOn, setUp, moving, flowing } from './api.js';
 import { make, text, show, button, label, box, mountDialog } from './dom.js';
-import { createArm3d } from './arm3d.js';
-import { MEASURED } from './arm-map.js';
+import { mountArmView } from './armview.js';
 import { mountJoints } from './joints.js';
 import { mountCamera } from './camera.js';
 import { mountMaintenance, disconnect } from './maintenance.js';
 import { mountArm2 } from './arm2.js';
-import { mountMonitor, confirmSafe } from './monitor.js';
+import { mountMonitor, confirmSafe, turnOn } from './monitor.js';
 import { mountResults } from './results.js';
 import { onPage } from '../ui/nav.js';
 
@@ -31,11 +30,6 @@ function fixError() {
 
 // ---------- trang Điều khiển ----------
 const link = button('Ngắt kết nối', disconnect, { kind: 'ghost', ic: 'plug' });
-async function turnOn() {
-  const jump = store.state.may_jump && !store.state.status.on;
-  if (await box('Tay 1 gần giống tư thế nghỉ, và không có ai trong tầm với?', (jump ? 'Lần trước tay máy không được tắt ở tư thế nghỉ nên có thể giật khi bật. Hãy đỡ và đưa tay máy về gần tư thế nghỉ trước. ' : '')
-    + 'Công tắc nguồn servo phải đang bật. Các khớp sẽ được bật lần lượt và về góc Home.', [['Đúng, bật tay 1', true], ['Chưa', null]])) post('power');
-}
 /** Nút chính đổi theo tình trạng: kết nối → cài đặt → bật tay 1 → về nghỉ và tắt. */
 const next = () => {
   if (!live()) return ['Kết nối', 'plug', () => post('start')];
@@ -47,14 +41,10 @@ const main = button(' ', () => next()[2](), { ic: 'plug', kind: 'primary' });
 const arms = make('div', { class: 'kc-seg', role: 'group', 'aria-label': 'Chọn tay máy' }, ...[1, 2].map(n => make('button', { type: 'button', textContent: 'Tay ' + n, data: { n }, onclick: () => { store.arm = n; render(); } })));
 const topBar = make('div', { class: 'kc-top' }, arms, make('div', { class: 'kc-status' }), make('div', { class: 'kc-acts' }, main, link));
 
-const stage = make('div', { class: 'kc-stage' }), arm = createArm3d(stage);
-const badge = make('span', { class: 'kc-chip' }), sure = make('p', { class: 'kc-sure' }), strip = make('div', { class: 'kc-strip', 'aria-label': 'Góc lệnh hiện tại' });
-const cells = NAMES.map((n, j) => { const v = make('b'), el = make('div', { title: n }, make('small', { textContent: j === GRIP ? 'Kẹp' : 'J' + (j + 1) }), v); strip.append(el); return { el, v }; });
+const stage = make('div', { class: 'kc-stage' }), view = mountArmView(stage);
 const noticeTitle = make('b'), noticeText = make('p'), noticeGo = button('', () => post(store.state.status.busy ? 'stop' : store.state.at_home ? 'park_off' : 'park_cancel'), { kind: 'primary' }), noticeNo = button('Chưa tắt', () => post('park_cancel'), { kind: 'ghost' });
 const notice = make('div', { class: 'kc-notice', role: 'alert', hidden: true }, noticeTitle, noticeText, make('div', { class: 'kc-row' }, noticeGo, noticeNo));
-const zoom = make('div', { class: 'kc-zoom' }, button('', () => arm && arm.zoom(.85), { ic: 'plus', kind: 'round', title: 'Phóng to' }), button('', () => arm && arm.zoom(1.17), { ic: 'minus', kind: 'round', title: 'Thu nhỏ' }), button('', () => arm && arm.home(), { ic: 'fit', kind: 'round', title: 'Về góc nhìn ban đầu' }));
-stage.append(make('div', { class: 'kc-over' }, badge, sure), zoom, notice, strip);
-if (!arm) stage.append(make('p', { class: 'kc-empty', textContent: 'Trình duyệt này không vẽ được 3D (WebGL). Các nút điều khiển vẫn dùng được.' }));
+stage.append(notice);
 
 const joints = make('div', { class: 'kc-scroll' }), left = make('div', { class: 'kc-left' }), arm2 = make('div', { class: 'kc-arm2', hidden: true });
 const grid = make('div', { class: 'kc-main' }, left, make('div', { class: 'kc-card kc-center' }, stage), make('div', { class: 'kc-card kc-panel' }, joints)), area = make('div', { class: 'kc-area' }, grid);
@@ -88,7 +78,7 @@ function renderSafe() {
   const s = store.state, [kind, name, note] = statusLine(), f = live() && s.flow;
   dot.dataset.kind = kind; text(title, name); text(sub, note);
   mode.dataset.kind = !f ? '' : f.simulated ? 'sim' : f.locked ? 'locked' : 'real';
-  text(mode, !f ? 'Chưa kết nối' : f.simulated ? 'Mô phỏng' : f.locked ? 'Chế độ thật đang khóa' : 'Chế độ thật');
+  show(mode, !(f && f.simulated)); text(mode, !f ? 'Chưa kết nối' : f.simulated ? 'Mô phỏng' : f.locked ? 'Chế độ thật đang khóa' : 'Chế độ thật');
   mode.title = f && f.simulated ? 'Không có gì thật chuyển động' : '';
   label(cut, s && s.two ? 'CẮT XUNG CẢ 2 TAY' : 'CẮT XUNG');
   stop.disabled = cut.disabled = !store.offline && !(s && s.connected); // mất liên lạc vẫn cho bấm thử
@@ -98,12 +88,11 @@ function renderSafe() {
   return [kind, name];
 }
 
-let connected = false;
+const band = document.getElementById('simBand');
 function render() {
   const s = store.state, ok = live(), st = ok && s.status, [kind, name] = renderSafe(), here = store.visible && store.arm === 1;
-  monitor(); results.render();
-  // Mất kết nối thì model đứng yên ở góc cuối (chuyển xám). Lần đầu hoặc vừa kết nối lại thì đặt thẳng.
-  if (arm) { arm.run(here); if (here && ok) arm.sync(st.a, s.cal, !connected); connected = here && ok; }
+  monitor(kind, name); results.render();
+  show(band, !!s && !!s.flow && (s.flow.simulated || s.flow.sim)); view(here, kind, name);
   if (!store.visible) return;
   for (const b of arms.children) b.setAttribute('aria-pressed', Number(b.dataset.n) === store.arm);
   show(area, store.arm === 1); show(arm2, store.arm === 2); show(main, store.arm === 1 || !ok);
@@ -114,11 +103,6 @@ function render() {
   show(link, !!s && s.connected); link.disabled = !!store.busy || store.offline || flowing();
   if (store.arm === 2) return two();
 
-  const known = ok && allOn();
-  stage.classList.toggle('unknown', !known);
-  badge.dataset.kind = kind; text(badge, name);
-  text(sure, !ok ? 'Hình minh họa, không phải vị trí thật' : !known ? (st.on ? `Chưa bật đủ ${NAMES.length} khớp` : 'Servo tắt') + ': không rõ vị trí thật' : MEASURED ? 'Theo góc lệnh, không có cảm biến góc' : 'Theo góc lệnh, không có cảm biến góc. Tỉ lệ góc của hình chưa đo trên robot.');
-  cells.forEach(({ el, v }, j) => { text(v, ok ? st.a[j] + '°' : '—'); el.dataset.kind = ok ? ['off', 'ok', 'run'][st.j[j]] : 'off'; });
   const parking = ok && s.parking;
   show(notice, parking);
   if (parking) {
@@ -129,7 +113,6 @@ function render() {
   for (const fn of one) fn();
 }
 watch(render);
-new MutationObserver(() => arm && arm.theme()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 onPage(name => { store.page = name; store.visible = name === 'control'; if (name === 'pass' || name === 'fail') results.load(); render(); });
 window.addEventListener('beforeunload', e => { if (flowing() || moving() || (live() && (store.state.status.belt.run || store.state.other_busy))) e.preventDefault(); });
 poll();

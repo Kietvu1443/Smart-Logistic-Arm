@@ -42,6 +42,8 @@ def main(port=8020, scenario="GIA-TOT"):
             elif body.get("op") == "take":
                 board.take_box()
         app.flow.sim = play
+        app.flow.sim_boxes = [{"name": name, "grams": grams, "shape": "vuong", "slip": slip}
+                              for name, grams, slip in (("Kiện đúng cân", 100, False), ("Kiện sai cân", 150, False), ("Kiện sẽ gắp trượt", 100, True))]
         app.act("start", {})
         try:
             serve(app, port)

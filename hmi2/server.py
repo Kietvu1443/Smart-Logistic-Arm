@@ -1157,8 +1157,17 @@ class SecondArm(Hmi):
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"  # giữ kết nối: mỗi hình một kết nối mới thì Windows hết chỗ (ERR_NO_BUFFER_SPACE) và trang mở ra trắng
+    disable_nagle_algorithm = True  # giữ kết nối mà gộp gói thì trả lời có thể chậm
+
     def log_message(self, *args):
         pass
+
+    def handle(self):
+        try:
+            super().handle()
+        except ConnectionError:
+            pass  # trình duyệt đóng trang khi kết nối còn giữ
 
     def _allowed(self):
         """Chỉ nhận yêu cầu từ chính trang này: trang web khác không được điều khiển tay máy."""
@@ -1179,6 +1188,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Frame-Options", "DENY")
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(data)
 
@@ -1208,11 +1219,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/api/frame.jpg"):
             frame = self.server.scan.picture()
             return self._reply(200 if frame else 204, frame, "image/jpeg")
-        if self.path.startswith("/api/yolo.jpg"):  # trang đang xem hình thì camera YOLO chạy
-            if not hmi.eye.error:
+        if self.path.startswith("/api/yolo.jpg"):  # trang đang xem hình thì camera YOLO chạy; ?xem chỉ xem ké, không mở camera
+            if not hmi.eye.error and not self.path.startswith("/api/yolo.jpg?xem"):
                 hmi.eye.start()
             hmi.eye.latest()
-            return self._reply(200 if hmi.eye.jpeg else 204, hmi.eye.jpeg, "image/jpeg")
+            frame = hmi.eye.jpeg  # đọc một lần: camera có thể ra hình đầu tiên giữa hai lần đọc
+            return self._reply(200 if frame else 204, frame, "image/jpeg")
         self._reply(404, {"error": "not found"})
 
     def do_POST(self):
@@ -1221,6 +1233,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 <= size <= 10_000:
                 raise ValueError
         except ValueError:
+            self.close_connection = True  # chưa đọc nội dung nên không dùng tiếp kết nối này được
             return self._reply(400, {"error": "bad request"})
         raw = self.rfile.read(size)  # đọc hết trước khi từ chối, nếu không Windows ngắt kết nối đột ngột
         # Content-Type JSON buộc trình duyệt hỏi trước (CORS) nếu yêu cầu đến từ trang khác.

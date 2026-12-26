@@ -9,6 +9,7 @@ Không mở cổng COM, không mở camera, không ghi vào hmi2/. Kiện, băng
 """
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -21,18 +22,18 @@ sys.path[:0] = [str(ROOT), str(ROOT / "hmi2")]
 import scan
 import zones
 from eye import Eye
-from server import Hmi, Refused, integer, make_server
+from server import LEASE_S, Hmi, Refused, integer, make_server
 from tests.hmi2_flow_world import World
 from tests.test_hmi2_firmware import FIRMWARE, Board, SimSerial
 
-BASE = Path(r"C:\Work\_sim_hmi2_20261226")
+BASE = Path(os.environ.get("HMI2_SIM", r"C:\Work\_sim_hmi2_20261226"))  # mỗi phiên làm việc một thư mục riêng
 ORIGINAL, WORK, READY, LOGS, EXE = BASE / "goc", BASE / "chay", BASE / "nap_that", BASE / "nhat_ky", BASE / "sim.exe"
 SETTINGS = Path(r"C:\Work\_backup\sau_nap_2.7.1_20261226.json")
 FILES = ("bai.json", "bai2.json", "luong.json", "khoi_luong.json", "nhan.json", "camera.json")
 OLD_PICK, PICK, DROP = "(0)gap_hcn_doc (chưa thử)", "(0)gap_hop_ngang_bang", "(0)tha_hcn_zone1_doc(chưa thử)"
 LABEL, PUBLIC_ID, GRAMS = "https://qr.example.test/p/PKG-HEFDP3P25HZS", "PKG-HEFDP3P25HZS", 31
 CHANGE = {"only_shape": "ngang", "belt_limit_s": 17, "pick": {"Ô 1": {"ngang": PICK}}, "drop": {"ngang": {"A": DROP}}}
-PORT = 8021
+PORT = int(os.environ.get("HMI2_PORT", 8021))
 
 # Băng tải, đơn vị cm, IR 1 ở 0. Tốc độ là trung bình đo được: 22 cm trong 14,55 giây ở 40%.
 IR2, BELT_END, SPEED = 22.0, 25.0, 22 / 14.55
@@ -229,6 +230,8 @@ class Rig:
         self.app = Hmi(self.folder, lambda _: self.hw, lambda: [{"device": "GIA", "description": "Bo mạch giả", "arm": True}], scanner=scanner, eye=eye)
         self.flow, self.old = self.app.flow, None
         self.flow.sim = self.play
+        self.flow.sim_boxes = [{"name": name, "grams": grams, "shape": "ngang", "slip": slip}
+                               for name, grams, slip in (("Kiện đúng cân", GRAMS, False), ("Kiện sai cân", 45, False), ("Kiện sẽ gắp trượt", GRAMS, True))]
 
     def play(self, body):
         hw = self.hw
@@ -245,6 +248,8 @@ class Rig:
             elif body.get("op") == "take":
                 hw.box = None
             hw.note(f"người: {body.get('op')}")
+        if body.get("op") == "take":
+            time.sleep(0.3)  # IR lọc 80 ms: trả lời xong thì cảm biến đã thấy trống
 
     def do(self, action, /, **body):
         assert self.app.act(action, body), (action, body, self.app.error)
@@ -562,7 +567,8 @@ def leave_open():
         rig.close()
         return print(f"Cổng {PORT} đang bận: http://127.0.0.1:{PORT}")
     rig.ready()
-    print(f"MÔ PHỎNG đang mở: http://127.0.0.1:{PORT}  (Ctrl+C để đóng)", flush=True)
+    rig.app.watch_pages(LEASE_S)  # như chương trình thật: đóng hết trang thì máy tự dừng
+    print(f"MÔ PHỎNG đang mở: http://127.0.0.1:{PORT}/pqc/  (Ctrl+C để đóng)", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

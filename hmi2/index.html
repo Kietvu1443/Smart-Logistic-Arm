@@ -145,6 +145,8 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .lamp { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
 .lamp::before { content: ""; width: 18px; height: 18px; border-radius: 50%; background: var(--green); }
 .lamp.seen::before { background: var(--red); }
+#simBand { margin: 0; padding: 6px 16px; background: #f5a524; color: #1b1d22; text-align: center; font-size: 14px; }
+#simBand b { letter-spacing: .06em; margin-right: 6px; }
 #flowBar { position: sticky; bottom: 0; margin-top: 16px; padding: 12px 0; background: var(--bg); }
 /* Hộp hỏi nằm dưới thanh trên cùng, nên nút cắt xung luôn bấm được. */
 #overlay { position: fixed; inset: 72px 0 0; z-index: 10; background: rgba(4, 7, 12, .82); display: grid; place-items: center; overflow: auto; }
@@ -156,6 +158,7 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
+<p id="simBand" role="note" hidden><b>MÔ PHỎNG</b> Bo mạch, kiện hàng và camera đều là ảo. Không có gì thật chuyển động.</p>
 <header>
   <b>ARM-6</b>
   <nav class="row" id="arms"><button data-arm="1">Tay 1</button><button data-arm="2">Tay 2</button></nav>
@@ -641,6 +644,8 @@ function render() {
   const name = screenName(), s = state && state.status, moving = !!(s && s.busy && !holding && !busy);
   for (const section of $("screen").children) section.hidden = section.id !== name;
   if (name !== "ask") again = again && name === "off";
+  show("simBand", !!(state && state.flow && (state.flow.simulated || state.flow.sim)));
+  show("flashGo", !state || state.can_flash);
   show("cut", true);
   $("cut").disabled = $("hold").disabled = offline || !state || !state.connected;
   text("cut", state && state.two ? "CẮT XUNG CẢ 2 TAY (tay sẽ rơi)" : "CẮT XUNG (tay sẽ rơi)");

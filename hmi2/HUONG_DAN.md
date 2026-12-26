@@ -78,12 +78,15 @@ Dây cảm biến: IR 1 vào chân 20, IR 2 vào chân 19, VCC vào 3V3, GND chu
 ## Giao diện dễ xem ở `/pqc`
 Mở `http://127.0.0.1:8020/pqc` khi HMI đang chạy. Trang này dùng chung máy chủ với HMI hiện tại: mở cả hai cùng lúc được, trả lời ở trang nào thì câu hỏi ở trang kia mất.
 
-- **Giám sát:** sáu công đoạn của kiện đang chạy và một nút lớn cho việc cần làm tiếp.
+- **Giám sát:** sáu công đoạn, hình camera có khung YOLO, robot 3D theo góc bo mạch báo, khối lượng, mã QR, Bãi, kết quả gần đây và một nút lớn cho việc cần làm tiếp. Còn thiếu gì thì nút lớn làm luôn việc đó.
+- Góc trên hình là góc lệnh, vì tay máy không có cảm biến góc. Tỉ lệ góc của hình 3D chưa đo trên robot (xem `pqc/assets/control/arm-map.js`).
 - **Hàng đạt**, **Hàng không đạt:** 500 lần chạy gần nhất trong `ket_qua.jsonl`, kèm lý do trả hàng. Lần chạy bị dừng giữa chừng nằm riêng ở **Chưa hoàn tất**.
 - **Điều khiển:** tay 1 có hình 3D, tay 2 chỉ xem góc. Dạy tay 2, giới hạn khớp, cài đặt luồng và phần mềm bo mạch vẫn ở giao diện hiện tại, bấm **Giao diện kỹ thuật**.
 - **DỪNG** và **CẮT XUNG** luôn ở trên cùng, dùng được cả khi đang mở hộp thoại.
 
-Tập với bo mạch giả: `.venv\Scripts\python.exe tests\hmi2_demo_flow.py`. Thêm `--hai-tay` để có cả tay 2. Trang `/pqc` không có nút giả lập, nên đặt kiện giả ở màn **Chạy tự động** của giao diện hiện tại.
+Tập với bo mạch giả: `.venv\Scripts\python.exe tests\hmi2_demo_flow.py`. Thêm `--hai-tay` để có cả tay 2. Trang `/pqc` có dải **MÔ PHỎNG** ở mọi trang và ô **Kiện ảo** để đặt kiện; chạy thật thì hai thứ này không hiện.
+
+Tập với bài và cài đặt thật trên bo mạch ảo: `tests\hmi2_real_set_sim.py --chuan-bi` một lần, rồi `--mo`. Đặt biến `HMI2_SIM` (thư mục riêng) và `HMI2_PORT` nếu đang có một bản khác chạy.
 
 ## Quét QR và tra đơn
 Dùng được cả khi chưa cắm tay máy.
