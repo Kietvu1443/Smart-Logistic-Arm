@@ -16,6 +16,7 @@ TICK = 0.05
 COAST_S = 1.0       # chờ băng tải hết trôi (bo mạch khóa tay máy 0,8 giây)
 CAMERA_LAG_S = 0.3  # khung hình chụp trước khi mọi thứ đứng yên thì bỏ
 MIN_CONF = 0.5
+HISTORY = 500       # số lần chạy gần nhất gửi cho trang kết quả
 LIGHTEST = 5        # gam; nhẹ hơn thì coi như cân trống
 
 DEFAULTS = {
@@ -114,7 +115,7 @@ class Flow:
         self.unlocked = None  # kết nối đã được mở khóa chế độ thật; kết nối lại là khóa lại
         self.running, self.state, self.step_mode = False, "", False
         self.prompt, self.answer, self.damaged, self.may_damage = None, None, False, False
-        self.info, self.note, self.gen = {}, "", 0
+        self.info, self.note, self.gen, self.asked = {}, "", 0, 0
         self.results = self._last_results()
 
     # ---------- cài đặt ----------
@@ -250,13 +251,15 @@ class Flow:
         self.gen, self.running, self.state = gen, True, "weigh"
         self.prompt = self.answer = None
         self.damaged, self.may_damage, self.on_belt = False, True, False
-        self.info = {"weight_g": None, "code": "", "expected_g": None, "area": "", "zone": "", "shape": "", "share": None, "pick": "", "drop": ""}
+        self.hmi.alone = ""
+        self.info = {"fail_reason": "", "fail_at": "", "tolerance_g": self.config["tolerance_g"], "weight_g": None, "code": "", "expected_g": None, "area": "", "zone": "", "shape": "", "share": None, "pick": "", "drop": ""}
         threading.Thread(target=self._job, daemon=True).start()
 
     def do_answer(self, body, gen):
         prompt, choice = self.prompt, body.get("choice")
-        if not self.running or not prompt or choice not in prompt["choices"]:
-            self._bad("Lựa chọn này không còn nữa.")
+        # Số của câu hỏi: bấm muộn, hoặc trang kia đã trả lời rồi, thì không được tính cho câu hỏi khác.
+        if not self.running or not prompt or self.answer or type(body.get("id")) is not int or body["id"] != prompt["id"] or choice not in prompt["choices"]:
+            self._bad("Câu hỏi này đã được trả lời hoặc không còn nữa. Xem lại màn hình.")
         value = body.get("value")
         if choice == "weight" and (type(value) not in (int, float) or not 1 <= value <= 5000):
             self._bad("Nhập khối lượng từ 1 đến 5000 g.")
@@ -303,7 +306,8 @@ class Flow:
 
     def _ask(self, text, choices, kind="error"):
         """Hiện một câu cùng các nút, chờ người dùng. kind: "error" hoặc "ask"."""
-        prompt = {"text": text, "choices": choices, "kind": kind}
+        self.asked += 1
+        prompt = {"id": self.asked, "text": text, "choices": choices, "kind": kind}
         self.answer, self.prompt = None, prompt
         try:
             while not self.answer or self.answer[0] is not prompt:
@@ -542,6 +546,7 @@ class Flow:
         self._arrive(self.hmi.cal["home"])
 
     def _return(self, reason):
+        self.info.update(fail_reason=reason, fail_at=self.state)  # bấm DỪNG lúc đang trả hàng cũng không mất lý do
         self.may_damage, self.state = False, "return"
         text, back = f"Trả hàng: {reason}", self.on_belt and self.config["return"] == "reverse"
         if back:
@@ -585,7 +590,8 @@ class Flow:
                 result, reason = "returned", str(exc)
                 self._return(reason)
         except self.Cancelled:
-            result, reason = "stopped", "Người dùng bấm DỪNG hoặc CẮT XUNG."
+            alone = self.hmi.off_gen == self.hmi.alone_gen
+            result, reason = "stopped", "Không còn trang điều khiển nào đang mở nên đã tự dừng." if alone else "Người dùng bấm DỪNG hoặc CẮT XUNG."
         except Ended as exc:
             reason = reason or f"Người dùng kết thúc. {exc}"
         except (Stop, self.Refused) as exc:
@@ -617,15 +623,36 @@ class Flow:
             self.hmi.log.append(f"! Không ghi được {self.log_path.name}: {exc}")
             row["reason"] = (reason + f" Không ghi được file {self.log_path.name}.").strip()
 
-    def _last_results(self):
+    def _rows(self):
+        """Mọi lần chạy đã lưu, cũ trước mới sau. Dòng hỏng thì bỏ qua."""
         try:
-            return [json.loads(line) for line in self.log_path.read_text(encoding="utf-8").splitlines()[-10:]]
-        except (OSError, ValueError):
+            lines = self.log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
             return []
+        rows = []
+        for line in lines:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("result") in ("ok", "returned", "stopped") and isinstance(row.get("time"), str):
+                rows.append(row)
+        return rows
+
+    def _last_results(self):
+        return self._rows()[-10:]
+
+    def history(self):
+        """Cho trang Hàng đạt, Hàng không đạt: các lần chạy mới nhất trước, và tổng của cả file."""
+        rows, count = self._rows(), {"pass": 0, "fail": 0, "stopped": 0}
+        for row in rows:
+            row["group"] = "pass" if row["result"] == "ok" else "fail" if row["result"] == "returned" or row.get("fail_reason") else "stopped"
+            count[row["group"]] += 1
+        return {"rows": rows[::-1][:HISTORY], "count": count}
 
     def snapshot(self):
         return {
-            "running": self.running, "state": self.state, "title": STATES[self.state], "step": self.step_mode, "prompt": self.prompt, "note": self.note,
+            "running": self.running, "state": self.state, "title": STATES[self.state], "step": self.step_mode, "prompt": None if self.answer else self.prompt, "note": self.note,
             "may_damage": self.running and self.may_damage, "info": self.info, "results": self.results[::-1], "config": self.config,
             "missing": [] if self.running else self.missing(), "assigned": self.assigned(), "simulated": self.simulated, "locked": self.locked, "allow_real": self.allow_real,
             "view": self.judge(self.eye.shot) if self.eye else None, "eye_on": bool(self.eye and self.eye.process), "eye_error": self.eye.error if self.eye else "",

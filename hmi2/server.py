@@ -28,6 +28,9 @@ MAX_STEPS = 30       # firmware nhận tối đa 30 bước mỗi lần chạy
 MAX_SEQUENCES = 30
 POLL_S = 0.25
 JOINT_GAP_S = 0.4    # nghỉ giữa hai khớp khi bật lần lượt
+LEASE_S = 3.0        # quá chừng này không trang nào hỏi trạng thái thì coi như mất người điều khiển
+UI = HERE / "pqc"    # giao diện mới ở /pqc/
+KINDS = {".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".woff2": "font/woff2"}
 
 # Cài đặt lần đầu
 SLOW = 25            # % tốc độ khi cài đặt và khi về tư thế nghỉ
@@ -40,6 +43,8 @@ PULSE_LOW, PULSE_HIGH = 500, 2500  # µs, bo mạch không phát ngoài khoảng
 GRIP_RANGE = (70, 105)  # khoảng khởi điểm của kẹp, chưa kiểm chứng trên tay máy
 
 LOST = "Mất kết nối với bo mạch. Kiểm tra cáp USB. Nếu tay máy còn cứng, ngắt công tắc nguồn servo."
+ALONE = ("Không còn trang điều khiển nào đang mở nên băng tải và tay máy đã tự dừng. "
+         "Kiện có thể còn trên băng hoặc trong kẹp: kiểm tra cả hai chỗ rồi mới bấm Bắt đầu.")
 OFF_FAILED = "Chưa tắt được servo. Ngắt công tắc nguồn servo ngay."
 WRONG_FW = "Bo mạch chưa có phần mềm phù hợp."
 ERRORS = {
@@ -121,6 +126,7 @@ class Hmi:
         self.second = SecondArm(self, folder)
         self.scanner, self.eye = scanner or scan.Scanner(), eye or Eye()
         self.flow = Flow(self, folder, Refused, Cancelled, self.scanner, self.eye, allow_real)
+        self.seen_at, self.alone, self.alone_gen = 0.0, "", -1  # xem watch_pages
         self.closed = threading.Event()
         threading.Thread(target=self._poll_loop, daemon=True).start()
 
@@ -249,6 +255,39 @@ class Hmi:
                 finally:
                     self.cmd_lock.release()
 
+    # ---------- mất trang điều khiển ----------
+    def seen(self):
+        """Một trang vừa hỏi trạng thái."""
+        self.seen_at = time.monotonic()
+
+    def _active(self):
+        s = self.status
+        return bool(self.link and self.fw and s and (s["busy"] or s["belt"]["run"] or self.flow.running or self.cmd_lock.locked()
+                                                     or self.second.status and self.second.status["busy"]))
+
+    def watch_pages(self, lease=LEASE_S):
+        """Không còn trang nào mở mà máy đang làm việc thì gửi STOP: băng dừng, tay giữ tại chỗ, không cắt xung.
+
+        Chỉ dừng một lần cho mỗi lần mất trang, để khớp đang cài đặt vẫn tự lùi khỏi cuối hành trình được.
+        """
+        self.seen()
+        threading.Thread(target=self._pages_loop, args=(lease,), daemon=True).start()
+
+    def _pages_loop(self, lease):
+        done = None  # đã dừng cho lần mất trang này
+        while not self.closed.wait(min(POLL_S, lease / 4)):
+            last = self.seen_at
+            if time.monotonic() - last <= lease or done == last or self.flash["running"] or not self._active():
+                continue
+            self.alone_gen = self.off_gen + 1  # trước khi gửi, để luồng tự động biết vì sao bị dừng
+            try:
+                self.call("STOP", is_off=True)
+            except Refused as exc:  # thử lại ở vòng sau; mất cáp thì bo mạch tự dừng
+                self.log.append(f"! {exc}")
+                continue
+            done, self.alone = last, ALONE
+            self.log.append("! " + ALONE)
+
     def _refresh(self, timeout=1.0):
         """Hỏi trạng thái của mọi tay đang có."""
         self.main.call("STATUS", timeout)
@@ -350,7 +389,9 @@ class Hmi:
         return integer(body.get("joint"), 0, self.grip, "Khớp")
 
     def do_clear(self, body, gen):
-        """Đóng thông báo lỗi."""
+        """Đóng thông báo lỗi, hoặc xác nhận đã xem lời nhắc sau khi máy tự dừng."""
+        if body.get("alone") is True:
+            self.main.alone = ""
 
     def _find_ports(self):
         ports = [p["device"] for p in self.list_ports() if p["arm"]]
@@ -955,6 +996,13 @@ class Hmi:
             steps.insert(index + 1, list(steps[index]))
         self._steps(body, change)
 
+    def do_step_move(self, body, gen):
+        """Đưa một bước tới vị trí khác trong bài. Không làm tay máy chạy."""
+        def change(steps):
+            index, to = (integer(body.get(k), 0, len(steps) - 1, "Bước") for k in ("index", "to"))
+            steps.insert(to, steps.pop(index))
+        self._steps(body, change)
+
     def do_step_go(self, body, gen):
         """Đưa tay máy tới đúng một bước."""
         self._ready()
@@ -1051,7 +1099,7 @@ class Hmi:
                 "step": main.step, "cut": self.cut, "parking": self.parking, "at_home": self._at_home(),
                 "may_jump": self._may_jump(), "setup": dict(self.setup) if self.setup else None,
                 "sequences": self.sequences, "speed": self.speed, "pause": self.pause, "smooth": self.smooth,
-                "flash": main.flash, "can_flash": main.flash_cmd is not None,
+                "alone": main.alone, "flash": main.flash, "can_flash": main.flash_cmd is not None,
                 "arm": self.number, "two": len(arms) == 2, "old_fw": bool(main.status) and "two" not in main.status, "failed": failed.number if failed else 0,
                 "other_on": any(arm is not self and arm.status and arm.status["on"] for arm in arms),
                 "other_busy": any(arm is not self and arm.status and arm.status["busy"] for arm in arms),
@@ -1119,6 +1167,11 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         return self.headers.get("Host") in hosts and (origin is None or origin in [f"http://{h}" for h in hosts])
 
+    def _file(self, path):
+        """File của giao diện /pqc/. Danh sách lập một lần khi mở máy chủ nên không đi ra ngoài thư mục được."""
+        file = self.server.files.get(path)
+        return self._reply(200, file.read_bytes(), KINDS[file.suffix]) if file else self._reply(404, {"error": "not found"})
+
     def _reply(self, code, body, kind="application/json"):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
@@ -1133,6 +1186,17 @@ class Handler(BaseHTTPRequestHandler):
         if not self._allowed():
             return self._reply(403, {"error": "forbidden"})
         hmi = self.server.hmi
+        if self.path.startswith("/api/state"):  # tính từ lúc yêu cầu tới, trước mọi khóa
+            hmi.seen()
+        if self.path == "/pqc":
+            self.send_response(302)
+            self.send_header("Location", "/pqc/")
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        if self.path.startswith("/pqc/") or self.path == "/nhip.js":
+            return self._file(self.path.split("?")[0])
+        if self.path == "/api/results":
+            return self._reply(200, hmi.flow.history())
         if self.path in ("/", "/?arm=1", "/?arm=2"):
             return self._reply(200, (HERE / "index.html").read_bytes(), "text/html")
         match = re.fullmatch(r"/api/state(\?arm=[12])?(?:[?&](log|scale)=1)?", self.path)
@@ -1186,18 +1250,23 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = False  # trên Windows, bật cờ này cho phép hai HMI cùng giữ một cổng
 
 
-def make_server(hmi, port=8020, scanner=None):
+def make_server(hmi, port=8020, scanner=None, lease=None):
+    """lease: số giây không có trang nào mở thì tự dừng. None là không kiểm tra."""
     server = Server(("127.0.0.1", port), Handler)
     server.daemon_threads = True
     server.hmi = hmi
     server.scan = scanner or hmi.scanner
+    server.files = {"/pqc/" + f.relative_to(UI).as_posix(): f for f in UI.rglob("*") if f.is_file() and f.suffix in KINDS}
+    server.files |= {"/pqc/": UI / "index.html", "/nhip.js": HERE / "nhip.js"}
+    if lease:
+        hmi.watch_pages(lease)
     return server
 
 
 def serve(hmi, port=8020):
     import webbrowser
     try:
-        server = make_server(hmi, port)
+        server = make_server(hmi, port, lease=LEASE_S)
     except OSError:
         hmi.close()
         print(f"HMI 2.0 đang chạy rồi: http://127.0.0.1:{port}")

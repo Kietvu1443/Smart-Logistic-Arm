@@ -551,7 +551,7 @@ async function fix(kind) {
   if (kind === "off") return post("off");
   if (kind === "flash") return flash();
   if (kind === "safe") return confirmSafe(3 - ARM);
-  return post("clear");
+  return post("clear", { alone: !state.error });  // lời nhắc sau khi tự dừng nằm dưới thông báo lỗi
 }
 async function confirmSafe(which) {
   if (await box(`Tay ${which} đang tắt và nằm ở chỗ an toàn?`, `Nhìn tận nơi: tay ${which} đã tắt hoặc đã ngắt nguồn servo, nằm yên, và không nằm trong tầm với của tay kia.`,
@@ -641,7 +641,7 @@ function render() {
   $("cut").disabled = $("hold").disabled = offline || !state || !state.connected;
   text("cut", state && state.two ? "CẮT XUNG CẢ 2 TAY (tay sẽ rơi)" : "CẮT XUNG (tay sẽ rơi)");
 
-  const error = offline ? "Chương trình trên máy tính đã đóng. Mở lại run.bat." : state ? state.error : "";
+  const error = offline ? "Chương trình trên máy tính đã đóng. Mở lại run.bat." : state ? state.error || state.alone : "";
   show("alert", !!error && name !== "start");
   text("alertText", error); text("alertFix", state && state.fix ? FIX[state.fix] : "Đóng");
   show("goAdv", ["start", "intro", "off", "ask", "ready"].includes(name) && !offline);
@@ -1067,7 +1067,7 @@ function renderAuto() {
   fill("flowRows", f.results, () => f.results.map(r => make("tr", {}, ...[r.time.slice(11), RESULT[r.result] + (r.mode === "gia" ? " (giả)" : ""), r.weight_g ? `${r.weight_g} g` : "", r.area,
     [r.zone, f.shapes[r.shape]].filter(Boolean).join(", "), r.reason].map(v => make("td", { textContent: v })))));
 }
-const answerFlow = choice => post("flow_answer", { choice, value: choice === "code" ? $("flowText").value : choice === "weight" ? Number($("flowGrams").value) : null });
+const answerFlow = choice => post("flow_answer", { id: state.flow.prompt && state.flow.prompt.id, choice, value: choice === "code" ? $("flowText").value : choice === "weight" ? Number($("flowGrams").value) : null });
 
 // ---------- cài đặt luồng: sửa trên bản nháp, bấm Lưu mới gửi ----------
 let draft = null, dirty = false, drag = null;
@@ -1300,6 +1300,7 @@ $("flashGo").onclick = flash;
 $("disconnect").onclick = async () => { if (!state.status.on || await support("Ngắt kết nối sẽ tắt tay máy.")) { view = "ready"; post("disconnect"); } };
 render();
 poll();
+new Worker("/nhip.js");  // báo còn trang đang mở, kể cả khi trang bị ẩn hoặc đang hiện hộp thoại
 </script>
 </body>
 </html>

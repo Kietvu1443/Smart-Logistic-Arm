@@ -115,7 +115,7 @@ def asked(app, text, timeout=12):
 
 def say(app, choice, value=None):
     old = app.flow.prompt
-    assert app.act("flow_answer", {"choice": choice, "value": value}), app.error
+    assert app.act("flow_answer", {"id": old["id"], "choice": choice, "value": value}), app.error
     until(lambda: app.flow.prompt is not old, app)
 
 
@@ -365,7 +365,7 @@ def test_label_without_a_weight_is_asked_once_and_remembered(rig):
     app.scanner.label = "P002|HN"
     place(app)
     assert "weight" in asked(app, "Chưa có khối lượng đúng")["choices"]
-    assert not app.act("flow_answer", {"choice": "weight", "value": 0})
+    assert not app.act("flow_answer", {"id": app.flow.prompt["id"], "choice": "weight", "value": 0})
     say(app, "weight", 100)
     assert finish(app, "ok")["expected_g"] == 100
     assert app.scanner.expected(app.scanner.lookup("P002|HN")) == (100, "")
