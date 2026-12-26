@@ -58,7 +58,7 @@ Sau khi bấm **BẮT ĐẦU**, trang tự dẫn qua 6 khớp. Với mỗi khớ
 - Cần chạy ngay: bấm **Bỏ qua cài đặt**. Khớp chưa cài dùng giới hạn chưa kiểm chứng nên có thể đâm vào cữ chặn. Cài lại từng khớp trong **Nâng cao**, nút **Cài đặt lại**.
 
 ## Chạy tự động (một kiện mỗi lần, chỉ tay 1)
-Tập không cần phần cứng: mở `run_mo_phong.bat`. Lần đầu chạy thật: làm theo `CHECKLIST_NGAY_MAI.md`. Cần phần mềm bo mạch 2.7.0.
+Tập không cần phần cứng: mở `run_mo_phong.bat`. Lần đầu chạy thật: làm theo `CHECKLIST_NGAY_MAI.md`. Cần phần mềm bo mạch 2.7.1.
 
 1. Bấm **Chạy tự động**. Trang liệt kê những gì còn thiếu. Đủ rồi thì bấm **Chạy 1 kiện**.
 2. Đặt kiện lên cân, chờ cân xong, chuyển sang đầu băng rồi bấm **Đã đặt lên băng**.
@@ -73,7 +73,7 @@ Tập không cần phần cứng: mở `run_mo_phong.bat`. Lần đầu chạy t
 - Chế độ thật bị khóa. Mở bằng `run_that.bat`, rồi bấm **Mở khóa chế độ thật** sau mỗi lần kết nối. `run.bat` không mở khóa được.
 - Kết quả từng kiện nằm trong `ket_qua.jsonl`, cài đặt trong `luong.json`, đều chỉ trên máy này.
 
-Dây cảm biến: IR 1 vào chân 17, IR 2 vào chân 18, VCC vào 3V3, GND chung, tín hiệu không quá 3,3 V. Chân 19 không còn dùng.
+Dây cảm biến: IR 1 vào chân 20, IR 2 vào chân 19, VCC vào 3V3, GND chung, tín hiệu không quá 3,3 V. Đây là hai chân của cổng USB riêng trên chip, nên không cắm cáp vào cổng đó; chỉ dùng cổng UART.
 
 ## Giao diện dễ xem ở `/pqc`
 Mở `http://127.0.0.1:8020/pqc` khi HMI đang chạy. Trang này dùng chung máy chủ với HMI hiện tại: mở cả hai cùng lúc được, trả lời ở trang nào thì câu hỏi ở trang kia mất.

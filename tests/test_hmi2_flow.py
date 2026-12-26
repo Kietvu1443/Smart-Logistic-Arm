@@ -571,7 +571,7 @@ def test_real_mode_is_locked_until_confirmed_and_locks_again_after_reconnect(rig
 def test_only_the_fake_board_counts_as_simulation(rig):
     app = rig()
     assert app.flow.simulated and not app.flow.locked
-    app.fw = "2.7.0"
+    app.fw = "2.7.1"
     assert not app.flow.simulated and app.flow.locked
 
 
@@ -604,7 +604,7 @@ SQUARE = [[0.1, 0.1], [0.2, 0.1], [0.2, 0.9], [0.1, 0.9]]
     ({"zones": [sim.ZONE, {"name": "Z2", "points": [[0.6, 0.1], [0.9, 0.1], [0.9, 0.9], [0.6, 0.9]]}]}, "chồng lên nhau"),
     ({"zones": [sim.ZONE, {"name": "Zone 1", "points": SQUARE}]}, "tên riêng"), ({"zones": [{"name": "Z", "points": SQUARE[:3]}]}, "bốn góc"),
     ({"zones": [{"name": "Z", "points": [SQUARE[0], SQUARE[2], SQUARE[1], SQUARE[3]]}]}, "bốn góc"), ({"zones": []}, "Bảng gán bài"), ({"zones": ["x"]}, "không hợp lệ"),
-    ({"pick": {"Zone 1": {"tròn": "x"}}}, "Bảng gán bài"), ({"ir_high": [0, 2]}, "cảm biến"), ({"lạ": 1}, "không hợp lệ"), ({"return": "ném"}, "không hợp lệ")])
+    ({"pick": {"Zone 1": {"tròn": "x"}}}, "Bảng gán bài"), ({"ir_high": [0, 2]}, "cảm biến"), ({"lạ": 1}, "không hợp lệ"), ({"return": "ném"}, "không hợp lệ"), ({"only_shape": "tròn"}, "không hợp lệ")])
 def test_bad_settings_are_refused_and_not_saved(rig, tmp_path, change, text):
     app = rig()
     before = (tmp_path / "luong.json").read_bytes()

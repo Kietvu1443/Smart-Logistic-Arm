@@ -22,9 +22,10 @@ LIGHTEST = 5        # gam; nhẹ hơn thì coi như cân trống
 DEFAULTS = {
     "areas": {"A": [70, 130], "B": [170, 230], "C": [270, 330]}, "tolerance_g": 20,
     "min_share": 60, "frames": 5, "square_max": 1.15, "rect_min": 1.35, "belt_axis": "x",
+    "only_shape": "",  # hôm nay chỉ có một loại kiện: khóa trong zones.SHAPES; rỗng là chọn theo hình YOLO
     "belt_speed": 40, "belt_limit_s": 15, "qr_limit_s": 15, "look_limit_s": 8,
     "return": "person", "back_limit_s": 15, "back_tail_ds": 20,
-    "ir_high": [0, 0], "ir_ms": 80, "zones": [], "pick": {}, "drop": {},
+    "ir_high": [0, 0], "ir_ms": 80, "belt": [], "zones": [], "pick": {}, "drop": {},
 }
 # (nhỏ nhất, lớn nhất, chỉ nhận số nguyên)
 NUMBERS = {
@@ -69,7 +70,7 @@ def check_config(new, refuse):
             refuse(f"Giá trị {key} phải từ {low} đến {high}.")
     if new["square_max"] >= new["rect_min"]:
         refuse("Tỉ lệ của hộp vuông phải nhỏ hơn tỉ lệ của hộp chữ nhật.")
-    if new["belt_axis"] not in ("x", "y") or new["return"] not in ("person", "reverse"):
+    if new["belt_axis"] not in ("x", "y") or new["return"] not in ("person", "reverse") or new["only_shape"] not in ("", *zones.SHAPES):
         refuse("Lựa chọn không hợp lệ. Tải lại trang.")
     if type(new["ir_high"]) is not list or len(new["ir_high"]) != 2 or any(type(v) is not int or v not in (0, 1) for v in new["ir_high"]):
         refuse("Mức của cảm biến không hợp lệ.")
@@ -81,6 +82,11 @@ def check_config(new, refuse):
     spans = sorted(new["areas"].values())
     if any(one[1] >= two[0] for one, two in zip(spans, spans[1:])):
         refuse("Khoảng khối lượng của các Bãi không được chồng nhau.")
+    corners = lambda points: type(points) is list and len(points) == 4 and all(
+        type(p) is list and len(p) == 2 and all(number(v) and 0 <= v <= 1 for v in p) for p in points) and \
+        zones.convex(points) and zones.area(points) >= 0.001
+    if new["belt"] != [] and not corners(new["belt"]):
+        refuse("Vùng mặt băng phải là hình bốn góc, không lõm, không tự cắt và không quá nhỏ.")
     if type(new["zones"]) is not list or len(new["zones"]) > 12:
         refuse("Tối đa 12 Zone băng.")
     names = []
@@ -89,9 +95,7 @@ def check_config(new, refuse):
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 20 or name in names:
             refuse("Mỗi Zone băng cần một tên riêng, tối đa 20 ký tự.")
         names.append(name)
-        if type(points) is not list or len(points) != 4 or not all(
-                type(p) is list and len(p) == 2 and all(number(v) and 0 <= v <= 1 for v in p) for p in points) or \
-                not zones.convex(points) or zones.area(points) < 0.001:
+        if not corners(points):
             refuse(f"{name} phải là hình bốn góc, không lõm, không tự cắt và không quá nhỏ.")
     for i, one in enumerate(new["zones"]):
         for two in new["zones"][:i]:
@@ -454,9 +458,10 @@ class Flow:
         """Kết luận từ một khung hình của camera YOLO, dùng cho cả luồng và hình trực tiếp."""
         if not shot:
             return None
-        seen = zones.look(shot["boxes"], shot["size"], self.config)
-        if len(shot["boxes"]) == 1 and shot["boxes"][0][4] < MIN_CONF:
-            seen = {**seen, "pick": "", "why": f"YOLO chưa chắc đây là kiện ({shot['boxes'][0][4]:.0%})."}
+        boxes = zones.real_boxes(shot["boxes"], shot["size"], self.config["belt"], MIN_CONF)
+        seen = zones.look(boxes, shot["size"], self.config)
+        if len(boxes) == 1 and boxes[0][4] < MIN_CONF:
+            seen = {**seen, "pick": "", "why": f"YOLO chưa chắc đây là kiện ({boxes[0][4]:.0%})."}
         return {**seen, "number": shot["number"], "ms": shot["ms"]}
 
     def _watch(self, empty):

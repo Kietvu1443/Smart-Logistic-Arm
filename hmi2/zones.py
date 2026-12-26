@@ -8,6 +8,8 @@ GRIP_STEP = 5    # kẹp đổi ít nhất chừng này độ mới tính là đ
 LIFT = 10        # bước nhấc phải đổi Vai, Khuỷu hoặc Cổ tay ít nhất chừng này độ
 SAME_BASE = 5    # khi nhấc, Đế không được xoay quá chừng này độ
 SAME_POSE = 2
+ON_BELT = 20     # khung có ít nhất chừng này % nằm trên mặt băng mới tính; kiện cao ở sát mép vẫn đạt
+NESTED = 80      # khung nhỏ có ít nhất chừng này % nằm trong khung lớn hơn là cùng một kiện
 
 
 def area(points):
@@ -66,6 +68,22 @@ def shares(box, size, zones):
     return {zone["name"]: round(100 * overlap(frame, zone["points"]) / whole, 1) if whole else 0.0 for zone in zones}
 
 
+def real_boxes(boxes, size, belt, sure):
+    """Bỏ khung ngoài mặt băng, và khung nhỏ nằm trong khung lớn. belt rỗng là chưa đặt vùng băng.
+
+    Khung nhỏ có độ tin từ sure trở lên thì giữ, vì có thể là kiện thật thứ hai.
+    """
+    def inside(box, points):
+        return shares(box, size, [{"name": "", "points": points}])[""]
+    kept = []
+    for box in sorted(boxes, key=lambda b: b[2] * b[3], reverse=True):
+        if belt and inside(box, belt) < ON_BELT:
+            continue
+        if box[4] >= sure or all(inside(box, corners(big, size)) < NESTED for big in kept):
+            kept.append(box)
+    return kept
+
+
 def shape_of(box, belt_axis, square_max, rect_min):
     """vuong, doc, ngang; rỗng là chưa chắc. belt_axis: băng chạy theo chiều "x" hay "y" của hình."""
     w, h = box[2:4]
@@ -87,7 +105,10 @@ def look(boxes, size, config):
     if len(boxes) > 1:
         return {**seen, "why": f"Thấy {len(boxes)} kiện. Chỉ để lại một kiện."}
     seen["shares"] = shares(boxes[0], size, config["zones"])
-    seen["shape"] = shape_of(boxes[0], config["belt_axis"], config["square_max"], config["rect_min"])
+    read, only = shape_of(boxes[0], config["belt_axis"], config["square_max"], config["rect_min"]), config["only_shape"]
+    if {read, only} == {"doc", "ngang"}:  # có thể kiện bị đặt sai hướng: không gắp
+        return {**seen, "why": f"Camera thấy {SHAPES[read]}, nhưng hôm nay chỉ chạy {SHAPES[only]}. Xoay lại kiện."}
+    seen["shape"] = only or read
     if not seen["shape"]:
         return {**seen, "why": "Chưa chắc kiện vuông hay chữ nhật. Đặt kiện thẳng theo băng."}
     if not seen["shares"]:

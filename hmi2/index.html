@@ -335,6 +335,7 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
     <div>
       <div class="view plain"><span class="muted" id="yoloWait"></span><canvas id="yoloView" width="960" height="540" role="img" aria-label="Hình từ camera YOLO ở chỗ gắp"></canvas></div>
       <p id="seen" aria-live="polite"></p>
+      <p class="warn beltUnset" hidden>Chưa đặt 4 góc mặt băng, nên vật nằm ngoài băng vẫn có thể bị đếm là kiện. Mở Cài đặt luồng để đặt.</p>
       <button id="yoloRetry">Mở lại camera YOLO</button>
       <div class="card" id="simCard">
         <h2>Kiện giả</h2>
@@ -368,10 +369,13 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
   <div class="card">
     <h2>Zone băng</h2>
     <p class="muted">Kéo trên hình để vẽ một zone mới. Kéo các góc để chỉnh. Zone băng là chỗ kiện nằm khi được gắp, không phải Bãi thả.</p>
+    <p class="muted">Khung trắng là mặt băng tải: kéo 4 góc cho trùng mặt băng thật. Khung YOLO nằm ngoài mặt băng không được đếm. Dời camera thì phải đặt lại.</p>
+    <p class="warn beltUnset" hidden>Chưa đặt 4 góc mặt băng, nên vật nằm ngoài băng vẫn có thể bị đếm là kiện.</p>
     <div class="auto" style="margin-top:12px">
       <div><div class="view plain"><span class="muted" id="zoneWait"></span><canvas id="zoneView" width="960" height="540" role="img" aria-label="Hình camera YOLO để vẽ Zone băng"></canvas></div><p id="zoneSeen" style="margin-top:10px;max-width:none"></p><button id="zoneRetry">Mở lại camera YOLO</button></div>
-      <div class="stack"><div id="zoneList" class="stack"></div>
-        <label>Băng chạy theo chiều <select id="fsAxis"><option value="x">ngang hình</option><option value="y">dọc hình</option></select></label></div>
+      <div class="stack"><button id="beltSet">Đặt 4 góc mặt băng</button><div id="zoneList" class="stack"></div>
+        <label>Băng chạy theo chiều <select id="fsAxis"><option value="x">ngang hình</option><option value="y">dọc hình</option></select></label>
+        <label>Hôm nay chỉ có một loại kiện <select id="fsOnly"><option value="">tắt, chọn theo hình YOLO</option><option value="vuong">hộp vuông</option><option value="doc">chữ nhật dọc băng</option><option value="ngang">chữ nhật ngang băng</option></select></label></div>
     </div>
   </div>
   <div class="card"><h2>Bài gắp theo Zone băng và hình dạng</h2><table id="pickTable"></table></div>
@@ -982,7 +986,7 @@ async function filmYolo() {
 function drawZones(ctx, zones, W, H, shares, picked, handles) {
   ctx.font = "600 20px Segoe UI, sans-serif";
   zones.forEach((zone, i) => {
-    const color = COLORS[i % COLORS.length], points = zone.points.map(([x, y]) => [x * W, y * H]);
+    const color = zone.color || COLORS[i % COLORS.length], points = zone.points.map(([x, y]) => [x * W, y * H]);
     ctx.beginPath(); points.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
     ctx.fillStyle = color + (zone.name === picked ? "55" : "22"); ctx.fill();
     ctx.strokeStyle = color; ctx.lineWidth = zone.name === picked ? 5 : 2; ctx.stroke();
@@ -1001,6 +1005,8 @@ function drawYolo() {
   ctx.clearRect(0, 0, W, H);
   if (yoloImage) ctx.drawImage(yoloImage, 0, 0);
   if (editing && !draft) return;
+  const belt = (editing ? draft : state.flow.config).belt;
+  if (belt.length) drawZones(ctx, [{ name: "Mặt băng", points: belt, color: "#ffffff" }], W, H, null, "", editing);
   drawZones(ctx, editing ? draft.zones : state.flow.config.zones, W, H, seen && !editing ? seen.shares : null, seen && !editing ? seen.zone : "", editing);
   if (seen && yoloImage) for (const [cx, cy, w, h, conf] of seen.boxes) {
     const kx = W / seen.size[0], ky = H / seen.size[1];
@@ -1034,6 +1040,7 @@ function renderEye(wait, retry) {
   if (!f.eye_error) filmYolo();
   text(wait, f.eye_error || (yoloImage ? "" : "Đang mở camera YOLO và nạp mô hình…"));
   show(retry, !!f.eye_error);
+  for (const p of document.querySelectorAll(".beltUnset")) p.hidden = f.config.belt.length > 0;
 }
 function renderAuto() {
   const f = state.flow, ask = f.prompt, i = f.info;
@@ -1094,6 +1101,7 @@ function renderFlowset() {
   if (!draft) { draft = structuredClone(f.config); dirty = false; for (const id of ["zoneList", "areaRows", "numberRows"]) $(id).dataset.key = ""; }
   renderEye("zoneWait", "zoneRetry");
   if (!yoloRunning) drawYolo();
+  show("beltSet", !draft.belt.length);
   text("zoneSeen", dirty ? "Lưu cài đặt để thấy kết quả theo zone mới." : seenText(f.view));
   fill("zoneList", draft.zones.map((_, n) => n), () => draft.zones.map((zone, n) => make("div", { className: "row" },
     make("input", { type: "text", maxLength: 20, value: zone.name, ariaLabel: `Tên zone ${n + 1}`, style: `width:150px;border-color:${COLORS[n % COLORS.length]}`, oninput: e => {
@@ -1108,15 +1116,17 @@ function renderFlowset() {
   fill("areaRows", 1, () => Object.keys(draft.areas).map(a => make("div", { className: "card" }, make("b", { textContent: `Bãi ${a} ` }),
     field("từ", numberInput(draft.areas[a][0], 1, v => { draft.areas[a][0] = v; })), field(" đến", numberInput(draft.areas[a][1], 1, v => { draft.areas[a][1] = v; })), " g")));
   fill("numberRows", 1, () => NUMBERS.map(([key, label, step]) => field(label, numberInput(draft[key], step, v => { draft[key] = v; }))));
-  $("fsAxis").value = draft.belt_axis; $("fsReturn").value = draft.return; $("fsIr1").value = draft.ir_high[0]; $("fsIr2").value = draft.ir_high[1];
+  $("fsAxis").value = draft.belt_axis; $("fsOnly").value = draft.only_shape; $("fsReturn").value = draft.return; $("fsIr1").value = draft.ir_high[0]; $("fsIr2").value = draft.ir_high[1];
   for (const n of [1, 2]) {
     const known = s && s.ir;
     $("lamp" + n).classList.toggle("seen", !known || !!s.ir[n - 1]);
-    text("lamp" + n, `IR ${n} (chân ${16 + n}): ${!known ? "chưa đọc được" : s.ir[n - 1] ? "CÓ VẬT" : "trống"}`);
+    text("lamp" + n, `IR ${n} (chân ${21 - n}): ${!known ? "chưa đọc được" : s.ir[n - 1] ? "CÓ VẬT" : "trống"}`);
   }
   $("fsSave").disabled = $("fsUndo").disabled = busy || !dirty;
 }
+$("beltSet").onclick = () => { draft.belt = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]; touch(); render(); };
 $("fsAxis").onchange = e => { draft.belt_axis = e.target.value; touch(); };
+$("fsOnly").onchange = e => { draft.only_shape = e.target.value; touch(); };
 $("fsReturn").onchange = e => { draft.return = e.target.value; touch(); };
 for (const n of [0, 1]) $("fsIr" + (n + 1)).onchange = e => { draft.ir_high[n] = Number(e.target.value); touch(); };
 $("fsSave").onclick = async () => { if (await post("flow_config", { config: draft })) { draft = null; render(); } };
@@ -1133,7 +1143,7 @@ $("zoneView").onpointerdown = e => {
   $("zoneView").setPointerCapture(e.pointerId);
   let best = 18;
   drag = { from: [x, y], to: [x, y] };
-  draft.zones.forEach(zone => zone.points.forEach((p, k) => {
+  [...draft.zones, { points: draft.belt }].forEach(zone => zone.points.forEach((p, k) => {
     const far = Math.hypot((p[0] - x) * r.width, (p[1] - y) * r.height);
     if (far < best) { best = far; drag = { zone, k }; }
   }));

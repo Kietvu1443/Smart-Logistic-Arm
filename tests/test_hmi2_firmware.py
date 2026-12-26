@@ -580,6 +580,14 @@ def test_broken_scale_does_not_slow_motion_or_the_cut(board):
     assert board.send("OFF") == "OK" and board.send("CHANNELS") == "CHANNELS:" + "0" * 16
 
 
+def test_ir_pins_are_taken_back_from_usb():
+    code = (FIRMWARE / "src" / "main.cpp").read_text(encoding="utf-8")
+    assert "kIr[2] = {20, 19};" in code and "usb_pad_enable = 0" in code and "dp_pullup = 0" in code
+    setup = code[code.index("void setup() {"):]
+    assert setup.index("hal.allOff()") < setup.index("releaseUsbPins();") < setup.index("arm.begin(")
+    assert "-DARDUINO_USB_CDC_ON_BOOT=0" in (FIRMWARE / "platformio.ini").read_text(encoding="utf-8")
+
+
 def test_scale_pins():
     code = (FIRMWARE / "src" / "main.cpp").read_text(encoding="utf-8")
     assert "kScaleDt = 15, kScaleSck = 16" in code and "INPUT_PULLUP" in code
@@ -657,7 +665,7 @@ def test_server_drives_the_real_firmware_logic(board, tmp_path, monkeypatch):
         assert app.act(action, body), (action, body, app.error)
     try:
         do("start")
-        assert app.fw == "2.7.0" and app.cal["done"] == [0] * 6
+        assert app.fw == "2.7.1" and app.cal["done"] == [0] * 6
         do("setup_begin")
         for joint in range(6):
             do("setup_on")
