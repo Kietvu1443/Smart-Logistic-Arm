@@ -41,6 +41,8 @@ HOLD_S = 8           # giữ gần cuối hành trình lâu hơn thì tự lùi 
 BACK_OFF = 5
 MAX_ANGLE = 270  # người dùng được đặt tới góc này cho mọi khớp; phải khớp kMaxAngle trong arm_logic.h
 PULSE_LOW, PULSE_HIGH = 500, 2500  # µs, bo mạch không phát ngoài khoảng này
+CAL_NAMES = {"map": "Kênh", "min": "Nhỏ nhất", "max": "Lớn nhất", "home": "Tư thế nghỉ (Home)", "pmin": "Xung min", "pmax": "Xung max", "inv": "Đảo chiều", "done": "Đã cài đặt"}
+ARM2_KIND = "hmi2-tay2"  # nhận ra file Xuất tay 2
 GRIP_RANGE = (70, 105)  # khoảng khởi điểm của kẹp, chưa kiểm chứng trên tay máy
 
 # Khớp có servo chưa rõ loại (goi_y1.json, "unknown_servo"): dò theo xung, mỗi đơn vị khoảng 7,4 µs, phủ 500-2500 µs.
@@ -159,6 +161,7 @@ class Hmi:
         self.log = deque(maxlen=200)
         self._init_arm(folder)
         self.second = SecondArm(self, folder)
+        self.changes = []  # [[mục, đang có, trong file], ...] của lần xem trước Nhập tay 2
         self.scanner, self.eye = scanner or scan.Scanner(), eye or Eye()
         self.flow = Flow(self, folder, Refused, Cancelled, self.scanner, self.eye, allow_real)
         self.seen_at, self.alone, self.alone_gen = 0.0, "", -1  # xem watch_pages
@@ -1163,6 +1166,105 @@ class Hmi:
         self.call(f"PAUSE:{self.pause}", gen=gen)
         self.call("RUN:" + "|".join(",".join(map(str, step)) for step in steps), gen=gen)
 
+    # ---------- chuyển tay 2 giữa hai máy tính ----------
+    def arm2_export(self):
+        """Mọi cài đặt và bài của tay 2. Chỉ đọc."""
+        arm = self.main.second
+        arm._ready()
+        if arm.seq_broken:
+            raise Refused(f"File {arm.seq_path.name} bị hỏng nên chưa xuất được.")
+        return {"kind": ARM2_KIND, "fw": self.main.fw, "cal": arm.cal, "speed": arm.speed, "pause": arm.pause, "smooth": arm.smooth, "items": arm.sequences}
+
+    def do_arm2_import(self, body, gen):
+        """Nhập file Xuất tay 2. Không có sure: chỉ so và ghi vào changes. Có sure: ghi đúng những gì đã xem.
+
+        Không gửi lệnh chuyển động nào. Tay 2 phải tắt sẵn, vì đổi kênh, xung hay chiều làm bo mạch cắt xung.
+        """
+        main, arm = self.main, self.main.second
+        seen, main.changes = main.changes, []
+        arm._ready()
+        for each in self.arms:
+            if each._settle(gen)["on"] and each is arm:
+                raise Refused("Tắt tay 2 trước khi nhập.")
+        if arm.setup:
+            raise Refused("Tay 2 đang cài đặt dở. Bấm Để sau ở màn cài đặt rồi nhập lại.")
+        old, new = self.arm2_export(), arm._checked(body.get("data"))
+        names = dict.fromkeys(item["name"] for item in old["items"] + new["items"])
+        sides = [{item["name"]: item for item in side["items"]} for side in (old, new)]
+        shown = [[f"{arm.names[j]}, {title}", old["cal"][k][j], new["cal"][k][j]] for j in range(arm.n) for k, title in CAL_NAMES.items()]
+        shown += [["Tốc độ (%)", old["speed"], new["speed"]], ["Nghỉ giữa các bước (ms)", old["pause"], new["pause"]]]
+        shown += [[f"{arm.names[j]}, Chạy mượt", old["smooth"][j], new["smooth"][j]] for j in range(arm.n)]
+        for name in names:
+            one, two = ((" | ".join(",".join(map(str, step)) for step in side[name]["steps"]) or "chưa có bước") + (" (nháp)" if side[name].get("draft") else "")
+                        if name in side else "không có" for side in sides)
+            shown.append([f"Bài: {name}", one, two])
+        changes = [row for row in shown if row[1] != row[2]]
+        if old["fw"].removesuffix("-gia") != new["fw"].removesuffix("-gia"):
+            changes.append(["Phần mềm bo mạch (chỉ để biết, không đổi)", old["fw"], new["fw"]])
+        if body.get("sure") is not True:
+            main.changes = changes
+            return
+        if changes != seen:
+            raise Refused("Cài đặt đã thay đổi sau khi xem. Chọn lại file rồi xem lại.")
+        backup = arm.seq_path.with_name(time.strftime("tay2_truoc_nhap_%Y%m%d_%H%M%S.json"))
+        backup.write_text(json.dumps(old, ensure_ascii=False, indent=1), encoding="utf-8")
+        if any(old["cal"][k] != new["cal"][k] for k in ("map", "home", "pmin", "pmax", "inv")):  # tư thế nghỉ khác: phải nhìn tận nơi rồi xác nhận lại
+            arm.safe_path.unlink(missing_ok=True)
+            arm.rest_path.unlink(missing_ok=True)
+            arm.call("REST:0", gen=gen)
+        try:
+            arm._write_cal(new["cal"], gen)
+            arm._store(new["items"], new["speed"], new["pause"], new["smooth"])
+        except (Refused, OSError) as exc:
+            try:
+                arm._write_cal(old["cal"], None)
+            except Refused:
+                raise Refused(f"Nhập lỗi và chưa trả lại được cài đặt cũ. Đừng bật tay 2. Nhập lại file {backup.name}. ({exc})") from None
+            raise Refused(f"Chưa nhập được, đã giữ cài đặt cũ. {exc}") from None
+
+    def _checked(self, data):
+        """Kiểm tra hết file trước khi ghi bất cứ gì. Trả về bản chỉ có các mục đã biết."""
+        try:
+            if data["kind"] != ARM2_KIND or not re.fullmatch(r"\d+\.\d+\.\d+(-gia)?", data["fw"]):
+                raise ValueError
+            cal = {k: list(data["cal"][k]) for k in CAL_NAMES}
+            speed, pause = integer(data["speed"], 25, 100, "Tốc độ"), integer(data["pause"], 0, 3000, "Thời gian nghỉ")
+            smooth = [integer(v, 0, 1, "Chạy mượt") for v in data["smooth"]]
+            items = [{"name": item["name"], "steps": [list(step) for step in item["steps"]], **({"draft": True} if item.get("draft") else {})} for item in data["items"]]
+            names = [item["name"] for item in items]
+            if any(len(row) != self.n for row in [smooth, *cal.values(), *(step for item in items for step in item["steps"])]) or \
+                    len(set(names)) != len(names) or len(names) > MAX_SEQUENCES or \
+                    any(not isinstance(name, str) or not 1 <= len(name) <= 40 for name in names) or any(len(item["steps"]) > MAX_STEPS for item in items):
+                raise ValueError
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise Refused("File này không phải file Xuất tay 2, hoặc đã hỏng. Chưa đổi gì.") from None
+        for item in items:
+            for step in item["steps"]:
+                for joint, angle in enumerate(step):
+                    integer(angle, 0, MAX_ANGLE, f"{item['name']}, góc {self.names[joint]}")
+        for j, name in enumerate(self.names):
+            low, high = (integer(cal[k][j], 0, MAX_ANGLE, f"{name}, {CAL_NAMES[k]}") for k in ("min", "max"))
+            integer(cal["map"][j], 0, 15, f"{name}, Kênh")
+            integer(cal["home"][j], low, high, f"{name}, Home")
+            pmin, pmax = (integer(cal[k][j], PULSE_LOW, PULSE_HIGH, f"{name}, {CAL_NAMES[k]}") for k in ("pmin", "pmax"))
+            integer(cal["inv"][j], 0, 1, f"{name}, Đảo chiều")
+            integer(cal["done"][j], 0, 2, f"{name}, Đã cài đặt")
+            if low >= high or pmin >= pmax or high > top_angle(j, pmin, pmax, cal["inv"][j]):
+                raise Refused(f"Giới hạn hoặc xung của {name} trong file không hợp lệ. Chưa đổi gì.")
+        if len(set(cal["map"])) != self.n:
+            raise Refused("Hai khớp trong file trùng kênh. Chưa đổi gì.")
+        return {"fw": data["fw"], "cal": cal, "speed": speed, "pause": pause, "smooth": smooth, "items": items}
+
+    def _write_cal(self, cal, gen):
+        """Ghi cả bộ cài đặt rồi đọc lại. Kênh trước, vì đổi kênh làm bo mạch bỏ dấu đã cài."""
+        if self._read_cal()["map"] != cal["map"]:
+            self._save_map(cal["map"], gen)
+        for joint in range(self.n):
+            if any(self.cal[k][joint] != cal[k][joint] for k in CAL_NAMES):
+                self._save_cal(joint, gen, **{k: cal[k][joint] for k in CAL_NAMES if k != "map"})
+        if self._read_cal() != cal:
+            raise Refused("Bo mạch đọc lại cài đặt không khớp.")
+
     # ---------- nạp firmware ----------
     def do_flash(self, body, gen):
         if self.flash_cmd is None:
@@ -1236,7 +1338,7 @@ class Hmi:
                 "step": main.step, "cut": self.cut, "parking": self.parking, "at_home": self._at_home(),
                 "may_jump": self._may_jump(), "setup": dict(self.setup) if self.setup else None, "guide": self.guide,
                 "sequences": self.sequences, "speed": self.speed, "pause": self.pause, "smooth": self.smooth,
-                "alone": main.alone, "flash": main.flash, "can_flash": main.flash_cmd is not None,
+                "changes": main.changes, "alone": main.alone, "flash": main.flash, "can_flash": main.flash_cmd is not None,
                 "arm": self.number, "two": len(arms) == 2, "old_fw": bool(main.status) and "two" not in main.status, "failed": failed.number if failed else 0,
                 "other_on": any(arm is not self and arm.status and arm.status["on"] for arm in arms),
                 "other_busy": any(arm is not self and arm.status and arm.status["busy"] for arm in arms),
@@ -1343,6 +1445,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.end_headers()
         if self.path.startswith("/pqc/") or self.path == "/nhip.js":
             return self._file(self.path.split("?")[0])
+        if self.path == "/api/arm2_export":
+            try:
+                return self._reply(200, hmi.arm2_export())
+            except Refused as exc:
+                return self._reply(409, {"error": str(exc)})
         if self.path == "/api/results":
             return self._reply(200, hmi.flow.history())
         if self.path in ("/", "/?arm=1", "/?arm=2"):
@@ -1367,7 +1474,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             size = int(self.headers.get("Content-Length", ""))
-            if not 0 <= size <= 10_000:
+            if not 0 <= size <= (200_000 if self.path == "/api/arm2_import" else 10_000):  # 30 bài, mỗi bài 30 bước
                 raise ValueError
         except ValueError:
             self.close_connection = True  # chưa đọc nội dung nên không dùng tiếp kết nối này được
@@ -1433,6 +1540,10 @@ def serve(hmi, port=8020):
         hmi.close()
 
 
+def prebuilt_upload(port):
+    return [sys.executable, "-u", str(HERE / "nap_san.py"), port]
+
+
 def pio_upload(port):
     return [str(PIO), "run", "-d", str(HERE / "firmware"), "-t", "upload", "--upload-port", port]
 
@@ -1440,4 +1551,6 @@ def pio_upload(port):
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     # --cho-phep-that chỉ cho phép mở khóa; người dùng còn phải xác nhận trên trang sau mỗi lần kết nối.
-    serve(Hmi(HERE, flash_cmd=pio_upload if PIO.exists() else None, allow_real="--cho-phep-that" in sys.argv[1:]))
+    # Có bản dựng sẵn (gói cho máy khác) thì nạp đúng bản đó, không build lại.
+    flash_cmd = prebuilt_upload if (HERE / "firmware" / "nap_san").exists() else pio_upload if PIO.exists() else None
+    serve(Hmi(HERE, flash_cmd=flash_cmd, allow_real="--cho-phep-that" in sys.argv[1:]))

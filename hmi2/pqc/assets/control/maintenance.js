@@ -107,7 +107,7 @@ function logSection(el) {
 
 function moreSection(el) {
   const to = (href, words) => make('a', { class: 'kc-btn', href, textContent: words });
-  el.append(mut('Giới hạn khớp, kênh servo, cài đặt lần đầu, phần mềm bo mạch và cài đặt luồng tự động nằm ở giao diện kỹ thuật.'), make('div', { class: 'kc-links' }, to('/', 'Mở giao diện kỹ thuật (tay 1)'), to('/?arm=2', 'Mở giao diện kỹ thuật (tay 2)')));
+  el.append(mut('Giới hạn khớp, kênh servo, cài đặt lần đầu, phần mềm bo mạch, Xuất tay 2, Nhập tay 2 và cài đặt luồng tự động nằm ở giao diện kỹ thuật.'), make('div', { class: 'kc-links' }, to('/', 'Mở giao diện kỹ thuật (tay 1)'), to('/?arm=2', 'Mở giao diện kỹ thuật (tay 2)')));
   return () => {};
 }
 

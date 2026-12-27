@@ -433,6 +433,11 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
     <p id="scaleNow"></p>
     <div class="row" style="margin-top:10px"><label for="scaleGrams">Khối lượng thật (g)</label><input type="number" id="scaleGrams" min="1" max="9999"><button id="scaleCal">Hiệu chỉnh</button></div>
   </div>
+  <div class="card" id="moveCard">
+    <h2>Chuyển tay 2 giữa hai máy tính</h2>
+    <p class="muted">Gồm kênh, giới hạn, Home, chiều, xung, các bài của tay 2 và số phiên bản phần mềm. Nhập chỉ đổi tay 2 và không làm tay nào chạy. Tay 2 phải đang tắt.</p>
+    <div class="row" style="margin-top:10px"><button id="arm2Out">Xuất tay 2</button><button id="arm2In">Nhập tay 2</button><input type="file" id="arm2File" accept=".json" hidden></div>
+  </div>
   <div class="card">
     <h2>Bo mạch</h2>
     <p class="muted" id="boardInfo"></p>
@@ -982,7 +987,7 @@ function renderAdvanced(s) {
   if (!prefsHeld) { $("speed").value = state.speed; $("pause").value = state.pause; }
   text("speedText", $("speed").value + "%");
   show("calCard", !!s); show("disconnect", !!state.fw);
-  show("scaleCard", !!state.fw);
+  show("scaleCard", !!state.fw); show("moveCard", !!state.fw);
   if (state.fw) {
     const w = state.scale, step = scaleStep();
     text("scaleNow", w && w.g !== null ? `Cân đang báo ${w.g} g, ${w.stable ? "đã đứng yên" : "chưa đứng yên"}. Hệ số ${w.factor}, ${w.cal ? "đã hiệu chỉnh" : "chưa hiệu chỉnh"}.` : SCALE[step][0] + (step === "empty" ? " rồi đặt về 0 ở màn Cân." : ""));
@@ -1353,6 +1358,35 @@ $("beltSpeed").oninput = () => { beltHeld = true; text("beltPct", $("beltSpeed")
 $("beltSpeed").onchange = async () => { await post("belt", { op: "speed", value: Number($("beltSpeed").value) }); beltHeld = false; };
 $("speed").oninput = $("pause").oninput = () => { prefsHeld = true; text("speedText", $("speed").value + "%"); };
 $("prefsSave").onclick = async () => { if (await post("prefs", { speed: Number($("speed").value), pause: Number($("pause").value) })) prefsHeld = false; };
+$("arm2Out").onclick = async () => {
+  let data = null;
+  try { data = await (await fetch("/api/arm2_export")).json(); } catch { offline = true; return render(); }
+  if (data.error) return box("Chưa xuất được", data.error, [["Đóng", null]]);
+  const now = new Date(), two = n => String(n).padStart(2, "0");
+  const link = make("a", { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" })),
+    download: `tay2_${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}_${two(now.getHours())}${two(now.getMinutes())}.json` });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+};
+$("arm2In").onclick = () => $("arm2File").click();
+$("arm2File").onchange = async () => {
+  const file = $("arm2File").files[0];
+  if (!file) return;
+  let data = null;
+  try { data = JSON.parse((await file.text()).replace(/^\uFEFF/, "")); } catch { /* máy chủ sẽ báo sai định dạng */ }
+  $("arm2File").value = "";
+  if (!await post("arm2_import", { data })) return;
+  const rows = state.changes;
+  if (!rows.length) return box("Không có gì khác", "Tay 2 trên máy này đã giống hệt file.", [["Đóng", null]]);
+  const cell = value => make("td", { textContent: value, style: "padding:4px 10px 4px 0;overflow-wrap:anywhere;vertical-align:top" });
+  const table = make("table", { style: "width:100%;font-size:15px;text-align:left" }, make("thead", {}, make("tr", {}, ...["Mục", "Đang có", "Trong file"].map(t => make("th", { textContent: t })))),
+    make("tbody", {}, ...rows.map(row => make("tr", {}, ...row.map(cell)))));
+  if (await box("Nhập tay 2 từ file này?", `${rows.length} chỗ khác nhau. Các bài của tay 2 không có trong file sẽ bị xóa. Bản cũ được lưu lại trong thư mục hmi2 (tay2_truoc_nhap_...). Tay 1 không đổi, không tay nào chạy. Mục Đã cài đặt cũng được chép, nên tay 2 bật được mà không phải cài đặt lại: chỉ nhập khi đây đúng là tay 2 đó, cùng servo, cùng cách cắm dây (SDA 10, SCL 11).`,
+    [["Đúng tay 2 đó, nhập", true], ["Hủy", null]], make("div", { style: "max-height:45vh;overflow:auto" }, table)) && await post("arm2_import", { data, sure: true })) {
+    for (const row of calRows) row.dirty = false;
+    box("Đã nhập tay 2", "Trước khi bật tay 2: đưa tay về gần Home mới. Nếu Home, xung, chiều hoặc kênh đã đổi thì phải bấm Đặt làm Home lại để xác nhận tư thế nghỉ.", [["Đã hiểu", null]]);
+  }
+};
 $("flashGo").onclick = flash;
 $("disconnect").onclick = async () => { if (!state.status.on || await support("Ngắt kết nối sẽ tắt tay máy.")) { view = "ready"; post("disconnect"); } };
 render();
