@@ -28,7 +28,7 @@ def test_save_then_compare_both_arms_without_moving_anything(board, tmp_path, ca
     assert (tmp_path / "bai.json").read_bytes() == before
     [path] = tmp_path.glob("cai_dat_2*.json")
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["arm1"]["max"][1] == 150 and saved["arm2"]["home"][0] == 80 and saved["fw"] == "2.7.1"
+    assert saved["arm1"]["max"][1] == 150 and saved["arm2"]["home"][0] == 80 and saved["fw"] == "2.7.2"
     assert run("so") and "GIỐNG HẾT" in capsys.readouterr().out
     board.do("> @92 A2:SETCAL:0:10:171:80:1000:2000:0:1")
     assert not run("so")
