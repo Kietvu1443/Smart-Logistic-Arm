@@ -397,6 +397,7 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 <section id="flash" class="center">
   <h1>Đang cài phần mềm cho bo mạch</h1>
   <progress id="flashBar" max="100" aria-label="Tiến độ"></progress>
+  <p id="flashNow" class="muted"></p>
   <p class="muted">Đừng rút cáp USB. Giữ công tắc nguồn servo tắt.</p>
 </section>
 
@@ -685,7 +686,12 @@ function render() {
     show("startTiles", !offline && !!state && state.fix !== "off");
     return;
   }
-  if (name === "flash") { $("flashBar").value = state.flash.pct; return; }
+  if (name === "flash") {
+    const { pct, board } = state.flash;
+    $("flashBar").value = pct;
+    text("flashNow", board ? `${board}. ${pct ? "Đang ghi vào bo mạch." : "Bản phần mềm vừa với bo, sắp ghi."}` : "Đang chuẩn bị bản phần mềm và kiểm tra bộ nhớ của bo mạch. Lần đầu có thể mất hơn một phút, thanh vẫn ở 0%.");
+    return;
+  }
   if (name === "intro") {
     const count = state.cal.done.filter(Boolean).length;
     show("introJump", ARM === 2);

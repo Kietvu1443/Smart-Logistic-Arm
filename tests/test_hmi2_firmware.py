@@ -1,4 +1,5 @@
 """HMI 2.0: test logic firmware thật (arm_logic.h, biên dịch bằng ziglang) và đường nạp với pio giả."""
+import configparser
 import importlib.util
 import json
 import os
@@ -717,6 +718,54 @@ def test_detect_port_picks_exactly_one_ch343(detect):
     assert detect.pick_port([bluetooth, board], "COM3")[0] is None
 
 
+def _images(mb, end):
+    """bootloader.bin và partitions.bin tối thiểu: cỡ ghi trong bootloader, và chỗ kết thúc phân vùng cuối."""
+    row = b"\xaa\x50\x01\x03" + (end - 0x10000).to_bytes(4, "little") + (0x10000).to_bytes(4, "little") + bytes(20)
+    return bytes([0xE9, 3, 2, {4: 2, 8: 3, 16: 4}[mb] << 4 | 0xF]), row + b"\xeb\xeb" + b"\xff" * 30
+
+
+def test_a_build_that_does_not_fit_the_board_is_refused(detect):
+    mb = 1024 * 1024
+    small, big = detect.build_size(*_images(4, 4 * mb)), detect.build_size(*_images(16, 16 * mb))
+    assert (small, big) == (4, 16)
+    assert detect.build_size(*_images(4, 16 * mb)) == 16  # bảng phân vùng lớn hơn số ghi trong bootloader
+    assert detect.misfit(4, small) == detect.misfit(16, small) == detect.misfit(16, big) == ""
+    assert "cần bo 16 MB" in detect.misfit(4, big) and "Bo 4 MB" in detect.misfit(4, big)
+    assert "Không đọc được" in detect.misfit(0, small)  # không đọc được thì không đoán
+    assert detect.flash_size("Device: 4016\nDetected flash size: 4MB\n") == 4
+    assert detect.flash_size("Detected flash size: Unknown") == detect.flash_size("") == 0
+    with pytest.raises(ValueError):
+        detect.build_size(b"", b"")
+
+
+def test_the_board_check_runs_between_the_build_and_the_upload(detect, monkeypatch):
+    class Env:
+        actions, values = [], {}
+
+        def subst(self, name):
+            return ""
+
+        def Replace(self, **values):
+            self.values.update(values)
+
+        def AddPreAction(self, *action):
+            self.actions.append(action)
+    port = type("P", (), {"device": "COM12", "hwid": "USB VID:PID=1A86:55D3"})
+    monkeypatch.setattr("serial.tools.list_ports.comports", lambda: [port])
+    env = Env()
+    detect.main(env, ["upload"])
+    assert env.actions == [("upload", detect.check_board)] and env.values == {"UPLOAD_PORT": "COM12"}
+
+
+def test_one_4mb_build_is_the_default_and_16mb_stays_as_backup():
+    ini = configparser.ConfigParser(inline_comment_prefixes=None)
+    ini.read(FIRMWARE / "platformio.ini", encoding="utf-8")
+    assert ini["platformio"]["default_envs"] == "hmi2"
+    assert (ini["env:hmi2"]["board_upload.flash_size"], ini["env:hmi2"]["board_build.partitions"]) == ("4MB", "default.csv")
+    old = ini["env:hmi2_16mb"]
+    assert (old["extends"], old["board_upload.flash_size"], old["board_build.partitions"]) == ("env:hmi2", "16MB", "default_16MB.csv")
+
+
 def test_upload_never_erases_and_never_writes_nvs():
     text = "".join(p.read_text(encoding="utf-8").lower() for p in
                    (FIRMWARE / "platformio.ini", FIRMWARE / "detect_port.py", ROOT / "hmi2" / "flash.bat"))
@@ -729,7 +778,9 @@ def test_upload_never_erases_and_never_writes_nvs():
     ("Writing at 0x00000000... (100 %)\nWriting at 0x00010000... (40 %)\nWriting at 0x00020000... (100 %)", 0, ""),
     ("A fatal error occurred: Could not open port COM9, the port is busy", 2, "Cổng đang bận"),
     ("A fatal error occurred: Failed to connect to ESP32-S3: No serial data received.", 2, "Giữ nút BOOT"),
-    ("LỖI: COM9 không phải mạch CH343", 1, "không phải mạch CH343")])
+    ("LỖI: COM9 không phải mạch CH343", 1, "không phải mạch CH343"),
+    ("Bo 4 MB, nạp bản 4 MB.\nWriting at 0x00020000... (100 %)", 0, ""),
+    ("LỖI: Bản này cần bo 16 MB, bo đang cắm là Bo 4 MB. Chưa nạp gì.", 1, "cần bo 16 MB")])
 def test_hmi_flash_reports_pio_results(tmp_path, output, code, expected):
     bench = FakeBench()
     script = f"import sys; print({output!r}); sys.exit({code})"
@@ -741,6 +792,7 @@ def test_hmi_flash_reports_pio_results(tmp_path, output, code, expected):
         while app.flash["running"] and time.monotonic() < deadline:
             time.sleep(0.02)
         assert app.flash["result"] == ("fail" if code else "ok")
+        assert app.flash["board"] == ("Bo 4 MB" if output.startswith("Bo 4") else "")
         assert expected in app.error if expected else app.error == "" and app.fw and app.flash["pct"] == 100
     finally:
         app.close()

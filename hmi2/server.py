@@ -120,7 +120,7 @@ class Hmi:
         self.port = ""
         self.fw = ""
         self.scale, self.scale_until = None, 0.0  # số của cân, chỉ hỏi khi trang đang cần
-        self.flash = {"running": False, "pct": 0, "line": "", "result": ""}
+        self.flash = {"running": False, "pct": 0, "line": "", "result": "", "board": ""}
         self.log = deque(maxlen=200)
         self._init_arm(folder)
         self.second = SecondArm(self, folder)
@@ -1044,7 +1044,7 @@ class Hmi:
                 self.do_off({}, gen)
             except Refused as exc:  # nguồn servo đã tắt nên vẫn nạp được
                 self.log.append(f"! {exc}")
-        self.flash = {"running": True, "pct": 0, "line": "Đang chuẩn bị", "result": ""}
+        self.flash = {"running": True, "pct": 0, "line": "Đang chuẩn bị", "result": "", "board": ""}
         self._drop(self.link)
         threading.Thread(target=self._flash_job, args=(port,), daemon=True).start()
 
@@ -1065,6 +1065,9 @@ class Hmi:
                     why = "Cổng đang bận. Đóng Serial Monitor hoặc chương trình khác rồi thử lại."
                 elif re.search(r"Failed to connect|No serial data received", line):
                     why = "Giữ nút BOOT, bấm RESET, thả BOOT rồi nạp lại."
+                board = re.match(r"(Bo \d+ MB), nạp bản", line)
+                if board:
+                    self.flash = {**self.flash, "board": board[1]}
                 # Chỉ tính phần chương trình (từ 0x10000); các phần nhỏ trước đó cũng chạy tới 100%.
                 percent = re.search(r"Writing at 0x0*[1-9a-f][0-9a-f]{4,}\.* \((\d+) ?%\)", line)
                 self.flash = {**self.flash, "line": line, "pct": int(percent[1]) if percent else self.flash["pct"]}
