@@ -608,7 +608,7 @@ class Flow:
             result, reason = "stopped", f"Lỗi chương trình: {type(exc).__name__}: {exc}"
         finally:
             if result == "stopped" and self.state in ("pick", "check", "drop", "home"):
-                reason += " Tay máy giữ nguyên vị trí. Nếu kẹp đang giữ kiện thì đỡ kiện trước khi bấm Về Home, vì kẹp sẽ mở."
+                reason += " Tay máy không tự chạy tiếp. Nếu kẹp đang giữ kiện thì đỡ kiện trước khi bấm Về Home, vì kẹp sẽ mở."
             if result != "ok" and self.hmi.link:
                 try:
                     self.hmi.call("BELT:STOP")

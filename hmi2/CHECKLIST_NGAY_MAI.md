@@ -5,6 +5,11 @@ Thư mục: `C:\Work\Kilo-Arm-pqc-ui\hmi2`. Bước nào sai thì dừng ở đ�
 ## Mang theo
 Hộp 31 g có nhãn · vật biết chính xác khối lượng 100 g trở lên (200 g càng tốt) · thước đo góc · bút chì, băng keo · giấy trắng hoặc nâu · đồng hồ đo điện · cáp USB cắm cổng **UART** · vài nhãn QR in sẵn.
 
+> ## ⚠ MỖI LẦN trước khi bật nguồn servo
+> - [ ] Bấm **CẮT XUNG**. Trang phải ghi "Đã cắt xung" và không có lỗi đỏ. Chưa thấy vậy thì **không bật nguồn**.
+> - [ ] Tay nằm chắc ở chỗ an toàn, không ai trong tầm với.
+> - [ ] Bật nguồn, **nhìn tay 10 giây**. Tự động đậy, kêu hoặc nóng: ngắt ngay.
+
 ## A. Servo TẮT nguồn
 1. Tay 2 không dùng: rút dây V+ của tay 2 khỏi nguồn chung.
 2. Đóng mọi cửa sổ HMI cũ, Serial Monitor, app camera. Bo mạch đã nạp 2.7.2 nên **không nạp lại**.
@@ -18,12 +23,12 @@ Hộp 31 g có nhãn · vật biết chính xác khối lượng 100 g trở lê
 7. Băng: màn Băng tải, chạy, bấm **DỪNG**. Phải đứng ngay.
 
 ## B. Camera
-8. Gắn chặt camera YOLO nhìn thẳng xuống chỗ gắp. Trong Cài đặt luồng: kéo lại **4 góc mặt băng** và **Ô 1** quanh chỗ gắp, Lưu.
+8. Gắn chặt camera YOLO nhìn thẳng xuống chỗ gắp. Trong Cài đặt luồng: kéo lại **4 góc mặt băng** và **Ô 1** quanh chỗ gắp. Xem mục **Bãi theo khối lượng**: Bãi A phải là **15 đến 50 g**. Lưu.
 9. Đặt hộp ở chỗ gắp, nhìn 30 giây: phải thấy 1 khung, trong Ô 1 từ 85%. Chập chờn thì dán giấy trắng lên mặt hộp.
 10. Chọn hướng đặt hộp mà kẹp gắp được. Đặt **"Hôm nay chỉ có một loại kiện"** đúng hướng đó (dọc băng hoặc ngang băng), Lưu.
 11. Quét QR thử. Không đọc được thì gõ mã tay, vẫn chạy được.
 
-## C. Cài đặt tay đen (lúc này mới bật nguồn servo)
+## C. Cài đặt tay đen (lúc này mới bật nguồn servo, làm khung ⚠ trước)
 **KHÔNG bấm "Bỏ qua cài đặt"**: nó lấy số của tay trắng, khớp có thể giật mạnh và đâm vào cữ.
 12. Bấm **Bắt đầu cài đặt**. Làm **Đế, Vai trước**, rồi các khớp còn lại, từng khớp:
     - Đỡ tay, đưa khớp gần tư thế nghỉ, bật. Giật hoặc kêu: CẮT XUNG, sửa số bắt đầu.
