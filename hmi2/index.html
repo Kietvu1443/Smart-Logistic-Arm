@@ -514,6 +514,13 @@ function box(title, message, buttons, body) {
 }
 const support = what => box("Hãy đỡ tay máy", `${what} Tay máy sẽ thả lỏng ngay khi bạn bấm.`, [["Đang đỡ, làm đi", true], ["Hủy", null]]);
 document.addEventListener("keydown", e => { if (e.key === "Escape" && answer) answer(null); });
+/** Về Home và Tắt tay máy đưa cả kẹp về góc Home: kẹp đang khác góc đó thì có thể đang giữ kiện. */
+async function toHome(action) {
+  const { a } = state.status, { home } = state.cal;
+  if (a[a.length - 1] !== home[home.length - 1] && !await box("Kẹp sẽ đổi góc", "Tay máy về nghỉ thì kẹp cũng quay về góc Home và có thể mở ra. Nếu kẹp đang giữ kiện, đỡ hoặc lấy kiện ra trước, kẻo rơi.",
+    [["Đã kiểm tra, làm đi", true], ["Hủy", null]])) return;
+  post(action);
+}
 
 // ---------- gọi máy chủ ----------
 function accept(next) {
@@ -1284,9 +1291,9 @@ $("introSkip").onclick = $("setupSkip").onclick = async () => {
 
 $("parkGo").onclick = () => post(state.status.busy || !state.at_home ? "park_cancel" : "park_off");
 $("parkNo").onclick = () => post("park_cancel");
-$("powerOff").onclick = () => post("park");
+$("powerOff").onclick = () => toHome("park");
 $("run").onclick = () => post(...(state.status.busy ? ["stop"] : ["seq_run", { name: current }]));
-$("home").onclick = () => post("home");
+$("home").onclick = () => toHome("home");
 $("goBelt").onclick = () => { view = "belt"; render(); };
 $("goAdv").onclick = () => { view = "adv"; render(); };
 $("goTeach").onclick = $("firstTeach").onclick = async () => {
@@ -1347,7 +1354,7 @@ $("draftOk").onclick = async () => {
 };
 $("tryRun").onclick = () => post("seq_run", { name: current });
 $("teachDone").onclick = () => { view = "ready"; render(); };
-$("teachHome").onclick = () => post("home");
+$("teachHome").onclick = () => toHome("home");
 $("homeSet").onclick = async () => {
   if (await box("Đặt tư thế này làm Home?", "Tay máy sẽ về đây khi bấm Về Home, khi tắt và khi bật lại. Đây cũng là tư thế nghỉ: khi tay này nằm ở đây, tay kia được phép chạy. Chọn tư thế mà tay máy tự đứng vững khi mất điện và không cản tay kia.",
     [["Đặt làm Home", true], ["Hủy", null]])) post("set_home");

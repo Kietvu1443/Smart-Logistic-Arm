@@ -294,7 +294,7 @@ class Rig:
 
     def answer(self, choice, value=None):
         self.hw.note(f"người trả lời: {choice} {value or ''}")
-        self.do("flow_answer", choice=choice, value=value)
+        self.do("flow_answer", id=self.old["id"], choice=choice, value=value)
 
     def go(self, grams=GRAMS, slip=False, step=False):
         self.gates = []

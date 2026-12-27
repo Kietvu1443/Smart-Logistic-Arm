@@ -91,6 +91,7 @@ class Scanner:
         """
         with self.lock:
             self.order = None
+            self.last_text = ""  # kiện mới: mã trùng do refused quyết định, không do khung hình của lần quét trước
         self.stop()
         with self.lock:
             self.start()

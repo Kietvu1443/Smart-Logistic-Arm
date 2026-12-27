@@ -1,6 +1,6 @@
 /* Điều khiển tay 1: J1–J5, kẹp, Home, tốc độ. */
 import { NAMES, GRIP, store, post, live, canMove, moving } from './api.js';
-import { make, text, show, button, label, holdable } from './dom.js';
+import { make, text, show, button, label, holdable, box } from './dom.js';
 
 export const steps = () => { const s = store.state, item = s && s.sequences.find(i => i.name === store.current); return item ? item.steps : []; };
 /** Góc đích đã gửi của một khớp khi tay máy đang chạy, hoặc null nếu không biết. */
@@ -64,7 +64,11 @@ export function mountJoints(parent) {
   const opens = button('Mở kẹp', gripTo(true)), closes = button('Đóng kẹp', gripTo(false));
   rows[GRIP].el.append(make('div', { class: 'kc-row two' }, opens, closes));
 
-  const homeGo = button('Về Home', () => post('home', {}, { a: store.state.cal.home.slice() }), { ic: 'home' });
+  const homeGo = button('Về Home', async () => {
+    const { a } = store.state.status, home = store.state.cal.home.slice();
+    if (a[GRIP] !== home[GRIP] && !await box('Kẹp sẽ đổi góc', 'Về Home thì kẹp cũng quay về góc Home và có thể mở ra. Nếu kẹp đang giữ kiện, đỡ hoặc lấy kiện ra trước, kẻo rơi.', [['Đã kiểm tra, về Home', true], ['Hủy', null]])) return;
+    post('home', {}, { a: home });
+  }, { ic: 'home' });
   let speedHeld = false;
   const speed = make('input', { type: 'range', min: 25, max: 100, step: 5, 'aria-label': 'Tốc độ chuyển động' }), speedText = make('b');
   speed.oninput = () => { speedHeld = true; render(); };

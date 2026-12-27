@@ -30,12 +30,18 @@ function fixError() {
 
 // ---------- trang Điều khiển ----------
 const link = button('Ngắt kết nối', disconnect, { kind: 'ghost', ic: 'plug' });
+/** Về nghỉ đưa cả kẹp về góc Home: kẹp đang khác góc đó thì có thể đang giữ kiện. */
+const parkArm = async () => {
+  const { status, cal } = store.state;
+  if (status.a.at(-1) !== cal.home.at(-1) && !await box('Kẹp sẽ đổi góc', 'Tay máy về nghỉ thì kẹp cũng quay về góc Home và có thể mở ra. Nếu kẹp đang giữ kiện, đỡ hoặc lấy kiện ra trước, kẻo rơi.', [['Đã kiểm tra, làm đi', true], ['Hủy', null]])) return;
+  post('park');
+};
 /** Nút chính đổi theo tình trạng: kết nối → cài đặt → bật tay 1 → về nghỉ và tắt. */
 const next = () => {
   if (!live()) return ['Kết nối', 'plug', () => post('start')];
   if (store.state.setup || !setUp()) return ['Cài đặt ở giao diện kỹ thuật', 'wrench', () => { location.href = '/'; }];
   if (!allOn()) return [store.state.status.on ? 'Bật tiếp tay 1' : 'Bật tay 1', 'power', turnOn];
-  return ['Về nghỉ và tắt tay 1', 'home', () => post('park')];
+  return ['Về nghỉ và tắt tay 1', 'home', parkArm];
 };
 const main = button(' ', () => next()[2](), { ic: 'plug', kind: 'primary' });
 const arms = make('div', { class: 'kc-seg', role: 'group', 'aria-label': 'Chọn tay máy' }, ...[1, 2].map(n => make('button', { type: 'button', textContent: 'Tay ' + n, data: { n }, onclick: () => { store.arm = n; render(); } })));

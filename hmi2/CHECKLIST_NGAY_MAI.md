@@ -1,52 +1,61 @@
-# Checklist chạy thật lần đầu: 1 hộp vuông khoảng 100 g, 1 Zone băng, Bãi A
+# Checklist ngày 28/12: tay đen, 1 hộp đi hết luồng vào Bãi A
 
-Làm đúng thứ tự trong `C:\Work\Kilo-Arm-pqc-ui\hmi2`. Bước nào sai thì dừng ở đó. Tay luôn gần **công tắc nguồn servo**. Mọi thứ mới chỉ chạy đúng trong mô phỏng.
+Thư mục: `C:\Work\Kilo-Arm-pqc-ui\hmi2`. Bước nào sai thì dừng ở đó. **Một người luôn giữ tay gần công tắc nguồn servo.** Sự cố: CẮT XUNG (tay rơi) hoặc ngắt công tắc. Nếu tay còn đứng được thì bấm DỪNG.
 
-> ## ⚠ MỖI LẦN trước khi bật nguồn servo
-> Hai tay chung **MỘT** nguồn: bật cho tay 1 là tay 2 cũng có điện.
-> - [ ] Bấm **CẮT XUNG CẢ 2 TAY**. Nút chỉ ghi "CẮT XUNG", không có "CẢ 2 TAY", nghĩa là chưa thấy tay 2: **không bật nguồn**.
-> - [ ] Xác nhận mọi kênh đã tắt: trang Tay 1 và Tay 2 đều ghi "Đã cắt xung", không có báo lỗi đỏ. Bo mạch đọc lại từng kênh, còn kênh nào chưa tắt thì báo lỗi.
-> - [ ] Cả hai tay nằm chắc ở chỗ an toàn, không ai trong tầm với.
-> - [ ] Bật nguồn, **nhìn cả hai tay 10 giây**. Tay nào động, kêu hoặc nóng thì ngắt nguồn ngay.
+## Mang theo
+Hộp 31 g có nhãn · vật biết chính xác khối lượng 100 g trở lên (200 g càng tốt) · thước đo góc · bút chì, băng keo · giấy trắng hoặc nâu · đồng hồ đo điện · cáp USB cắm cổng **UART** · vài nhãn QR in sẵn.
 
-**A. Chưa bật nguồn servo**
-- [ ] 1. Đóng HMI cũ và Serial Monitor.
-- [ ] 2. Rút hết nguồn. Không cắm cáp vào cổng USB riêng của chip (dùng chung GPIO19, GPIO20 với cảm biến), chỉ cắm cổng UART.
-- [ ] 3. Nối IR 1 (chỗ quét QR) OUT vào **GPIO20**, IR 2 (chỗ gắp) OUT vào **GPIO19**, VCC vào 3V3, GND chung. Đo OUT: **không được quá 3,3 V**.
-- [ ] 4. (Bo mạch 320 đã nạp 2.7.2 ngày 27/12: bỏ qua bước 4 đến 6.) **Lưu cài đặt trước khi nạp:** cắm USB, mở `cai_dat_luu.bat`. Phải thấy "ĐÃ LƯU" và đủ số của **cả hai tay**. Báo "THẤT BẠI" thì chưa nạp. Chép file `cai_dat_....json` ra USB hoặc điện thoại.
-- [ ] 5. Nạp firmware **2.7.2** bằng `flash.bat`. Servo vẫn tắt.
-- [ ] 6. **So lại sau khi nạp:** mở `cai_dat_so.bat`. Phải ghi 2.7.2 và "GIỐNG HẾT". Ghi "KHÁC NHAU" hoặc "THẤT BẠI" thì **không bật nguồn servo**, dừng ở đây.
-- [ ] 7. Mở `run.bat`, vào Chạy tự động, **Cài đặt luồng**. Che từng cảm biến: đèn phải đổi "trống" và "CÓ VẬT" đúng cái. Mặc định là LOW; ngược thì đổi sang HIGH rồi Lưu. Rút dây OUT: phải báo "CÓ VẬT".
-- [ ] 8. **Cân (làm lại: bo mạch mới chưa hiệu chỉnh, số 99,713 chỉ là mặc định):** màn Cân, đặt về 0. Hiệu chỉnh (Nâng cao, Hiệu chỉnh cân) bằng vật đã biết khối lượng **khoảng 200 g**. Lấy ra, đặt lại, số phải đúng. Rồi **cân lại hộp demo**: phải trong **70-130 g**. Ghi số: ______ g. Đây là khối lượng đúng của nhãn, nhập ở bước 22.
-- [ ] 9. **Gắn chắc camera YOLO** ngay trên chỗ gắp, nhìn thẳng xuống. Sau này camera xê dịch thì phải **vẽ lại zone**.
-- [ ] 10. **Camera QR:** Quét QR ra đúng hình. Đọc 5 nhãn thật và so chữ với nhãn (lần đo mới nhất 23/12 đọc được 4/5). Nhãn không đọc được thì gõ mã tay.
-- [ ] 11. **YOLO với hộp thật trên băng:** mở Cài đặt luồng, đặt hộp ở chỗ gắp, xem 30 giây ở vài vị trí. Hộp xanh lá trên băng xanh lá nên dễ mất khung. Khung chập chờn, mất hoặc sai cỡ thì dán giấy **trắng hoặc nâu** lên mặt trên (không che nhãn QR) rồi thử lại. Lấy hộp ra: không được còn khung nào.
-  - [ ] Làm sau: đặt **hai kiện thật chạm nhau** trên băng, màn hình phải báo 2 kiện (mới thử bằng ảnh ghép).
+## A. Servo TẮT nguồn
+1. Tay 2 không dùng: rút dây V+ của tay 2 khỏi nguồn chung.
+2. Đóng mọi cửa sổ HMI cũ, Serial Monitor, app camera. Bo mạch đã nạp 2.7.2 nên **không nạp lại**.
+3. Mở `cai_dat_luu.bat`. Phải ghi 2.7.2 và "ĐÃ LƯU".
+   - "Tay 1 ... Đã cài 0": bình thường, làm mục C.
+   - "Đã cài 1" mà không ai nhớ đã dò tay đen: coi như số sai, ở mục C bấm **Cài đặt lại** từng khớp (trong Nâng cao).
+   - "Không thấy đúng một bo mạch": kiểm tra cáp, đóng HMI.
+4. Mở `run_that.bat`, trình duyệt tự mở. Bấm **Kết nối**. (Báo không thấy .venv: gọi người làm phần mềm.)
+5. IR: đo OUT không quá 3,3 V. IR 1 (chỗ quét QR) vào GPIO20, IR 2 (chỗ gắp) vào GPIO19. Vào Chạy tự động, **Cài đặt luồng**, che từng cái: đúng đèn đó phải đổi sang "CÓ VẬT". Ngược thì đổi LOW/HIGH rồi Lưu.
+6. Cân: màn Cân, **Đặt lại về 0**. Vào Nâng cao, **Hiệu chỉnh cân** bằng vật đã biết khối lượng. Đặt hộp lên: phải ra 26-36 g. Không ổn định thì kiểm tra dây và chân cân.
+7. Băng: màn Băng tải, chạy, bấm **DỪNG**. Phải đứng ngay.
 
-**B. Chỉ băng tải (servo vẫn tắt)**
-- [ ] 12. Màn Băng tải: chạy tới, **DỪNG**. Dừng phải ăn ngay. Encoder có số.
-- [ ] 13. Chạy lùi: chỉ thử nếu muốn trả hàng tự động. Mặc định người lấy kiện ra.
+## B. Camera
+8. Gắn chặt camera YOLO nhìn thẳng xuống chỗ gắp. Trong Cài đặt luồng: kéo lại **4 góc mặt băng** và **Ô 1** quanh chỗ gắp, Lưu.
+9. Đặt hộp ở chỗ gắp, nhìn 30 giây: phải thấy 1 khung, trong Ô 1 từ 85%. Chập chờn thì dán giấy trắng lên mặt hộp.
+10. Chọn hướng đặt hộp mà kẹp gắp được. Đặt **"Hôm nay chỉ có một loại kiện"** đúng hướng đó (dọc băng hoặc ngang băng), Lưu.
+11. Quét QR thử. Không đọc được thì gõ mã tay, vẫn chạy được.
 
-**C. Tay 1 (không ai trong tầm với, tay 2 nằm yên và đã cắt xung)**
-- [ ] 14. **Cài đặt từng khớp của tay đen** (bo mạch mới chưa có cài đặt, tay bị khóa tới khi xong cả 6). Làm khung ⚠, rồi Cài đặt lần đầu. Mỗi khớp:
-  - [ ] Đỡ tay, đưa khớp về gần tư thế nghỉ. Kiểm tra số bắt đầu (gợi ý từ tay trắng, chưa kiểm tra), bấm bật. Giật mạnh thì **CẮT XUNG**, sửa số, bật lại.
-  - [ ] Nhích ▶ vài bước nhỏ, xem đúng chiều hay ngược chiều.
-  - [ ] Đi chậm về hai phía tới khi vừa chạm, đặt làm giới hạn. Đặt Home giống tư thế nghỉ của tay trắng.
-  - [ ] **Đế và Vai** (servo chưa rõ loại): vạch bút chì ở hai chỗ chạm, đo góc thật giữa hai vạch bằng thước đo góc rồi nhập. Lưu xong mọi khớp tắt, vẫn phải đỡ tay.
-  - [ ] Xong cả 6: chạy `cai_dat_luu.bat` (đóng HMI trước) để có bản lưu của tay đen.
-- [ ] 15. **Dán băng keo đánh dấu Bãi A** trên bàn.
-- [ ] 16. Làm hết khung ⚠ ở trên, bật nguồn servo, rồi bật tay 1.
-- [ ] 17. **Bài nháp** "Tay đen: gắp (nháp)", "Tay đen: thả (nháp)" lấy từ tay trắng: không có hộp, bấm **Đi tới** từng bước một, sửa bước sai, đi thử lại, rồi mới Bỏ nhãn nháp. Hoặc dạy lại **1 bài gắp**: đứng trên kiện, hạ xuống, đóng kẹp, nhấc lên, rồi **xoay Đế tới khi kiện ra khỏi hình camera YOLO**.
-- [ ] 18. Dạy lại **1 bài thả** vào ô băng keo Bãi A, bắt đầu từ tư thế cuối của bài gắp: đứng trên bãi, hạ xuống, mở kẹp, nhấc lên. Chạy thử từng bài, không có kiện.
-- [ ] 19. **Băng đứng yên, hộp thật:** đặt hộp ở chỗ gắp, chạy bài gắp rồi bài thả, về Home. Phải đúng **3 lần liền**: không trượt, không rơi, hộp nằm trong ô Bãi A. Sai một lần thì sửa bài và đếm lại từ đầu.
+## C. Cài đặt tay đen (lúc này mới bật nguồn servo)
+**KHÔNG bấm "Bỏ qua cài đặt"**: nó lấy số của tay trắng, khớp có thể giật mạnh và đâm vào cữ.
+12. Bấm **Bắt đầu cài đặt**. Làm **Đế, Vai trước**, rồi các khớp còn lại, từng khớp:
+    - Đỡ tay, đưa khớp gần tư thế nghỉ, bật. Giật hoặc kêu: CẮT XUNG, sửa số bắt đầu.
+    - Nhích ▶ vài bước nhỏ, chọn đúng chiều hay ngược chiều.
+    - Đi chậm tới khi vừa chạm ở hai phía, đặt giới hạn. Đặt Home.
+    - Đế, Vai: vạch bút chì hai đầu, đo góc thật bằng thước rồi nhập.
+13. Xong 6 khớp: đóng HMI, mở `cai_dat_luu.bat` để lưu số tay đen, rồi mở lại `run_that.bat`.
 
-**D. Cài đặt luồng**
-- [ ] 20. Lắp thanh dẫn để hộp nằm thẳng theo băng. Đặt hộp ở chỗ gắp. Vẽ 1 Zone băng trùm chỗ đó, chọn chiều băng. Gán bài gắp cho hộp vuông, bài thả cho hộp vuông, Bãi A. Lưu. Trang phải ghi "hộp vuông", zone từ 60%, đúng tên bài. "Bài bị từ chối" phải trống (trang kiểm tra theo giới hạn đọc từ bo mạch).
+## D. Dạy bài (không dùng bài nháp của tay trắng)
+14. Dán băng keo đánh dấu **Bãi A**.
+15. **Bài mới**, **Đổi tên** thành "den-gap", lưu từng bước: đứng trên hộp (kẹp mở) → hạ xuống → đóng kẹp → nhấc lên → xoay Đế cho hộp ra khỏi hình camera.
+    **Không lưu thêm bước mở kẹp sau đó.**
+16. Thêm bài "den-tha": (kẹp đóng) trên Bãi A → hạ xuống → mở kẹp → nhấc lên.
+17. **Chạy thử** không hộp. Rồi có hộp, băng đứng yên: gắp, thả, Về Home. Đúng **3 lần liền** mới đi tiếp.
+    Gắp trượt: sửa bước hạ hoặc góc đóng kẹp.
+18. Cài đặt luồng: gán "den-gap" cho Ô 1 (đúng hướng ở bước 10), "den-tha" cho hướng đó, Bãi A. Lưu. "Bài bị từ chối" phải trống.
 
-**E. Chạy luồng**
-- [ ] 21. Bấm **Tắt tay máy**, đóng `run.bat`, mở **`run_that.bat`**, Kết nối. Nếu đã ngắt nguồn servo thì làm lại khung ⚠. Bật tay 1, xác nhận tay 2 đã tắt, đặt cân về 0, bấm **Mở khóa chế độ thật**.
-- [ ] 22. Tích **Chạy từng bước**. Quét xong nhãn, trang hỏi khối lượng đúng: nhập số đã ghi ở **bước 8**. Chạy tới trước bước gắp rồi bấm **Hộp hỏng**. Băng phải đứng, tay không động.
-- [ ] 23. Chạy lại từng bước tới hết với 1 hộp. Thử **DỪNG** một lần khi băng chạy và một lần khi tay chạy chậm.
-- [ ] 24. Đúng 3 lần liền thì mới bỏ tích từng bước.
+## E. Chạy cả luồng
+19. Tay ở Home, cân về 0, **Mở khóa chế độ thật**. Nếu hỏi tay 2: bấm "Tay 2 đã tắt và an toàn".
+20. Tích **Chạy từng bước**, bấm **Chạy 1 kiện**: đặt hộp lên cân → "Đã đặt lên băng" (đặt **trước IR 1**) → quét QR → băng tới IR 2 → gắp → thả → Home.
+21. Đúng 3 lần liền thì bỏ tích.
 
-**Dừng giữa lúc gắp hoặc thả:** tay giữ nguyên và không tự chạy tiếp. Đỡ kiện, tự đưa tay về Home, rồi chạy lại từ đầu.
+## Khi bị chặn
+| Trang báo | Làm |
+|---|---|
+| Còn thiếu trước khi chạy | Làm đúng từng dòng được liệt kê |
+| Chưa đọc được QR | Xoay nhãn, tránh lóa, hoặc **Dùng mã này** (gõ tay) |
+| Chưa có khối lượng đúng của nhãn này | Nhập số cân được ở bước 6 |
+| Nhãn trùng kiện vừa quét | **Vẫn dùng nhãn này** |
+| Lệch quá 8 g / không thuộc Bãi nào | Cân lại (đặt về 0). Bãi A là 15-50 g |
+| Băng chạy quá 18 giây | Xem IR và chỗ kẹt; nếu băng chậm thật thì tăng thời hạn |
+| Thấy 2 kiện / chưa chắc vuông hay chữ nhật | Dọn mặt băng, đặt thẳng, kéo lại 4 góc băng |
+| Camera vẫn thấy kiện (gắp trượt) | Kết thúc, đỡ tay, về Home, sửa bài gắp |
+| Đã DỪNG giữa lúc gắp hoặc thả | **Đỡ hộp trước**, rồi mới Về Home (kẹp sẽ mở). Chạy lại từ đầu |
+| Mất kết nối bo mạch | Ngắt nguồn servo, cắm lại USB, Kết nối |
