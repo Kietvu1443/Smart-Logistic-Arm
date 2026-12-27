@@ -182,7 +182,7 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 <section id="missing" class="center">
   <h1>Không thấy mạch servo của tay 2</h1>
   <p id="missingOld">Phần mềm đang nằm trên bo mạch chỉ điều khiển được tay 1. Cần cài bản mới.</p>
-  <p id="missingWire">Kiểm tra dây SDA vào GPIO8, SCL vào GPIO9, VCC vào 3V3 và GND chung. Tay 1 vẫn dùng bình thường.</p>
+  <p id="missingWire">Kiểm tra dây SDA vào GPIO10, SCL vào GPIO11, VCC vào 3V3 và GND chung. Tay 1 vẫn dùng bình thường.</p>
   <button class="main" id="missingFind">Tìm lại</button>
 </section>
 
@@ -190,11 +190,11 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
   <div class="art"></div>
   <div class="stack">
     <h1 id="introTitle"></h1>
+    <p class="warn" id="introLock"></p>
     <p>Đặt tay máy gần giống hình, và không để ai trong tầm với. Bật công tắc nguồn servo, để tay gần công tắc đó.</p>
     <p class="warn" id="introJump">Tay 2 chưa có Home, nên khi bật lần đầu mỗi khớp sẽ giật về 90°. Hãy đưa từng khớp về giữa hành trình trước.</p>
     <p class="muted">Mỗi khớp mất một đến hai phút. Có thể dừng giữa chừng rồi làm tiếp sau.</p>
     <button class="main" id="introGo"></button>
-    <div class="row"><button id="introSkip">Bỏ qua cài đặt</button></div>
   </div>
 </section>
 
@@ -210,13 +210,14 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
       <b id="setupAngle"></b>
       <button data-d="1" aria-label="Bước nhỏ sang phải">▶</button><button data-d="3" aria-label="Bước lớn sang phải">▶▶</button>
     </div>
+    <label id="setupAsk"><span id="setupAskText"></span> <input id="setupNumber" type="number" step="1"></label>
     <button id="setupExtend">Nới thêm 1°</button>
+    <button id="setupFlip">Ngược chiều với mô tả</button>
     <button class="main" id="setupGo"></button>
     <div class="row">
       <button id="wrongJoint">Sai khớp</button>
       <button id="noMotion">Không có gì chuyển động</button>
       <button id="setupLeave">Để sau</button>
-      <button id="setupSkip">Bỏ qua cài đặt</button>
     </div>
   </div>
 </section>
@@ -282,9 +283,10 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
     </div>
     <div class="card">
       <h2>Các bước</h2>
+      <p class="warn" id="draftNote">Bài NHÁP từ tay trắng, chưa kiểm tra trên tay này. Chỉ đi thử từng bước bằng nút Đi tới, không có hộp.</p>
       <p class="muted" id="noSteps">Đưa tay máy tới vị trí đầu tiên, rồi bấm Lưu bước này.</p>
       <ol class="steps" id="steps"></ol>
-      <div class="row"><button id="tryRun">Chạy thử</button><button id="teachDone">Xong</button></div>
+      <div class="row"><button id="tryRun">Chạy thử</button><button id="draftOk">Bỏ nhãn nháp</button><button id="teachDone">Xong</button></div>
     </div>
   </div>
 </section>
@@ -695,6 +697,8 @@ function render() {
   if (name === "intro") {
     const count = state.cal.done.filter(Boolean).length;
     show("introJump", ARM === 2);
+    text("introLock", (count ? "" : "Bo mạch chưa có cài đặt của tay này. ") + "Tay máy đang bị khóa: chỉ bật được từng khớp một, qua phần cài đặt này."
+      + (state.guide ? ` Số của ${state.guide.from} chỉ là gợi ý, chưa kiểm tra.` : ""));
     text("introTitle", count ? `Tay máy chưa cài đặt xong (${count}/${NAMES.length} khớp)` : "Cài đặt tay máy lần đầu");
     text("introGo", count ? "Làm tiếp" : "Bắt đầu cài đặt");
   }
@@ -854,33 +858,49 @@ function renderScale() {
   $("scaleGo").disabled = $("scaleAgain").disabled = busy;
 }
 
+// Chiều của tay trắng khi góc lệnh tăng, suy từ bài đã dạy (xem arm-config.js); Xoay thì chưa biết.
+const TURNS = ["thân tay quay từ phía Bãi A về phía băng tải", "tay ngả ra trước và hạ xuống", "khuỷu duỗi ra, đầu tay ngẩng lên",
+  "cổ tay gập, kẹp chúc xuống", "chưa ghi lại chiều của tay trắng. Không chắc thì cứ chọn đúng chiều"];
+const pulse = unit => Math.round(500 + unit * 1333 / 180);  // khớp dò theo xung, khớp với WIDE_MIN, WIDE_MAX trong server.py
 function renderSetup(s) {
+  const { wide, measured } = state.setup, guide = state.guide, strange = guide && guide.unknown_servo.includes(state.setup.joint);
   const { joint, stage, small, relieved, extended } = state.setup, grip = joint === GRIP, name = NAMES[joint];
-  const angle = s.a[joint], moves = ["low", "high", "home"].includes(stage), cal = state.cal;
+  const angle = s.a[joint], moves = ["dir", "low", "high", "home"].includes(stage), cal = state.cal;
   if ($("setupArt").dataset.j !== String(joint)) { $("setupArt").replaceChildren(drawArm(joint)); $("setupArt").dataset.j = joint; }
   $("dots").replaceChildren(...NAMES.map((n, i) => make("i", { className: cal.done[i] ? "done" : i === joint ? "now" : "", title: n })));
   text("setupTitle", `Khớp ${joint + 1}/${NAMES.length}: ${name}`);
+  const asks = guide && stage === "on" || stage === "travel", key = `${joint} ${stage}`;
+  if ($("setupNumber").dataset.key !== key) {
+    $("setupNumber").dataset.key = key;
+    $("setupNumber").value = stage !== "on" || !guide ? "" : strange ? Math.round(1000 + guide.home[joint] * 1000 / 180) : state.setup.start ?? guide.home[joint];
+  }
+  show("setupAsk", asks); show("setupFlip", stage === "dir");
+  if (asks) text("setupAskText", stage === "travel" ? "Góc quay thật giữa hai vạch (độ):" : `${strange ? "Xung bắt đầu (µs)" : "Góc bắt đầu (°)"}, gợi ý từ tay trắng, CHƯA KIỂM TRA:`);
   const care = "Dừng ngay khi khớp vừa chạm hoặc bắt đầu gồng. Đừng đẩy tới cùng.";
   text("setupText", {
-    on: `Lấy tay đỡ tay máy và đưa nó về gần tư thế nghỉ. Bo mạch không biết góc thật, nên khi bật khớp ${name} sẽ giật tới ${cal.home[joint]}°.`,
+    on: guide ? `Đỡ tay máy, đưa khớp ${name} về gần tư thế nghỉ. Khi bật, khớp sẽ chạy nhanh tới chỗ bắt đầu bên dưới vì bo mạch không biết góc thật. Khớp giật mạnh thì bấm CẮT XUNG, sửa số rồi bật lại.${strange ? " Servo của khớp này chưa rõ loại, nên dò theo xung từng bước nhỏ." : ""}`
+      : `Lấy tay đỡ tay máy và đưa nó về gần tư thế nghỉ. Bo mạch không biết góc thật, nên khi bật khớp ${name} sẽ giật tới ${cal.home[joint]}°.`,
     low: grip ? `Bấm giữ ◀ hoặc ▶ để mở kẹp hết cỡ. ${care}` : `Bấm giữ ◀ để đưa khớp đang sáng về một phía. ${care}`,
     high: grip ? `Giờ đóng kẹp lại. ${care}` : `Bấm giữ ▶ để đi hết phía kia. ${care}`,
-    home: "Đưa khớp về giống trong hình. Đây là tư thế nghỉ, tay máy sẽ về đây khi tắt.",
-    done: `Xong khớp ${name}. Đã lưu trên bo mạch.` }[stage]);
+    dir: `Bấm ▶ vài lần và nhìn. Đúng chiều nếu: ${TURNS[joint]}.`,
+    travel: "Lấy thước đo góc, đo khớp quay bao nhiêu độ thật giữa hai vạch vừa đánh dấu. Nhập số đo, không ước chừng.",
+    home: guide ? "Đưa khớp về giống tư thế nghỉ của tay trắng. Đây là Home, tay máy sẽ về đây khi tắt." : "Đưa khớp về giống trong hình. Đây là tư thế nghỉ, tay máy sẽ về đây khi tắt.",
+    done: `Xong khớp ${name}. Đã lưu trên bo mạch.` + (measured ? ` Chạm ở ${measured.touch_us.join(" và ")} µs, quay ${measured.degrees}°, tức ${measured.us_per_degree} µs mỗi độ.${measured.same_home ? "" : " Home không trùng số của tay trắng, nên bài nháp sẽ lệch ở khớp này."} Các khớp đã tắt, vẫn phải đỡ tay.` : "") }[stage]
+    + (wide && ["low", "high"].includes(stage) ? " Tới nơi thì vạch bút chì đánh dấu vị trí, sau này đo góc giữa hai vạch." : ""));
   text("setupGo", busy && !holding ? "Đang làm…" : {
     on: "Đang đỡ, bật khớp này", low: grip ? "Đặt làm MỞ" : "Đặt làm giới hạn", high: grip ? "Đặt làm ĐÓNG" : "Đặt làm giới hạn",
-    home: "Đặt làm Home", done: cal.done.every(Boolean) ? "Hoàn tất" : "Tiếp" }[stage]);
+    dir: "Đúng chiều", travel: "Lưu khớp này", home: "Đặt làm Home", done: cal.done.every(Boolean) ? "Hoàn tất" : "Tiếp" }[stage]);
   $("setupGo").disabled = busy;
   show("setupNudge", moves);
-  text("setupAngle", angle + "°");
+  text("setupAngle", wide ? `${pulse(angle)} µs` : angle + "°");
   for (const b of $("setupNudge").querySelectorAll("button"))
-    b.style.visibility = Math.abs(b.dataset.d) > 1 && !(small >= 5) ? "hidden" : "visible";
+    b.style.visibility = Math.abs(b.dataset.d) > 1 && (wide || !(small >= 5)) ? "hidden" : "visible";
   const atEnd = grip && ["low", "high"].includes(stage) && (angle === cal.min[GRIP] || angle === cal.max[GRIP]);
   show("setupExtend", atEnd);
   text("setupWarn", relieved ? "Khớp đứng lâu ở gần cuối hành trình nên đã tự lùi lại 5° cho khỏi nóng."
     : atEnd ? "Đã tới cuối khoảng khởi điểm. Chỉ nới thêm nếu kẹp chưa mở hoặc đóng hết và không kêu."
     : extended ? "Đang ở ngoài khoảng khởi điểm. Đi từng độ, nghe kẹp có gồng không."
-    : moves && !(small >= 5) ? "Đi từng bước nhỏ trước. Nút bước lớn sẽ hiện sau 5 lần." : "");
+    : wide && moves ? "Khớp này chỉ có bước nhỏ, khoảng 7 µs mỗi lần." : moves && !(small >= 5) ? "Đi từng bước nhỏ trước. Nút bước lớn sẽ hiện sau 5 lần." : "");
   show("wrongJoint", moves); show("noMotion", moves);
   text("setupLeave", "Để sau");
 }
@@ -898,6 +918,11 @@ async function editStep(index, angles) {
     if (bad < 0) return post("step_set", { name, index, angles: fields.map(f => Number(f.value)) });
     hint = `Góc ${NAMES[bad]} phải là số nguyên từ ${min[bad]} đến ${max[bad]}.`;
   }
+}
+async function goStep(index, draft) {
+  if (!draft) return post("step_go", { name: current, index });
+  if (await box("Đi thử một bước của bài nháp?", "Góc này lấy từ tay trắng, có thể đâm vào bàn hoặc băng tải. Lấy hết hộp ra, đứng ngoài tầm với, tay để gần công tắc nguồn servo. Tay chạy chậm và dừng sau đúng một bước.",
+    [["Không có hộp, đi một bước", true], ["Hủy", null]])) post("step_go", { name: current, index, empty: true });
 }
 let gripDirty = false;  // đang gõ góc kẹp, chưa lưu
 function renderTeach(s, moving) {
@@ -917,12 +942,14 @@ function renderTeach(s, moving) {
   $("stepSave").classList.toggle("stop", moving);
   for (const id of ["teachHome", "homeSet", "gripOpen", "gripClose", "seqNew", "seqImport", "seqRename", "seqDelete", "teachDone"]) $(id).disabled = moving;
   $("tryRun").disabled = moving;
-  show("tryRun", steps.length > 0); show("noSteps", !steps.length);
-  const now = moving && s.run[1] === steps.length ? s.run[0] : 0, key = JSON.stringify([current, steps, now, moving]);
+  const draft = !!(item && item.draft);
+  show("draftNote", draft); show("draftOk", draft && steps.length > 0); $("draftOk").disabled = moving;
+  show("tryRun", steps.length > 0 && !draft); show("noSteps", !steps.length);
+  const now = moving && s.run[1] === steps.length ? s.run[0] : 0, key = JSON.stringify([current, steps, now, moving, draft]);
   if ($("steps").dataset.key !== key) {
     const grew = steps.length > $("steps").children.length;
     $("steps").replaceChildren(...steps.map((_, i) => make("li", { className: i + 1 === now ? "now" : "" }, make("span", {}, `Bước ${i + 1}`, make("small", { textContent: steps[i].join(" · ") })),
-      ...[["Đi tới", "Đưa tay máy tới bước", () => post("step_go", { name: current, index: i })],
+      ...[["Đi tới", "Đưa tay máy tới bước", () => goStep(i, draft)],
         ["Sửa", "Sửa bước", () => editStep(i, steps[i])],
         ["Nhân đôi", "Nhân đôi bước", () => post("step_copy", { name: current, index: i })],
         ["Chèn", "Chèn vị trí hiện tại sau bước", () => post("step_save", { name: current, after: i })],
@@ -1206,13 +1233,22 @@ for (const b of $("arms").children) {
 }
 $("startGo").onclick = () => state.error ? fix(state.fix) : post("start");
 $("alertFix").onclick = () => fix(state && state.fix);
+$("setupFlip").onclick = async () => {
+  if (state.setup.wide || await support("Phần mềm sẽ đảo chiều khớp này, rồi bật lại từ đầu.")) post("setup_dir", { same: false });
+};
 $("introGo").onclick = () => post("setup_begin");
 $("offGo").onclick = () => { again = true; render(); };
 $("askYes").onclick = () => post("power");
 $("askNo").onclick = () => post("disconnect");
 
 for (const b of $("setupNudge").querySelectorAll("button")) holdable(b, () => post("setup_nudge", { delta: Number(b.dataset.d) }));
-$("setupGo").onclick = () => post({ on: "setup_on", done: "setup_next" }[state.setup.stage] || "setup_mark");
+$("setupGo").onclick = async () => {
+  const { stage } = state.setup, number = $("setupNumber").value === "" ? null : Number($("setupNumber").value);
+  if (stage === "on") return post("setup_on", state.guide ? { start: number } : {});
+  if (stage === "dir") return post("setup_dir", { same: true });
+  if (stage === "travel") return await support("Lưu thang đo mới sẽ tắt mọi khớp.") && post("setup_travel", { degrees: number });
+  post(stage === "done" ? "setup_next" : "setup_mark");
+};
 $("setupExtend").onclick = async () => {
   if (state.setup.extended || await box("Nới khoảng của kẹp?", "Ngoài khoảng 70° đến 105° chưa ai kiểm chứng. Kẹp có thể gồng và nóng. Mỗi lần chỉ nới 1°, dừng ngay khi kẹp vừa chạm hoặc kêu.", [["Nới 1°", true], ["Hủy", null]]))
     post("setup_extend");
@@ -1230,10 +1266,6 @@ $("noMotion").onclick = async () => {
     [["Thử nhích lại", "wiggle"], ["Thử ổ cắm khác", "socket"], ["Đóng", null]]);
   if (next === "wiggle") post("setup_wiggle");
   if (next === "socket" && await support("Phần mềm sẽ chuyển sang ổ cắm trống kế tiếp, không cần rút dây.")) post("setup_socket");
-};
-$("introSkip").onclick = $("setupSkip").onclick = async () => {
-  if (await box("Bỏ qua cài đặt?", "Các khớp chưa cài sẽ dùng giới hạn chưa kiểm chứng (thường là 0° đến 180°, kẹp 70° đến 105°). Khớp có thể đâm vào cữ chặn hoặc va vào người. Khi bật, khớp có thể giật về Home. Đứng ngoài tầm với và để tay gần công tắc nguồn servo.",
-    [["Bỏ qua, tôi hiểu", true], ["Hủy", null]])) post("setup_skip");
 };
 $("setupLeave").onclick = async () => { if (!state.status.on || await support("Các khớp đã xong vẫn được lưu.")) post("setup_leave"); };
 
@@ -1295,6 +1327,10 @@ $("stepSave").onclick = async () => {
   if (state.status.busy && !holding) return post("stop");
   if (!current && !await post("seq_new")) return;
   post("step_save", { name: current });
+};
+$("draftOk").onclick = async () => {
+  if (await box("Bỏ nhãn nháp?", "Chỉ làm khi mọi bước đã đi thử và tay không chạm vào đâu. Sau đó bài chạy liền được và dùng được trong luồng tự động.", [["Đã kiểm tra từng bước", true], ["Hủy", null]]))
+    post("seq_approve", { name: current, sure: true });
 };
 $("tryRun").onclick = () => post("seq_run", { name: current });
 $("teachDone").onclick = () => { view = "ready"; render(); };

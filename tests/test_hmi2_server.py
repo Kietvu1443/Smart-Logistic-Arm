@@ -4,6 +4,8 @@ import threading
 import time
 from http.client import HTTPConnection
 
+from pathlib import Path
+
 import pytest
 
 from tests.hmi2_fake_board import FakeBench, FakeBoard
@@ -156,15 +158,134 @@ def test_setup_resumes_at_the_first_unfinished_joint(hmi):
     assert hmi.status["j"] == [1, 1, 0, 0, 0, 0]  # khớp đã xong được bật lại trước
 
 
-def test_skip_keeps_saved_limits_and_moves_nothing_until_power(hmi, bench):
+def test_no_way_around_the_joint_setup(hmi, bench):
+    """Chưa cài đặt xong thì không nút nào khác bật được khớp, hay đánh dấu khớp là đã cài."""
+    connect(hmi, "GIA-MOI")
+    do(hmi, "seq_import", name="A", steps=[[95, 90, 180, 54, 82, 90]])
+    moves = [("power", {}), ("home", {}), ("park", {}), ("servo", {"joint": 0, "angle": 95}), ("nudge", {"joint": 0, "delta": 1}),
+             ("gripper", {"open": True}), ("grip_range", {"open": 70, "close": 90}), ("seq_run", {"name": "A"}), ("step_go", {"name": "A", "index": 0})]
+    for action, body in moves:
+        refuse(hmi, action, "chưa có cài đặt", **body)
+    refuse(hmi, "setup_skip", "không hợp lệ")
+    assert hmi.cal["done"] == [0] * 6
+    bench.boards["GIA-MOI"].cal["done"] = [1] * 5 + [0]
+    hmi._read_cal()
     begin(hmi)
-    before, count = dict(hmi.cal), len(sent(bench, "GIA-MOI"))
-    do(hmi, "setup_skip")
-    assert hmi.setup is None and all(hmi.cal["done"])
-    assert all(hmi.cal[k] == before[k] for k in ("min", "max", "home", "map"))
-    assert not any(c.startswith(("SERVO", "ENABLE", "HOME")) for c in sent(bench, "GIA-MOI")[count:])
-    do(hmi, "power")
-    assert hmi.status["j"] == [1] * 6
+    assert hmi.status["j"] == [1] * 6  # mọi khớp đang có điện, bo mạch sẽ nhận lệnh; máy chủ vẫn phải từ chối
+    for action, body in moves:
+        refuse(hmi, action, "5/6 khớp", **body)
+    assert hmi.cal["done"] == [1] * 5 + [0]
+
+
+# ---------- cài đặt tay khác với số gợi ý ----------
+GUIDE = Path(hmi2.__file__).with_name("goi_y1.json")
+
+
+@pytest.fixture
+def black(bench, tmp_path):
+    (tmp_path / "goi_y1.json").write_bytes(GUIDE.read_bytes())
+    app = hmi2.Hmi(tmp_path, bench.opener, bench.ports, bench.flash_cmd)
+    connect(app, "GIA-MOI")
+    yield app
+    app.close()
+
+
+def probe(app, start, down, up, back):
+    """Dò một khớp chưa rõ servo tới trước bước đo góc."""
+    do(app, "setup_on", start=start)
+    nudge(app, 1, 1), do(app, "setup_dir", same=True)
+    nudge(app, *[-1] * down), do(app, "setup_mark")
+    nudge(app, *[1] * up), do(app, "setup_mark")
+    nudge(app, *[-1] * back), do(app, "setup_mark")
+
+
+def test_suggestions_are_never_used_as_settings(black, bench):
+    assert black.snapshot()["guide"]["unknown_servo"] == [0, 1]
+    assert black.cal["home"] != black.guide["home"] and black.cal["done"] == [0] * 6
+    refuse(black, "power", "chưa có cài đặt")
+    do(black, "setup_begin")
+    for start in (None, 499, 2501, "1500"):
+        refuse(black, "setup_on", "Xung bắt đầu", start=start)
+    assert not any(c == "ENABLE" for c in sent(bench, "GIA-MOI"))
+
+
+def test_unknown_servo_is_probed_in_small_pulse_steps_and_measured(black, bench, tmp_path):
+    do(black, "setup_begin"), do(black, "setup_on", start=1500)
+    assert black.status["j"] == [1, 0, 0, 0, 0, 0] and black.status["a"][0] == 135  # 135 đơn vị dò = 1500 µs
+    assert (black.cal["pmin"][0], black.cal["pmax"][0], black.cal["max"][0], black.cal["done"][0]) == (500, 1833, 270, 0)
+    refuse(black, "setup_dir", "Nhích thử", same=True)
+    do(black, "off")
+    probe(black, 1500, 30, 50, 24)
+    assert black.setup["stage"] == "travel" and black.cal["done"][0] == 0
+    refuse(black, "setup_nudge", "đã qua", delta=1)
+    for degrees in (0, 300, 11.5, None):
+        assert not black.act("setup_travel", {"degrees": degrees}) and black.cal["done"][0] == 0
+    low, high = (hmi2.wide_us(u) for u in black.setup["touch"])
+    degrees, home = round((high - low) * 0.09), hmi2.wide_us(black.cal["home"][0])
+    do(black, "setup_travel", degrees=degrees)
+    cal = {k: v[0] for k, v in black.cal.items()}
+    assert cal["done"] == 1 and cal["home"] == 103 and cal["inv"] == 0 and black.status["on"] == 0
+    assert abs(cal["pmax"] - cal["pmin"] - 1000) < 40  # servo giống tay trắng thì ra đúng thang của tay trắng
+    pulse = lambda a: cal["pmin"] + a * (cal["pmax"] - cal["pmin"]) / 180
+    assert abs(pulse(cal["home"]) - home) < 4 and low < pulse(cal["min"]) < pulse(cal["max"]) < high
+    row = json.loads((tmp_path / "do_khop1.json").read_text(encoding="utf-8"))
+    assert row["degrees"] == degrees and row["same_home"] and abs(row["us_per_degree"] - 11.1) < 0.5
+    do(black, "setup_next"), do(black, "setup_on", start=1300)
+    assert black.setup["joint"] == 1 and black.status["j"] == [1, 1, 0, 0, 0, 0] and black.status["a"][0] == 103
+
+
+@pytest.mark.parametrize("flip", [False, True])
+@pytest.mark.parametrize("per", [5.5, 7.4, 11.1, 14.8])
+def test_measured_scale_keeps_every_pulse_inside_the_touch_points(flip, per):
+    touch = [90, 190]
+    low, high = map(hmi2.wide_us, touch)
+    found, _ = hmi2.scale_joint(93, 187, 140, touch, round((high - low) / per), 103, flip)
+    pulse = lambda a: found["pmin"] + (180 - a if flip else a) * (found["pmax"] - found["pmin"]) / 180
+    ends = sorted((pulse(found["min"]), pulse(found["max"])))
+    assert low < ends[0] < ends[1] < high and 500 <= found["pmin"] < found["pmax"] <= 2500
+    assert found["home"] == 103 and abs(pulse(103) - hmi2.wide_us(140)) < 5
+    assert (pulse(110) > pulse(100)) != flip
+
+
+def test_reversed_joint_is_turned_around_with_the_power_cut(black, bench):
+    bench.boards["GIA-MOI"].cal["done"] = [1, 1, 0, 0, 0, 0]
+    black._read_cal()
+    do(black, "setup_begin"), do(black, "setup_on", start=81)
+    nudge(black, 1, 1)
+    do(black, "setup_dir", same=False)
+    assert black.status["on"] == 0 and black.cal["inv"][2] == 1 and black.setup == {"joint": 2, "stage": "on", "start": 97}
+    do(black, "setup_on", start=97), nudge(black, 1, 1), do(black, "setup_dir", same=True)
+    assert black.setup["stage"] == "low" and black.cal["done"][2] == 0
+
+
+def test_gripper_starts_where_the_user_says_inside_the_suggested_range(black, bench):
+    bench.boards["GIA-MOI"].cal["done"] = [1] * 5 + [0]
+    black._read_cal()
+    do(black, "setup_begin"), do(black, "setup_on", start=10)
+    assert black.setup["stage"] == "low" and (black.cal["min"][5], black.cal["max"][5], black.status["a"][5]) == (0, 50, 10)
+
+
+def test_draft_moves_go_one_step_at_a_time_without_a_box(black, bench):
+    board = bench.boards["GIA-MOI"]
+    board.cal["done"] = [1] * 6
+    black._read_cal()
+    steps = [[95, 90, 180, 54, 82, 90], [100, 90, 170, 54, 82, 90]]
+    do(black, "seq_import", name="Nháp", steps=steps)
+    assert black.sequences[0]["draft"] and "nháp" in black.flow.refusals("Nháp", "pick")[0]
+    do(black, "power")
+    refuse(black, "seq_run", "bài nháp", name="Nháp")
+    refuse(black, "step_go", "lấy hết hộp", name="Nháp", index=0)
+    do(black, "step_go", name="Nháp", index=0, empty=True)
+    assert "SPEED:25" in sent(bench, "GIA-MOI") and not any(c.startswith("RUN") and "|" in c for c in sent(bench, "GIA-MOI"))
+    refuse(black, "seq_approve", "bước 2", name="Nháp", sure=True)
+    do(black, "step_go", name="Nháp", index=1, empty=True)
+    do(black, "step_set", name="Nháp", index=0, angles=[96, 90, 180, 54, 82, 90])  # sửa rồi thì phải đi thử lại
+    refuse(black, "seq_approve", "bước 1", name="Nháp", sure=True)
+    do(black, "step_go", name="Nháp", index=0, empty=True)
+    refuse(black, "seq_approve", "xác nhận", name="Nháp")
+    do(black, "seq_approve", name="Nháp", sure=True)
+    do(black, "seq_run", name="Nháp")
+    assert "draft" not in black.sequences[0]
 
 
 def test_wrong_joint_swaps_channels_and_both_need_setup(hmi, bench):

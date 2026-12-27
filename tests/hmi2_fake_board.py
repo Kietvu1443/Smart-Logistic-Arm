@@ -338,7 +338,7 @@ class FakeBoard:
         if self.first and name in ("HELLO", "SCALE", "BELT", "IR"):
             raise Reject("BADCMD")
         if command == "HELLO":
-            return "HELLO:HMI2:2.7.1-gia"
+            return "HELLO:HMI2:2.7.2-gia"
         if command == "STATUS":
             moving = [bool(self.move) and abs(self.move[1][i] - self.move[0][i]) >= 0.5 for i in range(self.n)]
             joints = [0 if not live else 2 if m else 1 for live, m in zip(self.live, moving)]

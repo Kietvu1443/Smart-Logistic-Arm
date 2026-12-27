@@ -666,7 +666,7 @@ def test_server_drives_the_real_firmware_logic(board, tmp_path, monkeypatch):
         assert app.act(action, body), (action, body, app.error)
     try:
         do("start")
-        assert app.fw == "2.7.1" and app.cal["done"] == [0] * 6
+        assert app.fw == "2.7.2" and app.cal["done"] == [0] * 6
         do("setup_begin")
         for joint in range(6):
             do("setup_on")
@@ -695,6 +695,39 @@ def test_server_drives_the_real_firmware_logic(board, tmp_path, monkeypatch):
         assert app.scale["zeroing"] == 1
         board.do("fail off 1")
         assert not app.act("off", {}) and app.error == hmi2.OFF_FAILED
+    finally:
+        app.close()
+
+
+def test_guided_setup_of_the_other_arm_on_the_real_firmware_logic(board, tmp_path, monkeypatch):
+    """Tay có hai servo chưa rõ loại: từng khớp một, không xung nào ra ngoài chỗ đã chọn và đã dò."""
+    monkeypatch.setattr(hmi2, "JOINT_GAP_S", 0)
+    (tmp_path / "goi_y1.json").write_bytes((ROOT / "hmi2" / "goi_y1.json").read_bytes())
+    app = hmi2.Hmi(tmp_path, lambda port: SimSerial(board), lambda: [{"device": "COM9", "description": "", "arm": True}])
+
+    def do(action, /, **body):
+        assert app.act(action, body), (action, body, app.error)
+    try:
+        do("start")
+        assert not app.act("power", {}) and app.status["on"] == 0
+        do("setup_begin")
+        for joint, start in enumerate([1572, 1228, 81, 54, 94, 10]):
+            do("setup_on", start=start)
+            assert app.status["j"] == [1] * (joint + 1) + [0] * (5 - joint)
+            if joint < 5:
+                do("setup_nudge", delta=1), do("setup_nudge", delta=1), do("setup_dir", same=True)
+            for side in (-1, 1):
+                for _ in range(8 if side < 0 else 22):
+                    do("setup_nudge", delta=side)
+                do("setup_mark")
+            do("setup_mark")
+            if joint < 2:
+                low, high = (hmi2.wide_us(u) for u in app.setup["touch"])
+                do("setup_travel", degrees=round((high - low) / 11.1))
+                assert app.status["on"] == 0
+            do("setup_next")
+        assert app.cal["done"] == [1] * 6 and app.setup is None and app.cal["home"][0] == 103 and app.cal["home"][1] == 41
+        assert app.snapshot()["at_home"]
     finally:
         app.close()
 

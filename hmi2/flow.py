@@ -175,6 +175,8 @@ class Flow:
         item = next((i for i in self.hmi.sequences if i["name"] == name), None)
         if item is None:
             return ["Không còn bài này."]
+        if item.get("draft"):
+            return ["Bài nháp từ tay khác, chưa kiểm tra trên tay này."]
         if not self.hmi.cal:
             return ["Chưa đọc được giới hạn khớp từ bo mạch."]
         return zones.refuse_sequence(item["steps"], kind, self.hmi.cal, self.hmi.names)

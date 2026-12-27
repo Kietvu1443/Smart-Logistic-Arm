@@ -642,7 +642,7 @@ class Arm {
     if (!strcmp(c, "GETCAL")) return calText();
     if (!strcmp(c, "CHANNELS")) return channels();
     if (second_ && (after(c, "HELLO") || after(c, "SCALE") || after(c, "BELT:") || after(c, "IR:"))) return "ERR:BADCMD";
-    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.7.1";
+    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.7.2";
     if (!strcmp(c, "SCALE")) return scaleText();
     if (!strcmp(c, "SCALE:ZERO")) return scale_.zero();
     if ((p = after(c, "SCALE:CAL:"))) {

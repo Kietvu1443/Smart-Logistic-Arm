@@ -42,7 +42,7 @@ Trong **Nâng cao**, bảng **Từng khớp**, mọi khớp nhận **Lớn nhấ
 
 ## Hai tay máy
 - Bấm **Tay 1** hoặc **Tay 2** ở trên cùng để đổi trang. Mỗi tay có cài đặt, Home và bài riêng.
-- Dây tay 2: SDA vào GPIO8, SCL vào GPIO9, VCC vào 3V3, GND chung. Không thấy tay 2 thì tay 1 vẫn dùng bình thường.
+- Dây tay 2: SDA vào GPIO10, SCL vào GPIO11, VCC vào 3V3, GND chung. Không thấy tay 2 thì tay 1 vẫn dùng bình thường.
 - Mỗi lúc chỉ một tay chạy, và tay kia phải nằm ở tư thế nghỉ đã bấm **Đặt làm Home**, hoặc đã tắt và được bạn xác nhận an toàn.
 - **DỪNG** dừng băng tải và giữ cả hai tay. **CẮT XUNG CẢ 2 TAY** làm cả hai tay rơi. **Tắt tay máy** chỉ tắt tay đang chọn.
 - Trước khi bật, hãy đỡ tay máy và đưa nó về gần tư thế nghỉ: bo mạch không biết góc thật của khớp.
@@ -58,7 +58,7 @@ Sau khi bấm **BẮT ĐẦU**, trang tự dẫn qua 6 khớp. Với mỗi khớ
 - Cần chạy ngay: bấm **Bỏ qua cài đặt**. Khớp chưa cài dùng giới hạn chưa kiểm chứng nên có thể đâm vào cữ chặn. Cài lại từng khớp trong **Nâng cao**, nút **Cài đặt lại**.
 
 ## Chạy tự động (một kiện mỗi lần, chỉ tay 1)
-Tập không cần phần cứng: mở `run_mo_phong.bat`. Lần đầu chạy thật: làm theo `CHECKLIST_NGAY_MAI.md`. Cần phần mềm bo mạch 2.7.1.
+Tập không cần phần cứng: mở `run_mo_phong.bat`. Lần đầu chạy thật: làm theo `CHECKLIST_NGAY_MAI.md`. Cần phần mềm bo mạch 2.7.2.
 
 1. Bấm **Chạy tự động**. Trang liệt kê những gì còn thiếu. Đủ rồi thì bấm **Chạy 1 kiện**.
 2. Đặt kiện lên cân, chờ cân xong, chuyển sang đầu băng rồi bấm **Đã đặt lên băng**.

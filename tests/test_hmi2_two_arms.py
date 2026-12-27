@@ -12,6 +12,12 @@ from tests.test_hmi2_firmware import Board, SimSerial, board, exe, pulses  # noq
 from tests.test_hmi2_server import bench, connect, do, hmi, quick, refuse, sent, wait  # noqa: F401 (fixture)
 
 
+def finish(arm):
+    """Coi như người dùng đã cài đặt xong mọi khớp của tay này."""
+    for joint in range(arm.n):
+        arm._save_cal(joint, None, done=1)
+
+
 def confirm(app, which):
     do(app, "safe", which=which, sure=True)
 
@@ -121,7 +127,7 @@ def test_arm_2_has_its_own_setup_and_sequences(hmi, tmp_path):
     do(second, "setup_begin")
     do(second, "setup_on")
     assert second.setup["joint"] == 0 and hmi.setup is None and second.status["j"] == [1, 0, 0, 0]
-    do(second, "setup_skip")
+    do(second, "setup_leave"), finish(second)
     do(second, "power")
     do(second, "seq_new")
     do(second, "step_save", name="Bài 1")
@@ -133,8 +139,8 @@ def test_arm_2_has_its_own_setup_and_sequences(hmi, tmp_path):
 
 def test_without_the_second_board_arm_1_is_unchanged_and_arm_2_says_what_to_check(hmi, bench):
     connect(hmi)
-    refuse(hmi.second, "power", "GPIO8")
-    refuse(hmi.second, "find", "GPIO8")
+    refuse(hmi.second, "power", "GPIO10")
+    refuse(hmi.second, "find", "GPIO10")
     do(hmi, "power")
     do(hmi, "off")
     assert not hmi.snapshot()["two"] and sent(bench)[-1] == "OFF"
@@ -518,7 +524,7 @@ def test_server_drives_two_real_firmware_arms(two, tmp_path):
         do(app, "start")
         for arm in (app, app.second):
             confirm(app, 3 - arm.number)
-            do(arm, "setup_skip")
+            finish(arm)
             if arm is app.second:
                 do(app, "power")
                 do(app, "set_home")

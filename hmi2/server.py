@@ -4,6 +4,7 @@ Giao thức: mỗi lệnh là một dòng "@<id> LỆNH", board trả đúng m�
 "@<id> OK", "@<id> ERR:<MÃ>[:chi tiết]" hoặc "@<id> STATUS:/CAL:/HELLO:...".
 """
 import json
+import math
 import os
 import queue
 import re
@@ -42,6 +43,11 @@ MAX_ANGLE = 270  # người dùng được đặt tới góc này cho mọi kh�
 PULSE_LOW, PULSE_HIGH = 500, 2500  # µs, bo mạch không phát ngoài khoảng này
 GRIP_RANGE = (70, 105)  # khoảng khởi điểm của kẹp, chưa kiểm chứng trên tay máy
 
+# Khớp có servo chưa rõ loại (goi_y1.json, "unknown_servo"): dò theo xung, mỗi đơn vị khoảng 7,4 µs, phủ 500-2500 µs.
+WIDE_MIN, WIDE_MAX = 500, 1833
+DEG_PER_UNIT = 0.5     # một đơn vị góc của các khớp khác quay chừng này độ thật (MG996R 0,09 độ mỗi µs; ước lượng, chưa đo)
+US_PER_DEG = (5, 15)   # ngoài khoảng này thì số đo góc quay chắc chắn sai
+
 LOST = "Mất kết nối với bo mạch. Kiểm tra cáp USB. Nếu tay máy còn cứng, ngắt công tắc nguồn servo."
 ALONE = ("Không còn trang điều khiển nào đang mở nên băng tải và tay máy đã tự dừng. "
          "Kiện có thể còn trên băng hoặc trong kẹp: kiểm tra cả hai chỗ rồi mới bấm Bắt đầu.")
@@ -64,7 +70,7 @@ ERRORS = {
     "SCALE_MOVE": "Số trên cân chưa đứng yên. Chờ khoảng 5 giây rồi thử lại.",
     "SCALE_LIGHT": "Vật trên cân quá nhẹ. Dùng vật nặng từ 100 g trở lên.",
     "SCALE_WEIGHT": "Số gam này không khớp với vật trên cân. Kiểm tra lại số đã nhập.",
-    "PCA2": "Không liên lạc được với mạch servo của tay 2. Kiểm tra dây SDA (GPIO8), SCL (GPIO9).",
+    "PCA2": "Không liên lạc được với mạch servo của tay 2. Kiểm tra dây SDA (GPIO10), SCL (GPIO11).",
     "ON": "Tay này đang bật. Tắt tay này trước, hoặc đưa nó về Home.",
     "OBJ": "Đang có vật ở cảm biến IR. Lấy vật ra trước.",
     "BELT_ON": "Băng tải đang chạy hoặc còn trôi. Dừng băng tải, chờ một giây rồi thử lại.",
@@ -100,6 +106,35 @@ def top_angle(joint, pmin, pmax, inv):
     """Góc lớn nhất khớp này tới được mà xung vẫn trong 500-2500 µs. pmin..pmax ứng với góc 0..180."""
     room = pmin - PULSE_LOW if inv else PULSE_HIGH - pmax
     return min(MAX_ANGLE, 180 + room * 180 // (pmax - pmin))
+
+
+def wide_us(unit):
+    """Xung (µs) của một đơn vị khi đang dò khớp chưa rõ servo."""
+    return WIDE_MIN + unit * (WIDE_MAX - WIDE_MIN) / 180
+
+
+def scale_joint(low, high, home, touch, degrees, want, flip):
+    """Đổi khoảng đã dò (đơn vị dò) và góc quay đo bằng thước thành cài đặt của khớp, cùng đơn vị với các khớp khác.
+
+    Home nhận đúng góc `want` của tay trắng để bài nháp ra cùng tư thế; không được thì dời và báo home khác want.
+    """
+    per = (wide_us(touch[1]) - wide_us(touch[0])) / degrees
+    if not US_PER_DEG[0] <= per <= US_PER_DEG[1]:
+        raise Refused(f"{degrees}° không hợp với khoảng xung đã dò. Đo lại góc giữa hai vạch đánh dấu.")
+    span = round(180 * DEG_PER_UNIT * per)
+    pmin = round(wide_us(home) - (180 - want if flip else want) * span / 180)
+    pmin = max(PULSE_LOW, min(PULSE_HIGH - span, pmin))
+
+    def angle(unit):
+        a = (wide_us(unit) - pmin) * 180 / span
+        return 180 - a if flip else a
+    ends, rest = sorted((angle(low), angle(high))), round(angle(home))  # Home đặt ngay ở giới hạn thì giữ Home, còn cách chỗ chạm gần 3 đơn vị
+    found = {"min": max(0, min(rest, math.ceil(ends[0]))), "max": min(top_angle(0, pmin, pmin + span, flip), max(rest, math.floor(ends[1]))),
+             "pmin": pmin, "pmax": pmin + span, "inv": int(flip), "done": 1}
+    if found["max"] - found["min"] < 10:
+        raise Refused("Khoảng chạy còn lại quá hẹp. Làm lại khớp này.")
+    found["home"] = max(found["min"], min(found["max"], rest))
+    return found, per
 
 
 class Hmi:
@@ -147,6 +182,9 @@ class Hmi:
         self.sent_speed = self.sent_smooth = None
         self.smooth = [1] * self.n  # 1: chạy mượt, nút Dừng dừng kịp; 0: chạy thẳng tới góc
         self.speed, self.pause, self.sequences, self.seq_broken = 60, 500, [], False
+        self.tried = set()      # (tên bài nháp, bước) đã đi thử từ lúc mở chương trình
+        path = Path(folder) / f"goi_y{self.number}.json"  # số của tay khác, chỉ để gợi ý khi cài đặt
+        self.guide = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
         self._load_sequences()
 
     @property
@@ -531,14 +569,21 @@ class Hmi:
 
     def do_power(self, body, gen):
         """Câu trả lời "Đúng" cho câu hỏi an toàn."""
-        self._ready()
-        if not all(self.cal["done"]):
-            raise Refused("Tay máy chưa cài đặt xong.")
+        self._set_up()
         self._switch_on(range(self.n), gen)
+
+    def _set_up(self):
+        """Ngoài màn cài đặt từng khớp, không khớp nào được bật hay chạy khi tay này chưa cài đặt xong."""
+        self._ready()
+        count = sum(map(bool, self.cal["done"]))
+        if not count:
+            raise Refused("Bo mạch chưa có cài đặt của tay này, tay máy chưa cài đặt xong nên đang bị khóa. Làm Cài đặt lần đầu, từng khớp một.")
+        if count < self.n:
+            raise Refused(f"Tay máy chưa cài đặt xong ({count}/{self.n} khớp) nên đang bị khóa. Làm tiếp phần cài đặt.")
 
     def do_park(self, body, gen):
         """Tắt tay máy, phần 1: về chậm tư thế nghỉ. Phần 2 là do_park_off."""
-        self._ready()
+        self._set_up()
         self._speed(SLOW, gen)
         self.call("HOME", gen=gen)
         self.parking = True
@@ -568,6 +613,7 @@ class Hmi:
             return True
 
     def do_servo(self, body, gen):
+        self._set_up()
         joint = self._joint(body)
         angle = integer(body.get("angle"), self.cal["min"][joint], self.cal["max"][joint], f"Góc {self.names[joint]}")
         self._speed(self.speed, gen, self.smooth)
@@ -575,6 +621,7 @@ class Hmi:
 
     def do_nudge(self, body, gen):
         """Nhích một khớp rồi chờ xong, để giữ nút thì các lần nhích nối tiếp nhau."""
+        self._set_up()
         joint = self._joint(body)
         delta = integer(body.get("delta"), -5, 5, "Bước nhích")
         self._speed(self.speed, gen, self.smooth)
@@ -584,7 +631,7 @@ class Hmi:
             self._move(joint, goal, gen)
 
     def do_home(self, body, gen):
-        self._ready()
+        self._set_up()
         self._speed(self.speed, gen, self.smooth)
         self.call("HOME", gen=gen)
 
@@ -601,7 +648,7 @@ class Hmi:
         self._tell_rest(gen)
 
     def do_gripper(self, body, gen):
-        self._ready()
+        self._set_up()
         self._speed(self.speed, gen, self.smooth)
         opens_at = "max" if self.cal["done"][self.grip] == 2 else "min"
         closes_at = "min" if opens_at == "max" else "max"
@@ -609,7 +656,7 @@ class Hmi:
 
     def do_grip_range(self, body, gen):
         """Đặt góc mở và góc đóng của kẹp. Đây cũng là giới hạn của kẹp, nên thanh trượt đi giữa hai góc này."""
-        self._ready()
+        self._set_up()
         opened, closed = integer(body.get("open"), 0, MAX_ANGLE, "Góc mở"), integer(body.get("close"), 0, MAX_ANGLE, "Góc đóng")
         low, high = min(opened, closed), max(opened, closed)
         if high - low < 5:
@@ -652,6 +699,8 @@ class Hmi:
     def do_setup_on(self, body, gen):
         setup = self._setup("on")
         joint = setup["joint"]
+        if self.guide:
+            return self._setup_on_guided(joint, body, gen)
         self._speed(SLOW, gen)
         self.call("STATUS", gen=gen)
         if joint == self.grip:  # giữ khoảng người dùng đã đặt, để kẹp không giật khỏi Home đã lưu
@@ -661,24 +710,87 @@ class Hmi:
         if self.status["j"][joint]:  # làm lại một khớp đang bật
             low, high = min(low, self.status["a"][joint]), max(high, self.status["a"][joint])
         self._save_cal(joint, gen, min=low, max=high, home=min(high, max(low, self.cal["home"][joint])), done=0)
-        self._switch_on([i for i in range(self.n) if self.cal["done"][i]] + [joint], gen)
+        self._setup_live(joint, "low", gen)
+
+    def _setup_live(self, joint, stage, gen, wide=False):
+        """Bật lại các khớp đã xong ở Home, rồi mới bật khớp đang cài."""
+        self._switch_on([i for i in range(self.n) if self.cal["done"][i] and i != joint] + [joint], gen)
         angle = self.status["a"][joint]
-        self.setup = {"joint": joint, "stage": "low", "start": angle, "seen": [angle, angle], "small": 0,
-                      "since": time.monotonic(), "relieved": False, "extended": False}
+        self.setup = {"joint": joint, "stage": stage, "start": angle, "seen": [angle, angle], "small": 0,
+                      "since": time.monotonic(), "relieved": False, "extended": False, "wide": wide}
+
+    def _setup_on_guided(self, joint, body, gen):
+        """Tay có số gợi ý từ tay khác: người dùng chọn chỗ bắt đầu, gợi ý không bao giờ tự thành cài đặt."""
+        self._speed(SLOW, gen)
+        self.call("STATUS", gen=gen)
+        wide = joint in self.guide["unknown_servo"]
+        if wide:
+            pulse = integer(body.get("start"), PULSE_LOW, PULSE_HIGH, "Xung bắt đầu")
+            start = round((pulse - WIDE_MIN) * 180 / (WIDE_MAX - WIDE_MIN))
+            change = {"pmin": WIDE_MIN, "pmax": WIDE_MAX, "inv": 0, "min": 0, "max": top_angle(joint, WIDE_MIN, WIDE_MAX, 0)}
+        else:
+            top = top_angle(joint, *(self.cal[k][joint] for k in ("pmin", "pmax", "inv")))
+            start = integer(body.get("start"), 0, top, "Góc bắt đầu")
+            if joint == self.grip:  # khoảng khởi điểm hẹp, muốn đi xa hơn phải nới từng độ
+                change = {"min": min(start, self.guide["min"][joint]), "max": max(start, self.guide["max"][joint])}
+            else:
+                change = {"min": 0, "max": top}
+        if self.status["j"][joint]:  # làm lại một khớp đang bật: tắt trước, để nó bắt đầu ở chỗ người dùng chọn
+            self._off_own()
+        self._save_cal(joint, gen, **change, home=start, done=0)
+        self.call("STATUS", gen=gen)  # đổi xung thì bo mạch đã tắt mọi khớp
+        self._setup_live(joint, "low" if joint == self.grip else "dir", gen, wide)
+
+    def do_setup_dir(self, body, gen):
+        """Người dùng đã nhích và so chiều quay với tay trắng."""
+        setup = self._setup("dir")
+        joint, same = setup["joint"], body.get("same")
+        if type(same) is not bool:
+            raise Refused("Chọn cùng chiều hay ngược chiều.")
+        if setup["seen"][1] - setup["seen"][0] < 2:
+            raise Refused("Nhích thử vài bước để thấy khớp quay chiều nào đã.")
+        now = self._settle(gen)["a"][joint]
+        if same or setup["wide"]:  # khớp dò theo xung: đảo khi lưu, lúc này không phải tắt
+            setup.update(stage="low", start=now, seen=[now, now], flip=not same, since=time.monotonic(), relieved=False)
+            return
+        inv = 1 - self.cal["inv"][joint]
+        mirrored = 180 - now
+        if not 0 <= mirrored <= top_angle(joint, self.cal["pmin"][joint], self.cal["pmax"][joint], inv):
+            raise Refused("Nhích khớp về dưới 180° rồi bấm lại.")
+        self._save_cal(joint, gen, min=0, max=top_angle(joint, self.cal["pmin"][joint], self.cal["pmax"][joint], inv), home=mirrored, inv=inv, done=0)
+        self.cut = "cut"
+        self.setup = {"joint": joint, "stage": "on", "start": mirrored}
+
+    def do_setup_travel(self, body, gen):
+        """Góc quay thật giữa hai chỗ chạm, đo bằng thước. Đổi thang nên bo mạch cắt xung trước khi lưu."""
+        setup = self._setup("travel")
+        joint, degrees = setup["joint"], integer(body.get("degrees"), 10, 330, "Góc quay đo được")
+        low, high, home = (self.cal[k][joint] for k in ("min", "max", "home"))
+        want = self.guide["home"][joint]
+        found, per = scale_joint(low, high, home, setup["touch"], degrees, want, setup["flip"])
+        row = {"joint": self.names[joint], "time": time.strftime("%Y-%m-%d %H:%M:%S"), "touch_us": [round(wide_us(u)) for u in setup["touch"]],
+               "home_us": round(wide_us(home)), "degrees": degrees, "us_per_degree": round(per, 2), "same_home": found["home"] == want}
+        self.cut = "cut"
+        self._save_cal(joint, gen, **found)
+        with self.seq_path.with_name(f"do_khop{self.number}.json").open("a", encoding="utf-8") as file:
+            file.write(json.dumps(row, ensure_ascii=False) + "\n")
+        self.setup = {"joint": joint, "stage": "done", "measured": row}
 
     def do_setup_wiggle(self, body, gen):
         """Nhích thử 5 độ rồi về, để xem khớp nào động."""
-        setup = self._setup("low", "high", "home")
+        setup = self._setup("dir", "low", "high", "home")
         self._speed(SLOW, gen)
         self.call(f"TEST:{setup['joint']}", gen=gen)
         self._settle(gen)
         setup["since"] = time.monotonic()
 
     def do_setup_nudge(self, body, gen):
-        setup = self._setup("low", "high", "home")
+        setup = self._setup("dir", "low", "high", "home")
         joint, delta = setup["joint"], body.get("delta")
         if delta not in (-1, 1, -3, 3) or type(delta) is not int:
             raise Refused("Bước nhích không hợp lệ. Tải lại trang.")
+        if abs(delta) > 1 and setup["wide"]:
+            raise Refused("Khớp này chưa rõ loại servo nên chỉ đi từng bước nhỏ.")
         if abs(delta) > 1 and setup["small"] < SMALL_FIRST:
             raise Refused("Nhích bước nhỏ vài lần trước đã.")
         self._speed(SLOW, gen)
@@ -719,6 +831,10 @@ class Hmi:
         now = self._settle(gen)["a"][joint]
         self._speed(SLOW, gen)
         home = self.cal["home"][joint]
+        if stage == "home" and setup["wide"]:
+            self._save_cal(joint, gen, home=now)
+            setup["stage"] = "travel"
+            return
         if stage == "home":
             self._save_cal(joint, gen, home=now, done=2 if setup.get("opens_high") else 1)
             setup["stage"] = "done"
@@ -740,11 +856,13 @@ class Hmi:
         elif stage == "low":
             if now + MARGIN > self.cal["max"][joint] - 10:
                 raise Refused("Hãy đi về phía nút bên trái trước, rồi đặt giới hạn.")
+            setup["touch"] = [now]
             self._move(joint, now + MARGIN, gen)
             self._save_cal(joint, gen, min=now + MARGIN, home=max(home, now + MARGIN))
         else:
             if now - MARGIN < self.cal["min"][joint] + 10:
                 raise Refused("Hai giới hạn gần nhau quá. Đi tiếp về phía nút bên phải rồi đặt lại.")
+            setup["touch"] = [setup["touch"][0], now]
             self._move(joint, now - MARGIN, gen)
             self._save_cal(joint, gen, max=now - MARGIN, home=min(home, now - MARGIN))
         angle = self.status["a"][joint]
@@ -763,18 +881,9 @@ class Hmi:
             self._off_own()
         self.setup = None
 
-    def do_setup_skip(self, body, gen):
-        """Bỏ qua cài đặt: khớp chưa xong dùng luôn giới hạn đang lưu, chưa kiểm chứng. Không làm khớp nào chạy."""
-        self._ready()
-        self._settle(gen)
-        for joint in range(self.n):
-            if not self.cal["done"][joint]:
-                self._save_cal(joint, gen, done=1)
-        self.setup = None
-
     def do_setup_swap(self, body, gen):
         """Sai khớp: đổi kênh của khớp đang cài với khớp vừa động. Bo mạch cắt xung trước khi lưu."""
-        setup = self._setup("on", "low", "high", "home")
+        setup = self._setup("on", "dir", "low", "high", "home")
         joint, moved = setup["joint"], integer(body.get("moved"), 0, self.grip, "Khớp")
         if moved == joint:
             raise Refused("Đó đúng là khớp đang cài. Bấm Tiếp tục để làm tiếp.")
@@ -784,7 +893,7 @@ class Hmi:
 
     def do_setup_socket(self, body, gen):
         """Không có gì chuyển động: thử ổ cắm trống kế tiếp trên mạch servo."""
-        setup = self._setup("on", "low", "high", "home")
+        setup = self._setup("on", "dir", "low", "high", "home")
         channels = list(self.cal["map"])
         old = channels[setup["joint"]]
         channels[setup["joint"]] = next(c % 16 for c in range(old + 1, old + 16) if c % 16 not in channels)
@@ -801,13 +910,13 @@ class Hmi:
     def _relieve(self):
         """Khớp đứng quá lâu ở gần cuối hành trình thì lùi lại, để servo khỏi gồng và nóng."""
         setup = self.setup
-        if not setup or setup["stage"] not in ("low", "high", "home"):
+        if not setup or setup["stage"] not in ("dir", "low", "high", "home", "travel"):
             return
         joint = setup["joint"]
         if not self.status["j"][joint]:  # bo mạch tự tắt (mất mạch servo, khởi động lại)
             self.setup = {"joint": joint, "stage": "on"}
             return
-        if setup["stage"] == "home" or setup["relieved"] or self.status["busy"] or time.monotonic() - setup["since"] < HOLD_S:
+        if setup["stage"] in ("dir", "home", "travel") or setup["relieved"] or self.status["busy"] or time.monotonic() - setup["since"] < HOLD_S:
             return
         now, (low, high) = self.status["a"][joint], setup["seen"]
         travelled = high - low >= BACK_OFF
@@ -941,7 +1050,8 @@ class Hmi:
                 integer(angle, 0, MAX_ANGLE, f"Bước {number}, góc {self.names[joint]}")
         base = (name.strip() if isinstance(name, str) else "")[:30].strip() or "Kịch bản"
         name = next(n for n in [base] + [f"{base[:26]} {k}" for k in range(2, MAX_SEQUENCES + 2)] if n not in names)
-        self._store(self.sequences + [{"name": name, "steps": steps}])
+        draft = {"draft": True} if self.guide else {}  # file có thể dạy trên tay khác
+        self._store(self.sequences + [{"name": name, "steps": steps, **draft}])
 
     def do_seq_rename(self, body, gen):
         target, new = self._find(body), body.get("new")
@@ -1006,26 +1116,50 @@ class Hmi:
     def do_step_go(self, body, gen):
         """Đưa tay máy tới đúng một bước."""
         self._ready()
-        steps = self._find(body)["steps"]
+        item = self._find(body)
+        steps = item["steps"]
         index = integer(body.get("index"), 0, len(steps) - 1, "Bước")
-        self._run([steps[index]], gen, index + 1)
+        if not item.get("draft"):
+            return self._run([steps[index]], gen, index + 1)
+        if body.get("empty") is not True:
+            raise Refused("Bài nháp: lấy hết hộp ra rồi xác nhận ở giao diện kỹ thuật, mỗi lần chỉ đi một bước.")
+        if any(self.main.status.get("ir", ())):
+            raise Refused("Cảm biến IR đang thấy vật. Bài nháp chỉ được chạy khi không có hộp.")
+        self._run([steps[index]], gen, index + 1, slow=True)
+        if self._settle(gen)["a"] == steps[index]:
+            self.tried.add((item["name"], tuple(steps[index])))
+
+    def do_seq_approve(self, body, gen):
+        """Bỏ nhãn nháp, chỉ khi mọi bước đã đi thử đúng như đang lưu."""
+        self._set_up()
+        target = self._find(body)
+        left = [str(n) for n, step in enumerate(target["steps"], 1) if (target["name"], tuple(step)) not in self.tried]
+        if left or not target["steps"]:
+            raise Refused(f"Chưa đi thử bước {', '.join(left)}." if left else "Bài này chưa có bước nào.")
+        if body.get("sure") is not True:
+            raise Refused("Phải nhìn tận nơi rồi xác nhận.")
+        self._store([{k: v for k, v in item.items() if k != "draft"} if item is target else item for item in self.sequences])
 
     def do_step_delete(self, body, gen):
         self._steps(body, lambda steps: steps.pop(integer(body.get("index"), 0, len(steps) - 1, "Bước")))
 
     def do_seq_run(self, body, gen):
         self._ready()
-        steps = self._find(body)["steps"]
+        item = self._find(body)
+        steps = item["steps"]
+        if item.get("draft"):
+            raise Refused("Đây là bài nháp từ tay trắng, chưa kiểm tra trên tay này. Chỉ được đi thử từng bước, không có hộp.")
         if not steps:
             raise Refused("Bài này chưa có bước nào. Dạy tay máy trước.")
         self._run(steps, gen)
 
-    def _run(self, steps, gen, first=1):
+    def _run(self, steps, gen, first=1, slow=False):
+        self._set_up()
         for number, step in enumerate(steps, first):
             for joint, angle in enumerate(step):
                 if not self.cal["min"][joint] <= angle <= self.cal["max"][joint]:
                     raise Refused(f"Bước {number} vượt giới hạn của {self.names[joint]}. Bấm Sửa ở bước này.")
-        self._speed(self.speed, gen, self.smooth)
+        self._speed(*(SLOW, gen) if slow else (self.speed, gen, self.smooth))
         self.call(f"PAUSE:{self.pause}", gen=gen)
         self.call("RUN:" + "|".join(",".join(map(str, step)) for step in steps), gen=gen)
 
@@ -1100,7 +1234,7 @@ class Hmi:
                 "version": main.version, "connected": main.link is not None, "port": main.port, "fw": main.fw,
                 "status": status, "cal": self.cal, "scale": main.scale, "error": shown.error, "fix": shown.fix,
                 "step": main.step, "cut": self.cut, "parking": self.parking, "at_home": self._at_home(),
-                "may_jump": self._may_jump(), "setup": dict(self.setup) if self.setup else None,
+                "may_jump": self._may_jump(), "setup": dict(self.setup) if self.setup else None, "guide": self.guide,
                 "sequences": self.sequences, "speed": self.speed, "pause": self.pause, "smooth": self.smooth,
                 "alone": main.alone, "flash": main.flash, "can_flash": main.flash_cmd is not None,
                 "arm": self.number, "two": len(arms) == 2, "old_fw": bool(main.status) and "two" not in main.status, "failed": failed.number if failed else 0,
