@@ -740,6 +740,7 @@ class Hmi:
                 change = {"min": 0, "max": top}
         if self.status["j"][joint]:  # làm lại một khớp đang bật: tắt trước, để nó bắt đầu ở chỗ người dùng chọn
             self._off_own()
+            gen = self.off_gen
         self._save_cal(joint, gen, **change, home=start, done=0)
         self.call("STATUS", gen=gen)  # đổi xung thì bo mạch đã tắt mọi khớp
         self._setup_live(joint, "low" if joint == self.grip else "dir", gen, wide)
@@ -882,6 +883,31 @@ class Hmi:
         self._ready()
         if self.status["on"]:
             self._off_own()
+        self.setup = None
+
+    def do_setup_skip(self, body, gen):
+        """Bỏ qua cài đặt: khớp chưa xong dùng số chưa kiểm tra. Tắt tay trước, không làm khớp nào chạy."""
+        self._ready()
+        if body.get("sure") is not True:
+            raise Refused("Phải đọc cảnh báo rồi xác nhận.")
+        self._off_own()
+        gen = self.off_gen  # lần tắt vừa rồi là của chính nút này, không phải người dùng cắt xung
+        for joint in range(self.n):
+            if self.cal["done"][joint]:
+                continue
+            change = {}
+            if self.guide:
+                low, high, home = (self.guide[k][joint] for k in ("min", "max", "home"))
+                if self.cal["pmin"][joint] == WIDE_MIN and self.cal["pmax"][joint] == WIDE_MAX:  # giới hạn đã dò được thì giữ lại
+                    unit = lambda a: (wide_us(a) - 1000) * 180 / 1000
+                    if self.cal["min"][joint] > 0:
+                        low = max(low, math.ceil(unit(self.cal["min"][joint])))
+                    if self.cal["max"][joint] < top_angle(joint, WIDE_MIN, WIDE_MAX, 0):
+                        high = min(high, math.floor(unit(self.cal["max"][joint])))
+                if high - low < 10:
+                    raise Refused(f"Giới hạn đã dò của {self.names[joint]} không khớp với số gợi ý. Cài đặt khớp này trước.")
+                change = {"min": low, "max": high, "home": min(high, max(low, home)), "pmin": 1000, "pmax": 2000}
+            self._save_cal(joint, gen, **change, done=1)
         self.setup = None
 
     def do_setup_swap(self, body, gen):

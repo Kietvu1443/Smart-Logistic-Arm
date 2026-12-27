@@ -166,7 +166,7 @@ def test_no_way_around_the_joint_setup(hmi, bench):
              ("gripper", {"open": True}), ("grip_range", {"open": 70, "close": 90}), ("seq_run", {"name": "A"}), ("step_go", {"name": "A", "index": 0})]
     for action, body in moves:
         refuse(hmi, action, "chưa có cài đặt", **body)
-    refuse(hmi, "setup_skip", "không hợp lệ")
+    refuse(hmi, "setup_skip", "xác nhận")
     assert hmi.cal["done"] == [0] * 6
     bench.boards["GIA-MOI"].cal["done"] = [1] * 5 + [0]
     hmi._read_cal()
@@ -245,6 +245,23 @@ def test_measured_scale_keeps_every_pulse_inside_the_touch_points(flip, per):
     assert low < ends[0] < ends[1] < high and 500 <= found["pmin"] < found["pmax"] <= 2500
     assert found["home"] == 103 and abs(pulse(103) - hmi2.wide_us(140)) < 5
     assert (pulse(110) > pulse(100)) != flip
+
+
+def test_skip_needs_a_yes_turns_off_first_and_keeps_a_limit_already_found(black, bench):
+    do(black, "setup_begin"), do(black, "setup_on", start=1572), nudge(black, 1, 1), do(black, "setup_dir", same=True)
+    nudge(black, *[-1] * 40), do(black, "setup_mark")
+    touched = hmi2.wide_us(black.setup["touch"][0])
+    count = len(sent(bench, "GIA-MOI"))
+    refuse(black, "setup_skip", "xác nhận")
+    do(black, "setup_skip", sure=True)
+    after = sent(bench, "GIA-MOI")[count:]
+    assert after[0].endswith("OFF") and not any(c.startswith(("SERVO", "ENABLE", "HOME", "RUN")) for c in after)
+    assert black.status["on"] == 0 and black.setup is None and black.cal["done"] == [1] * 6
+    assert black.cal["home"] == black.guide["home"] and black.cal["max"] == black.guide["max"]
+    assert 1000 + black.cal["min"][0] * 1000 / 180 > touched and black.cal["min"][1:] == [0] * 5
+    do(black, "power")
+    do(black, "setup_begin", joint=2), do(black, "setup_on", start=90)  # làm lại một khớp đang bật
+    assert black.setup["stage"] == "dir" and black.status["a"][2] == 90 and black.cal["done"][2] == 0
 
 
 def test_reversed_joint_is_turned_around_with_the_power_cut(black, bench):
