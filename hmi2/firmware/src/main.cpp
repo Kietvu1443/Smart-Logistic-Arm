@@ -8,8 +8,10 @@
 
 #include "arm_logic.h"
 
-constexpr uint8_t kSda = 10, kScl = 11, kPca = 0x40;  // tay 1
-constexpr uint8_t kSda2 = 8, kScl2 = 9;               // tay 2
+// constexpr uint8_t kSda = 10, kScl = 11, kPca = 0x40;  // tay 1 trắng
+constexpr uint8_t kSda = 8, kScl = 9, kPca = 0x40;  // tay 1 đen
+// constexpr uint8_t kSda2 = 8, kScl2 = 9;               // tay 2 trắng
+constexpr uint8_t kSda2 = 10, kScl2 = 11;               // tay 2 đen
 constexpr uint8_t kBeltForward = 2, kBeltReverse = 4;  // BTS7960 RPWM, LPWM
 constexpr uint8_t kEncoderA = 5, kEncoderB = 6;
 constexpr uint8_t kIr[2] = {20, 19};  // IR 1 dừng để quét QR, IR 2 dừng ở chỗ gắp. Là chân USB riêng của chip, xem releaseUsbPins()
