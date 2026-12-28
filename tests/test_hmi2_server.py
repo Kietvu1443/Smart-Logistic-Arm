@@ -292,8 +292,9 @@ def test_draft_moves_go_one_step_at_a_time_without_a_box(black, bench):
     do(black, "power")
     refuse(black, "seq_run", "bài nháp", name="Nháp")
     refuse(black, "step_go", "lấy hết hộp", name="Nháp", index=0)
+    board.stuck = [1, 1]  # cảm biến rút dây đọc thành "có vật": xác nhận của người vận hành là đủ
     do(black, "step_go", name="Nháp", index=0, empty=True)
-    assert "SPEED:25" in sent(bench, "GIA-MOI") and not any(c.startswith("RUN") and "|" in c for c in sent(bench, "GIA-MOI"))
+    assert black.status["ir"] == [1, 1] and "SPEED:25" in sent(bench, "GIA-MOI") and not any(c.startswith("RUN") and "|" in c for c in sent(bench, "GIA-MOI"))
     refuse(black, "seq_approve", "bước 2", name="Nháp", sure=True)
     do(black, "step_go", name="Nháp", index=1, empty=True)
     do(black, "step_set", name="Nháp", index=0, angles=[96, 90, 180, 54, 82, 90])  # sửa rồi thì phải đi thử lại

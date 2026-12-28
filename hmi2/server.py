@@ -1152,8 +1152,6 @@ class Hmi:
             return self._run([steps[index]], gen, index + 1)
         if body.get("empty") is not True:
             raise Refused("Bài nháp: lấy hết hộp ra rồi xác nhận ở giao diện kỹ thuật, mỗi lần chỉ đi một bước.")
-        if any(self.main.status.get("ir", ())):
-            raise Refused("Cảm biến IR đang thấy vật. Bài nháp chỉ được chạy khi không có hộp.")
         self._run([steps[index]], gen, index + 1, slow=True)
         if self._settle(gen)["a"] == steps[index]:
             self.tried.add((item["name"], tuple(steps[index])))
