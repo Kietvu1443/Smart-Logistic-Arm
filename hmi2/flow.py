@@ -403,7 +403,16 @@ class Flow:
             text = "Cân vẫn thấy kiện. Chuyển kiện sang băng rồi bấm lại."
 
     def _read_qr(self):
-        """Trả về (đơn của Scanner, mã do camera đọc hay gõ tay)."""
+        """Trả về (đơn của Scanner, mã do camera đọc hay gõ tay). Trong lúc quét thì tắt camera YOLO."""
+        self.eye.hold = True
+        self.eye.stop()
+        try:
+            return self._scan_qr()
+        finally:
+            self.scanner.stop()
+            self.eye.hold = False
+
+    def _scan_qr(self):
         self.state, scanner = "qr", self.scanner
         self._gate("quét QR.")
         reuse = False

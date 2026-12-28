@@ -30,11 +30,12 @@ class Eye:
         self.process = None
         self.jpeg, self.shot, self.error = b"", None, ""
         self.asked = self.heard = 0.0
+        self.hold = False  # luồng đang quét QR: camera YOLO phải nhả ra, hai webcam chung hub USB
 
     def start(self):
         with self.lock:
             self.asked = time.monotonic()
-            if self.process:
+            if self.process or self.hold:
                 return
             self.error, self.jpeg, self.shot, self.heard = "", b"", None, time.monotonic()
             self.process = subprocess.Popen(self.worker, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)

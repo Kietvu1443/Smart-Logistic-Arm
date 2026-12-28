@@ -51,8 +51,11 @@ class StubEye:
     def __init__(self, board):
         self.board, self.process, self.error, self.jpeg, self.number = board, None, "", b"", 0
         self.shape, self.extra, self.broken = "vuong", lambda boxes: boxes, ""
+        self.hold = False
 
     def start(self):
+        if self.hold:
+            return
         self.process, self.error = None if self.broken else True, self.broken
 
     def stop(self):
@@ -703,3 +706,12 @@ def test_whole_flow_through_both_camera_processes(rig, tmp_path):
         world.close()
         app.flow.scanner.stop()
         app.flow.eye.stop()
+
+
+def test_yolo_camera_is_released_while_reading_the_qr(rig):
+    app = rig()
+    seen, real = [], app.scanner.picture
+    app.scanner.picture = lambda: (seen.append((app.eye.process, app.eye.hold)), app.eye.start(), real())[-1]
+    place(app)
+    finish(app, "ok")
+    assert seen and set(seen) == {(None, True)} and not app.eye.hold
