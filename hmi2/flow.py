@@ -495,8 +495,8 @@ class Flow:
                 deadline = time.monotonic() + CAMERA_LAG_S + self.config["look_limit_s"]
             if shot and shot["number"] != number and shot["began"] > still:
                 number, seen = shot["number"], self.judge(shot)
-                if empty:
-                    key, why = (True, "") if not seen["boxes"] else (None, "Camera vẫn thấy kiện ở chỗ gắp nên có thể đã gắp trượt.")
+                if empty:  # chỉ tính khung còn nằm ở chỗ cũ: tay kẹp hay kiện đã nhấc lên ở chỗ khác thì bỏ qua
+                    key, why = (True, "") if not any(zones.same_spot(box, self.picked) for box in seen["boxes"]) else (None, "Camera vẫn thấy kiện ở chỗ gắp nên có thể đã gắp trượt.")
                 else:
                     key, why = None if seen["why"] else (seen["zone"], seen["shape"], seen["pick"]), seen["why"] or "Các khung hình chưa cho cùng một kết quả."
                 if agreement.add(key):
@@ -517,6 +517,7 @@ class Flow:
                 bad += [f"Bài thả {drop}: {w}" for w in self.refusals(drop, "drop")] if drop else [f"Chưa gán bài thả cho {zones.SHAPES[shape]}, Bãi {area}."]
                 why = " ".join(bad)
                 if not why:
+                    self.picked = seen["boxes"][0][:4]  # chỗ kiện nằm trước khi gắp
                     return
             self._ask(why, ["retry", "end"])
 

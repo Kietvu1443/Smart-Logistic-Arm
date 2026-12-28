@@ -135,6 +135,14 @@ class Agreement:
         return self.count >= self.need
 
 
+def same_spot(one, two):
+    """Hai khung [tâm x, tâm y, rộng, cao] có chồng nhau đủ để coi là cùng một chỗ (IoU từ 0,3)."""
+    width = min(one[0] + one[2] / 2, two[0] + two[2] / 2) - max(one[0] - one[2] / 2, two[0] - two[2] / 2)
+    height = min(one[1] + one[3] / 2, two[1] + two[3] / 2) - max(one[1] - one[3] / 2, two[1] - two[3] / 2)
+    both = max(width, 0) * max(height, 0)
+    return both >= 0.3 * (one[2] * one[3] + two[2] * two[3] - both)
+
+
 # ---------- bài nào được chạy ----------
 def _lifts(steps, act):
     """Sau bước act (vừa đóng hoặc mở kẹp), lần đổi tư thế đầu tiên có phải là nhấc lên không.

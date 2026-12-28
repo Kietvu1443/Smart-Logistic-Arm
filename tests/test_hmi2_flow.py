@@ -715,3 +715,10 @@ def test_yolo_camera_is_released_while_reading_the_qr(rig):
     place(app)
     finish(app, "ok")
     assert seen and set(seen) == {(None, True)} and not app.eye.hold
+
+
+def test_a_detection_away_from_the_pick_spot_does_not_stop_the_run(rig):
+    app = rig(config={"look_limit_s": 2})
+    app.eye.extra = lambda boxes: boxes or [[640, 60, 90, 120, 0.9]]  # tay kẹp bị nhận nhầm là kiện ở mép trên hình
+    place(app)
+    finish(app, "ok")
