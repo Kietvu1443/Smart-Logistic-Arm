@@ -40,7 +40,7 @@ STATES = {
 }
 CHOICES = {
     "next": "Tiếp", "placed": "Đã đặt lên băng", "reweigh": "Cân lại", "retry": "Kiểm tra lại", "reuse": "Vẫn dùng nhãn này",
-    "code": "Dùng mã này", "weight": "Lưu khối lượng đúng", "removed": "Đã lấy kiện ra", "end": "Kết thúc",
+    "code": "Dùng mã này", "weight": "Lưu khối lượng đúng", "removed": "Đã lấy kiện ra", "back": "Lùi băng trả hàng", "end": "Kết thúc",
 }
 BELT_WHY = {
     "TIME": "Băng tải chạy quá {limit} giây mà {eye} chưa thấy kiện. Kiểm tra kiện và cảm biến.",
@@ -572,22 +572,34 @@ class Flow:
     def _return(self, reason):
         self.info.update(fail_reason=reason, fail_at=self.state)  # bấm DỪNG lúc đang trả hàng cũng không mất lý do
         self.may_damage, self.state = False, "return"
-        text, back = f"Trả hàng: {reason}", self.on_belt and self.config["return"] == "reverse"
-        if back:
+        text, sent = f"Trả hàng: {reason}", False
+        if self.on_belt and self.config["return"] == "reverse":
             self._call("BELT:STOP")
             self._gate("băng tải chạy lùi để trả kiện.")
-            self._pause(COAST_S)
-            self._call(f"BELT:SPEED:{self.config['belt_speed']}")
-            self._call(f"BELT:BACK:{self.config['back_limit_s']}:{self.config['back_tail_ds']}")
-            why = self._belt_end(self.config["back_limit_s"])
-            text += " Băng đã chạy lùi." if why == "BACK" else " Băng chạy lùi không xong, kiện còn trên băng."
+            said, sent = self._send_back()
+            text += said
         ask = text + (" Lấy kiện ra khỏi băng rồi bấm Đã lấy kiện ra." if self.on_belt else " Cất kiện ra chỗ trả hàng rồi bấm Đã lấy kiện ra.")
         while True:
-            self._ask(ask, ["removed", "end"], "ask")
+            # đã lùi xong thì không mời lùi nữa: kiện đã qua IR 1, chạy tiếp là rơi khỏi đầu băng
+            offer = ["back"] if self.on_belt and not sent else []
+            if self._ask(ask, ["removed", *offer, "end"], "ask") == "back":
+                said, sent = self._send_back()
+                text += said
+                ask = text + " Lấy kiện ra rồi bấm Đã lấy kiện ra."
+                continue
             self._call("STATUS")
             if not any(self.hmi.status["ir"]):
                 return
             ask = text + " Cảm biến IR vẫn thấy vật. Lấy hết ra rồi bấm lại."
+
+    def _send_back(self):
+        """Băng chạy lùi có hạn: qua IR 1 thêm một đoạn rồi bo mạch tự dừng. Trả về (câu báo, có xong không)."""
+        self._call("BELT:STOP")
+        self._pause(COAST_S)
+        self._call(f"BELT:SPEED:{self.config['belt_speed']}")
+        self._call(f"BELT:BACK:{self.config['back_limit_s']}:{self.config['back_tail_ds']}")
+        done = self._belt_end(self.config["back_limit_s"]) == "BACK"
+        return (" Băng đã chạy lùi." if done else " Băng chạy lùi không xong, kiện còn trên băng."), done
 
     # ---------- một lần chạy ----------
     def _steps(self):

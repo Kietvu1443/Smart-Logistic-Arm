@@ -237,6 +237,19 @@ def test_return_by_reversing_the_belt(rig):
     assert [m for m in motions(app) if "BACK" in m] == ["BELT:BACK:15:20"]
 
 
+def test_send_back_button_when_the_setting_leaves_it_to_a_person(rig):
+    app = rig()
+    place(app, grams=150)
+    prompt = asked(app, "Trả hàng")
+    assert "back" in prompt["choices"] and app.status["ir"] == [1, 0]
+    say(app, "back")
+    asked(app, "Băng đã chạy lùi")
+    assert "back" not in app.flow.prompt["choices"] and app.status["ir"] == [0, 0]
+    assert [m for m in motions(app) if "BACK" in m] == ["BELT:BACK:15:20"]
+    say(app, "removed")
+    finish(app, "returned")
+
+
 def test_reverse_that_times_out_asks_a_person(rig):
     app = rig(config={"return": "reverse", "back_limit_s": 1})
     place(app, grams=150)
