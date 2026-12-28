@@ -1163,9 +1163,11 @@ function renderFlowset() {
   const shapes = Object.entries(f.shapes);
   assignTable("pickTable", draft.zones.map(z => [z.name, z.name]), shapes, draft.pick, "Zone băng");
   assignTable("dropTable", shapes, ["A", "B", "C"].map(a => [a, `Bãi ${a}`]), draft.drop, "Hình dạng");
-  const bad = f.assigned.filter(a => a.why.length);
-  fill("refusedList", [bad, f.assigned.length], () => bad.length ? bad.map(a => make("li", { textContent: `${a.name} (${a.kind === "pick" ? "gắp" : "thả"}: ${a.for}): ${a.why.join(" ")}` }))
-    : [make("li", { textContent: f.assigned.length ? "Không có. Mọi bài đã gán đều dùng được." : "Chưa gán bài nào." })]);
+  const bad = f.assigned.filter(a => a.why.length), odd = f.assigned.filter(a => !a.why.length && a.warn.length);
+  const line = (a, list, head) => make("li", { textContent: `${head}${a.name} (${a.kind === "pick" ? "gắp" : "thả"}: ${a.for}): ${list.join(" ")}` });
+  fill("refusedList", [bad, odd, f.assigned.length], () => [...(bad.length ? bad.map(a => line(a, a.why, ""))
+    : [make("li", { textContent: f.assigned.length ? "Không có. Mọi bài đã gán đều dùng được." : "Chưa gán bài nào." })]),
+    ...odd.map(a => line(a, a.warn, "Cảnh báo, vẫn chạy được: "))]);
   fill("areaRows", 1, () => Object.keys(draft.areas).map(a => make("div", { className: "card" }, make("b", { textContent: `Bãi ${a} ` }),
     field("từ", numberInput(draft.areas[a][0], 1, v => { draft.areas[a][0] = v; })), field(" đến", numberInput(draft.areas[a][1], 1, v => { draft.areas[a][1] = v; })), " g")));
   fill("numberRows", 1, () => NUMBERS.map(([key, label, step]) => field(label, numberInput(draft[key], step, v => { draft[key] = v; }))));

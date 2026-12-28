@@ -97,7 +97,9 @@ DROP = [[30, 90, 90, 90, 90, 100], [30, 120, 90, 90, 90, 100], [30, 120, 90, 90,
 
 
 def check(steps, kind="pick", cal=CAL):
-    return " ".join(zones.refuse_sequence(steps, kind, cal, NAMES))
+    refused = zones.refuse_sequence(steps, kind, cal, NAMES)
+    assert not any(w in " ".join(refused) for w in ("nhấc", "mở lại"))  # dáng bài chỉ cảnh báo
+    return " ".join(refused + zones.shape_warnings(steps, kind, cal, NAMES))
 
 
 def test_good_sequences_pass():

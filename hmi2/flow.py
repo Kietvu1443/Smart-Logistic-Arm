@@ -181,12 +181,16 @@ class Flow:
             return ["Chưa đọc được giới hạn khớp từ bo mạch."]
         return zones.refuse_sequence(item["steps"], kind, self.hmi.cal, self.hmi.names)
 
+    def warnings(self, name, kind):
+        item = next((i for i in self.hmi.sequences if i["name"] == name), None)
+        return zones.shape_warnings(item["steps"], kind, self.hmi.cal, self.hmi.names) if item and self.hmi.cal else []
+
     def assigned(self):
         """Mọi bài đang được gán, kèm lý do từ chối."""
         c, found = self.config, []
         for kind, table, title in (("pick", c["pick"], lambda row, col: f"{row}, {zones.SHAPES[col]}"), ("drop", c["drop"], lambda row, col: f"{zones.SHAPES[row]}, Bãi {col}")):
             for row, cells in table.items():
-                found += [{"kind": kind, "for": title(row, col), "shape": col if kind == "pick" else row, "name": name, "why": self.refusals(name, kind)}
+                found += [{"kind": kind, "for": title(row, col), "shape": col if kind == "pick" else row, "name": name, "why": self.refusals(name, kind), "warn": self.warnings(name, kind)}
                           for col, name in cells.items() if name]
         return found
 
@@ -542,7 +546,9 @@ class Flow:
                 why = "IR 2 vẫn thấy vật nên có thể đã gắp trượt."
             if not why:
                 return
-            self._ask(why + " Tay máy đang giữ nguyên vị trí.", ["retry", "end"])
+            text = why + " Tay máy đang giữ nguyên vị trí. Nhìn tận nơi: kẹp giữ chắc kiện thì bấm Tiếp."
+            if self._ask(text, ["retry", "next", "end"]) == "next":
+                return
 
     def _drop(self):
         self._gate(f"tay 1 chạy bài thả {self.info['drop']} vào Bãi {self.info['area']}.")

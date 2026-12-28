@@ -152,6 +152,14 @@ def _lifts(steps, act):
     return abs(first[0] - here[0]) <= SAME_BASE and max(map(abs, moved)) >= LIFT and toward
 
 
+def _grip_step(steps, kind, cal, names):
+    """(bước đóng kẹp của bài gắp hoặc bước mở của bài thả, chiều đóng)."""
+    grip = len(names) - 1
+    closing = -1 if cal["done"][grip] == 2 else 1  # 2 nghĩa là góc lớn là mở
+    want = closing if kind == "pick" else -closing
+    return next((i for i in range(1, len(steps)) if (steps[i][grip] - steps[i - 1][grip]) * want >= GRIP_STEP), None), closing
+
+
 def refuse_sequence(steps, kind, cal, names):
     """Các lý do không cho chạy bài này; danh sách rỗng là chạy được. kind: "pick" hoặc "drop"."""
     if not steps:
@@ -162,13 +170,19 @@ def refuse_sequence(steps, kind, cal, names):
         wrong = [(number, step[joint]) for number, step in enumerate(steps, 1) if not low <= step[joint] <= high]
         if wrong:
             problems.append(f"{name} vượt giới hạn {low}-{high}: " + ", ".join(f"bước {n} là {a}°" for n, a in wrong) + ".")
-    grip = len(names) - 1
-    closing = -1 if cal["done"][grip] == 2 else 1  # 2 nghĩa là góc lớn là mở
-    want = closing if kind == "pick" else -closing
-    act = next((i for i in range(1, len(steps)) if (steps[i][grip] - steps[i - 1][grip]) * want >= GRIP_STEP), None)
+    act, _ = _grip_step(steps, kind, cal, names)
     if act is None:
         problems.append("Không có bước đóng kẹp." if kind == "pick" else "Không có bước mở kẹp.")
-    elif not _lifts(steps, act):
+    return problems
+
+
+def shape_warnings(steps, kind, cal, names):
+    """Dáng bài lạ (thiếu nhấc lên, mở lại kẹp). Chỉ cảnh báo, không chặn: người dạy chịu trách nhiệm."""
+    act, closing = _grip_step(steps, kind, cal, names)
+    if act is None:
+        return []
+    problems, grip = [], len(names) - 1
+    if not _lifts(steps, act):
         problems.append("Thiếu bước nhấc lên sau khi đóng kẹp (cần: đứng trên kiện, hạ xuống, đóng kẹp, nhấc lên)." if kind == "pick" else
                         "Thiếu bước nhấc lên sau khi mở kẹp (cần: đứng trên bãi, hạ xuống, mở kẹp, nhấc lên).")
     if act is not None and kind == "pick" and any((steps[act][grip] - step[grip]) * closing >= GRIP_STEP for step in steps[act + 1:]):
