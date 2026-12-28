@@ -1008,6 +1008,10 @@ class Hmi:
             self.call(f"BELT:SPEED:{integer(body.get('value'), 0, 100, 'Tốc độ băng tải')}", gen=gen)
         elif op in ("START", "STOP", "DIR:FWD", "DIR:REV"):
             self.call(f"BELT:{op}", gen=None if op == "STOP" else gen)
+        elif op == "IR2":  # bấm tay: chạy tới IR 2 rồi bo mạch tự dừng, dùng tốc độ và thời hạn đã lưu ở luồng
+            cfg = self.main.flow.config
+            self.call(f"BELT:SPEED:{cfg['belt_speed']}", gen=gen)
+            self.call(f"BELT:TO:2:{cfg['belt_limit_s']}", gen=gen)
         else:
             raise Refused("Lệnh băng tải không hợp lệ. Tải lại trang.")
 

@@ -642,6 +642,17 @@ def test_belt_direction_only_when_stopped_and_off_stops_it(hmi):
     assert hmi.act("belt", {"op": "DIR:REV"})
 
 
+def test_belt_runs_to_ir2_by_hand_and_refuses_when_something_is_there(hmi, bench):
+    connect(hmi)
+    board = bench.boards["GIA-TOT"]
+    assert hmi.act("belt", {"op": "IR2"})
+    assert hmi.status["belt"]["run"] == 1 and hmi.status["belt"]["spd"] == hmi.flow.config["belt_speed"]
+    assert hmi.act("belt", {"op": "STOP"})
+    board.stuck = [None, 1]
+    assert not hmi.act("belt", {"op": "IR2"})
+    assert hmi.status["belt"]["run"] == 0
+
+
 def test_every_start_problem_has_one_sentence_and_one_button(hmi):
     for scenario, sentence, button in ((None, "Chưa thấy bo mạch", "start"), ("GIA-BAN", "Chương trình khác", "start"),
                                        ("GIA-FW-CU", hmi2.WRONG_FW, "flash")):

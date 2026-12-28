@@ -328,6 +328,7 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 <section id="belt" class="center">
   <h1 id="beltTitle"></h1>
   <button class="main" id="beltGo"></button>
+  <button class="main" id="beltIr2">Chạy tới IR 2 rồi tự dừng</button>
   <div class="row">
     <label for="beltSpeed">Tốc độ</label><input type="range" id="beltSpeed" min="0" max="100" step="5"><b id="beltPct"></b>
     <button id="beltDir"></button>
@@ -765,9 +766,10 @@ function render() {
     $("beltGo").classList.toggle("stop", !!b.run);
     text("beltDir", b.dir === "FWD" ? "Chiều: tới" : "Chiều: lùi");
     show("beltDir", !b.run);
+    show("beltIr2", !b.run);
     if (!beltHeld) $("beltSpeed").value = b.spd;
     text("beltPct", $("beltSpeed").value + "%");
-    text("beltInfo", b.run ? `Tốc độ đo được ${b.rpm} vòng/phút, công suất ${Math.round(b.duty / 2.55)}%` : "Đổi chiều được khi băng tải dừng.");
+    text("beltInfo", b.run ? `Tốc độ đo được ${b.rpm} vòng/phút, công suất ${Math.round(b.duty / 2.55)}%` : { IR2: "Đã dừng ở IR 2.", TIME: "Hết thời hạn mà IR 2 chưa thấy kiện, băng đã dừng." }[b.why] || "Đổi chiều được khi băng tải dừng.");
   }
   if (name === "auto") renderAuto();
   if (name === "flowset") renderFlowset();
@@ -1368,6 +1370,7 @@ $("gripSave").onclick = async () => {
 };
 
 $("beltGo").onclick = () => post("belt", { op: state.status.belt.run ? "STOP" : "START" });
+$("beltIr2").onclick = () => post("belt", { op: "IR2" });
 $("beltDir").onclick = () => post("belt", { op: state.status.belt.dir === "FWD" ? "DIR:REV" : "DIR:FWD" });
 $("beltSpeed").oninput = () => { beltHeld = true; text("beltPct", $("beltSpeed").value + "%"); };
 $("beltSpeed").onchange = async () => { await post("belt", { op: "speed", value: Number($("beltSpeed").value) }); beltHeld = false; };
