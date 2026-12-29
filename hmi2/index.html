@@ -193,9 +193,9 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
   <div class="stack">
     <h1 id="introTitle"></h1>
     <p class="warn" id="introLock"></p>
-    <p>Đặt tay máy gần giống hình, và không để ai trong tầm với. Bật công tắc nguồn servo, để tay gần công tắc đó.</p>
-    <p class="warn" id="introJump">Tay 2 chưa có Home, nên khi bật lần đầu mỗi khớp sẽ giật về 90°. Hãy đưa từng khớp về giữa hành trình trước.</p>
-    <p class="muted">Mỗi khớp mất một đến hai phút. Có thể dừng giữa chừng rồi làm tiếp sau.</p>
+    <p id="introPlace">Đặt tay máy gần giống hình, và không để ai trong tầm với. Bật công tắc nguồn servo, để tay gần công tắc đó.</p>
+    <p class="warn" id="introJump">Tay 2 chưa có Home, nên khi bật lần đầu mỗi khớp sẽ giật tới góc ghi ở ô số của khớp đó. Hãy đưa khớp về gần tư thế đó trước.</p>
+    <p class="muted" id="introTime">Mỗi khớp mất một đến hai phút. Có thể dừng giữa chừng rồi làm tiếp sau.</p>
     <button class="main" id="introGo"></button>
     <div class="row"><button id="introSkip">Bỏ qua cài đặt</button></div>
   </div>
@@ -652,6 +652,7 @@ const calRows = NAMES.map((name, j) => {
 });
 
 // ---------- vẽ lại ----------
+const LATER = "arm6_tay2_cai_sau";
 const allOn = () => state.status.j.every(Boolean);
 function screenName() {
   if (offline || !state) return "start";
@@ -721,12 +722,21 @@ function render() {
   }
   if (name === "intro") {
     const count = state.cal.done.filter(Boolean).length;
-    show("introJump", ARM === 2);
+    const later = ARM === 2 && !!localStorage.getItem(LATER);  // đã bấm Thoát: chỉ còn một nút nhỏ
+    show("introJump", ARM === 2 && !later);
+    show("introPlace", !later);
+    show("introTime", !later);
+    $("introGo").classList.toggle("main", !later);
     show("introSkip", ARM === 1);
     text("introLock", (count ? "" : "Bo mạch chưa có cài đặt của tay này. ") + (ARM === 2 ? "Tay máy đang bị khóa cho tới khi cài đặt xong từng khớp." : "Tay máy đang bị khóa cho tới khi cài đặt xong từng khớp, hoặc bấm Bỏ qua cài đặt.")
       + (state.guide ? ` Số của ${state.guide.from} chỉ là gợi ý, chưa kiểm tra.` : ""));
     text("introTitle", count ? `Tay máy chưa cài đặt xong (${count}/${NAMES.length} khớp)` : "Cài đặt tay máy lần đầu");
     text("introGo", count ? "Làm tiếp" : "Bắt đầu cài đặt");
+    if (later) {
+      text("introTitle", `Tay 2 chưa cài đặt (${count}/${NAMES.length} khớp)`);
+      text("introLock", "Tay 2 chưa chạy được. Chuyển sang Tay 1 bằng nút ở trên.");
+      text("introGo", "Cài đặt tiếp");
+    }
   }
   if (name === "missing") {
     const old = state.old_fw || state.flash2;
@@ -1291,7 +1301,7 @@ $("alertFix").onclick = () => fix(state && state.fix);
 $("setupFlip").onclick = async () => {
   if (state.setup.wide || await support("Phần mềm sẽ đảo chiều khớp này, rồi bật lại từ đầu.")) post("setup_dir", { same: false });
 };
-$("introGo").onclick = () => post("setup_begin");
+$("introGo").onclick = () => { localStorage.removeItem(LATER); post("setup_begin"); };
 $("offGo").onclick = () => { again = true; render(); };
 $("askYes").onclick = () => post("power");
 $("askNo").onclick = () => post("disconnect");
@@ -1323,7 +1333,10 @@ $("noMotion").onclick = async () => {
   if (next === "socket" && await support("Phần mềm sẽ chuyển sang ổ cắm trống kế tiếp, không cần rút dây.")) post("setup_socket");
 };
 $("setupLeave").onclick = async () => {
-  if (!state.status.on || await support("Đây là nút THOÁT, không phải bước tiếp theo. Khớp đang làm dở phải làm lại từ đầu, các khớp đã xong vẫn được lưu.")) post("setup_leave");
+  if (!state.status.on || await support("Đây là nút THOÁT, không phải bước tiếp theo. Khớp đang làm dở phải làm lại từ đầu, các khớp đã xong vẫn được lưu.")) {
+    if (ARM === 2) localStorage.setItem(LATER, "1");
+    post("setup_leave");
+  }
 };
 $("introSkip").onclick = $("setupSkip").onclick = async () => {
   const where = state.guide ? `sẽ dùng giới hạn và Home của ${state.guide.from}. Đế và Vai của tay này dùng servo khác, nên góc thật có thể khác nhiều.` : "sẽ dùng giới hạn chưa kiểm chứng (thường là 0° đến 180°, kẹp 70° đến 105°).";
