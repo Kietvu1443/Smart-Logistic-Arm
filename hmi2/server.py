@@ -888,8 +888,8 @@ class Hmi:
     def do_setup_skip(self, body, gen):
         """Bỏ qua cài đặt: khớp chưa xong dùng số chưa kiểm tra. Tắt tay trước, không làm khớp nào chạy."""
         self._ready()
-        if self.number == 2:
-            raise Refused("Tay 2 phải cài đặt từng khớp, không bỏ qua được.")
+        if self.number == 2 and not self.guide:
+            raise Refused("Không thấy số của tay 2 (goi_y2.json). Cài đặt từng khớp.")
         if body.get("sure") is not True:
             raise Refused("Phải đọc cảnh báo rồi xác nhận.")
         self._off_own()

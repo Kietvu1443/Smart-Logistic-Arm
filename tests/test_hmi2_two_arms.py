@@ -1,5 +1,7 @@
 """HMI 2.0: hai tay máy trên cùng bo mạch, chạy với board giả và với arm_logic.h thật."""
 import json
+from pathlib import Path
+import shutil
 import struct
 import subprocess
 import threading
@@ -646,8 +648,25 @@ def test_new_arm_2_is_not_set_up_and_old_4_joint_sequences_are_kept_aside(bench,
         assert json.loads((tmp_path / "bai2_tay_cu_4_khop.json").read_text(encoding="utf-8")) == old
         confirm(app, 1)
         refuse(second, "power", "chưa cài đặt xong")
-        refuse(second, "setup_skip", "không bỏ qua được", sure=True)
+        refuse(second, "setup_skip", "goi_y2", sure=True)  # thư mục này không có số gợi ý
         assert second.cal["done"] == [0] * 6 and app.cal["done"] == [1] * 6
+    finally:
+        app.close()
+
+
+def test_one_press_takes_the_devkit_numbers_for_arm_2_without_moving_it(bench, tmp_path):
+    shutil.copy(Path(server.__file__).with_name("goi_y2.json"), tmp_path)
+    app = server.Hmi(tmp_path, lambda _: bench.boards["GIA-HAI-MOI"].open(), lambda: [{"device": "GIA", "description": "Bo mạch giả", "arm": True}])
+    try:
+        do(app, "start")
+        second, black = app.second, dict(app.cal)
+        confirm(app, 1)
+        do(second, "setup_skip", sure=True)
+        assert second.cal["done"] == [1] * 6 and second.cal["home"] == [103, 103, 115, 89, 44, 0]
+        assert second.cal["max"] == [180, 180, 180, 180, 270, 110] and second.cal["min"] == [0] * 6
+        assert not any(second.status["j"]) and app.cal == black
+        do(second, "power")
+        assert all(second.status["j"]) and second.status["a"] == second.cal["home"]
     finally:
         app.close()
 
