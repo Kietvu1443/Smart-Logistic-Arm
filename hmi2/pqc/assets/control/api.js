@@ -1,6 +1,6 @@
 /* Nói chuyện với máy chủ hmi2 (tay 1, băng tải, cân, luồng tự động; tay 2 chỉ xem). Mọi trạng thái trên màn hình đều từ đây, giao diện không tự đoán. */
 export const NAMES = ['Đế', 'Vai', 'Khuỷu', 'Cổ tay', 'Xoay', 'Kẹp'], GRIP = 5; // tay 1
-export const NAMES2 = ['Đế', 'Vai', 'Khuỷu', 'Kẹp']; // tay 2
+export const NAMES2 = NAMES; // tay 2 cùng loại với tay 1
 export const store = {
   state: null,      // bản chụp mới nhất của tay 1 và phần dùng chung
   two: null,        // bản chụp của tay 2, chỉ hỏi khi đang xem

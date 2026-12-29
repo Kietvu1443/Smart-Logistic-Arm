@@ -9,7 +9,7 @@
 #include <string.h>
 
 constexpr int kJoints = 6;   // tay 1
-constexpr int kJoints2 = 4;  // tay 2: đế, vai, khuỷu, kẹp
+constexpr int kJoints2 = kJoints;  // tay 2 cùng loại với tay 1 (kim loại 6 trục)
 constexpr int kMaxSteps = 30;
 constexpr size_t kLineMax = 900;  // RUN 30 bước dài khoảng 750 ký tự
 constexpr uint32_t kSilentMs = 2000;
@@ -20,7 +20,6 @@ constexpr uint32_t kWeightSilentMs = 1000;  // HX711 ra số khoảng 100 ms m�
 constexpr float kCountsPerGram = 99.7130f;  // đo ngày 2026-12-11, dùng khi chưa hiệu chỉnh
 constexpr float kMinMoveMs = 320.0f;
 constexpr float kMaxSpeed[kJoints] = {80, 45, 45, 70, 100, 55};  // độ/giây
-constexpr float kMaxSpeed2[kJoints] = {60, 45, 45, 55};  // tay 2: MG996R và kẹp MG90S, chưa đo trên máy thật
 constexpr float kSnapSpeed = 300;  // độ/giây, ước lượng để chờ khớp chạy thẳng tới nơi; servo không báo vị trí thật
 
 constexpr int kMaxAngle = 270;  // góc lớn nhất người dùng được đặt cho mọi khớp
@@ -79,14 +78,10 @@ inline Cal defaultCal() {
   return c;
 }
 
-// Tay 2 dùng kênh 0 đến 3. Góc Home chỉ là chỗ bắt đầu, phải cài đặt rồi mới bật cả tay.
+// Tay 2 dùng kênh 0 đến 5 như tay 1. Góc Home chỉ là chỗ bắt đầu, phải cài đặt rồi mới bật cả tay.
 inline Cal defaultCal2() {
   Cal c = defaultCal();
-  for (int i = 0; i < kJoints2; i++) {
-    c.low[i] = i == kJoints2 - 1 ? 70 : 0;
-    c.high[i] = i == kJoints2 - 1 ? 105 : 180;
-    c.home[i] = 90;
-  }
+  for (int i = 0; i < kJoints2; i++) c.home[i] = 90;  // không dùng Home của tay 1: lắp bánh răng lệch là khác góc
   return c;
 }
 
@@ -333,9 +328,9 @@ class Belt {
 
 class Arm {
  public:
-  // second: tay 2, có 4 khớp và không có băng tải, cảm biến, cân.
+  // second: tay 2, không có băng tải, cảm biến, cân.
   Arm(Hal &hal, bool second = false)
-      : hal_(hal), second_(second), joints_(second ? kJoints2 : kJoints), maxSpeed_(second ? kMaxSpeed2 : kMaxSpeed) {}
+      : hal_(hal), second_(second), joints_(second ? kJoints2 : kJoints), maxSpeed_(kMaxSpeed) {}
 
   // Hai tay biết nhau để mỗi lúc chỉ một tay chạy. Không gọi thì chạy như chỉ có một tay.
   void pair(Arm &other) {
@@ -642,7 +637,7 @@ class Arm {
     if (!strcmp(c, "GETCAL")) return calText();
     if (!strcmp(c, "CHANNELS")) return channels();
     if (second_ && (after(c, "HELLO") || after(c, "SCALE") || after(c, "BELT:") || after(c, "IR:"))) return "ERR:BADCMD";
-    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.7.2";
+    if (!strcmp(c, "HELLO")) return "HELLO:HMI2:2.8.0";
     if (!strcmp(c, "SCALE")) return scaleText();
     if (!strcmp(c, "SCALE:ZERO")) return scale_.zero();
     if ((p = after(c, "SCALE:CAL:"))) {

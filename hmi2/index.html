@@ -182,8 +182,8 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 </section>
 
 <section id="missing" class="center">
-  <h1>Không thấy mạch servo của tay 2</h1>
-  <p id="missingOld">Phần mềm đang nằm trên bo mạch chỉ điều khiển được tay 1. Cần cài bản mới.</p>
+  <h1 id="missingTitle">Không thấy mạch servo của tay 2</h1>
+  <p id="missingOld">Phần mềm đang nằm trên bo mạch chưa điều khiển được tay 2 loại 6 trục. Cần cài bản 2.8. Tay 1 vẫn dùng bình thường.</p>
   <p id="missingWire">Kiểm tra dây SDA vào GPIO10, SCL vào GPIO11, VCC vào 3V3 và GND chung. Tay 1 vẫn dùng bình thường.</p>
   <button class="main" id="missingFind">Tìm lại</button>
 </section>
@@ -471,7 +471,7 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 <script>
 const $ = id => document.getElementById(id);
 const ARM = location.search === "?arm=2" ? 2 : 1;  // mỗi tay một trang, nên đổi tay là tải lại
-const NAMES = ARM === 2 ? ["Đế", "Vai", "Khuỷu", "Kẹp"] : ["Đế", "Vai", "Khuỷu", "Cổ tay", "Xoay", "Kẹp"];
+const NAMES = ["Đế", "Vai", "Khuỷu", "Cổ tay", "Xoay", "Kẹp"];  // hai tay cùng loại
 const GRIP = NAMES.length - 1;
 const CAL_KEYS = ["min", "max", "home", "pmin", "pmax", "inv"];
 const FIX = { start: "Thử lại", flash: "Cài phần mềm", off: "Cắt lại", safe: `Tay ${3 - ARM} đã tắt và an toàn` };
@@ -497,7 +497,6 @@ const PARTS = [
   '<path class="limb" d="M226 90L256 112"/><circle cx="226" cy="90" r="12"/><text x="204" y="62">Cổ tay</text>',
   '<rect x="250" y="126" width="38" height="24" rx="5"/><text x="300" y="144">Xoay</text>',
   '<path class="limb thin" d="M269 158v12M269 170h-19v34M269 170h19v34"/><text x="302" y="196">Kẹp</text>'];
-if (ARM === 2) PARTS.splice(3, 3, `<g transform="translate(-55 -66)">${PARTS[5]}</g>`);
 function drawArm(active, onPick) {
   const holder = document.createElement("div");
   holder.innerHTML = `<svg class="arm${onPick ? " pick" : ""}" viewBox="0 30 370 280" role="img" aria-label="Tay máy ở tư thế nghỉ${active >= 0 ? ", đang sáng khớp " + NAMES[active] : ""}">` +
@@ -660,7 +659,7 @@ function screenName() {
   if (state.fix === "off") return "start";  // chưa cắt được: chỉ còn một việc để làm
   if (["scan", "order", "scale", "adv"].includes(view) && !state.setup) return view;
   if (ARM === 1 && ["auto", "flowset"].includes(view) && !state.setup) return view;
-  if (ARM === 2 && state.fw && !state.two) return "missing";
+  if (ARM === 2 && state.fw && (!state.two || state.flash2)) return "missing";
   if (!state.fw || !state.status || !state.cal) return "start";
   if (state.setup) return "setup";
   if (!state.cal.done.every(Boolean)) return "intro";
@@ -723,12 +722,17 @@ function render() {
   if (name === "intro") {
     const count = state.cal.done.filter(Boolean).length;
     show("introJump", ARM === 2);
-    text("introLock", (count ? "" : "Bo mạch chưa có cài đặt của tay này. ") + "Tay máy đang bị khóa cho tới khi cài đặt xong từng khớp, hoặc bấm Bỏ qua cài đặt."
+    show("introSkip", ARM === 1);
+    text("introLock", (count ? "" : "Bo mạch chưa có cài đặt của tay này. ") + (ARM === 2 ? "Tay máy đang bị khóa cho tới khi cài đặt xong từng khớp." : "Tay máy đang bị khóa cho tới khi cài đặt xong từng khớp, hoặc bấm Bỏ qua cài đặt.")
       + (state.guide ? ` Số của ${state.guide.from} chỉ là gợi ý, chưa kiểm tra.` : ""));
     text("introTitle", count ? `Tay máy chưa cài đặt xong (${count}/${NAMES.length} khớp)` : "Cài đặt tay máy lần đầu");
     text("introGo", count ? "Làm tiếp" : "Bắt đầu cài đặt");
   }
-  if (name === "missing") { show("missingOld", state.old_fw); show("missingWire", !state.old_fw); show("missingFind", !state.old_fw); }
+  if (name === "missing") {
+    const old = state.old_fw || state.flash2;
+    text("missingTitle", old ? "Tay 2 cần phần mềm bo mạch mới" : "Không thấy mạch servo của tay 2");
+    show("missingOld", old); show("missingWire", !old); show("missingFind", !old);
+  }
   if (name === "setup") renderSetup(s);
   if (name === "off") {
     text("offTitle", state.cut === "parked" ? "Tay máy đã tắt ở tư thế nghỉ" : "Đã cắt xung. Tay máy đang thả lỏng.");
@@ -891,6 +895,7 @@ const TURNS = ["thân tay quay từ phía Bãi A về phía băng tải", "tay n
 const pulse = unit => Math.round(500 + unit * 1333 / 180);  // khớp dò theo xung, khớp với WIDE_MIN, WIDE_MAX trong server.py
 function renderSetup(s) {
   const { wide, measured } = state.setup, guide = state.guide, strange = guide && guide.unknown_servo.includes(state.setup.joint);
+  show("setupSkip", ARM === 1);
   const { joint, stage, small, relieved, extended } = state.setup, grip = joint === GRIP, name = NAMES[joint];
   const angle = s.a[joint], moves = ["dir", "low", "high", "home"].includes(stage), cal = state.cal;
   if ($("setupArt").dataset.j !== String(joint)) { $("setupArt").replaceChildren(drawArm(joint)); $("setupArt").dataset.j = joint; }

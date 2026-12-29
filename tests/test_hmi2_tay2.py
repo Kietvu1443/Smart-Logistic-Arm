@@ -16,9 +16,9 @@ import server as hmi2
 
 def taught(app):
     data = json.loads(json.dumps(app.arm2_export()))
-    data["cal"] = {"map": [4, 1, 2, 3], "min": [10, 5, 20, 60], "max": [170, 160, 150, 120], "home": [80, 70, 60, 90],
-                   "pmin": [600, 1000, 1000, 1000], "pmax": [2400, 2000, 2000, 2000], "inv": [0, 1, 0, 0], "done": [1, 1, 1, 2]}
-    data.update(speed=40, pause=300, smooth=[1, 1, 0, 1], items=[{"name": "Gắp", "steps": [[80, 70, 60, 90], [100, 70, 60, 60]]}, {"name": "Thả", "steps": [[80, 70, 60, 90]], "draft": True}])
+    data["cal"] = {"map": [6, 1, 2, 3, 4, 5], "min": [10, 5, 20, 0, 0, 60], "max": [170, 160, 150, 180, 180, 120], "home": [80, 70, 60, 90, 90, 90],
+                   "pmin": [600, 1000, 1000, 1000, 1000, 1000], "pmax": [2400, 2000, 2000, 2000, 2000, 2000], "inv": [0, 1, 0, 0, 0, 0], "done": [1, 1, 1, 1, 1, 2]}
+    data.update(speed=40, pause=300, smooth=[1, 1, 0, 1, 1, 1], items=[{"name": "Gắp", "steps": [[80, 70, 60, 90, 90, 90], [100, 70, 60, 90, 90, 60]]}, {"name": "Thả", "steps": [[80, 70, 60, 90, 90, 90]], "draft": True}])
     return data
 
 
@@ -57,9 +57,9 @@ def test_import_is_refused_while_arm_2_is_on(hmi):
 
 
 @pytest.mark.parametrize("spoil", [
-    lambda d: d.update(kind="x"), lambda d: d.pop("cal"), lambda d: d["cal"]["min"].pop(), lambda d: d["cal"].update(map=[1, 1, 2, 3]),
+    lambda d: d.update(kind="x"), lambda d: d.pop("cal"), lambda d: d["cal"]["min"].pop(), lambda d: d["cal"].update(map=[1, 1, 2, 3, 4, 5]),
     lambda d: d["cal"]["max"].__setitem__(0, 271), lambda d: d["cal"]["pmax"].__setitem__(0, 2600), lambda d: d["cal"]["home"].__setitem__(0, 1),
-    lambda d: d["cal"]["home"].__setitem__(0, "80"), lambda d: d["cal"]["max"].__setitem__(0, 200), lambda d: d["items"][0]["steps"].append([1] * 6),
+    lambda d: d["cal"]["home"].__setitem__(0, "80"), lambda d: d["cal"]["max"].__setitem__(0, 200), lambda d: d["items"][0]["steps"].append([1] * 4),
     lambda d: d["items"].append(d["items"][0]), lambda d: d.update(items=5), lambda d: d.update(items=["x"]), lambda d: d.update(items=[{"name": ["a"], "steps": []}]), lambda d: d.update(fw=3)])
 def test_a_bad_file_changes_nothing(hmi, bench, spoil):
     connect(hmi, "GIA-HAI-TAY")
@@ -110,7 +110,7 @@ def test_arm_2_can_be_set_up_and_taught_with_no_arm_1_and_no_camera(only2, tmp_p
         do(app, "start")
         if not all(arm.cal["done"]):
             do(arm, "setup_begin")
-        for joint in range(4):
+        for joint in range(6):
             if arm.cal["done"][joint]:
                 do(arm, "setup_begin", joint=joint)
             do(arm, "setup_on")

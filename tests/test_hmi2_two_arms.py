@@ -10,6 +10,7 @@ import pytest
 from tests.hmi2_fake_board import FakeBoard
 from tests.test_hmi2_firmware import Board, SimSerial, board, exe, pulses  # noqa: F401 (fixture)
 from tests.test_hmi2_server import bench, connect, do, hmi, quick, refuse, sent, wait  # noqa: F401 (fixture)
+import server  # noqa: E402  (sau test_hmi2_server: nó thêm hmi2 vào sys.path)
 
 
 def finish(arm):
@@ -60,7 +61,7 @@ def test_an_arm_runs_only_while_the_other_rests(both):
     do(both, "home")
     still(both)
     do(second, "nudge", joint=3, delta=-1)
-    assert second.status["a"] == [90, 90, 90, 89]
+    assert second.status["a"] == [90, 90, 90, 89, 90, 90]
     refuse(both, "home", "Tay 2 chưa nằm ở tư thế nghỉ")
 
 
@@ -126,14 +127,14 @@ def test_arm_2_has_its_own_setup_and_sequences(hmi, tmp_path):
     confirm(hmi, 1)
     do(second, "setup_begin")
     do(second, "setup_on")
-    assert second.setup["joint"] == 0 and hmi.setup is None and second.status["j"] == [1, 0, 0, 0]
+    assert second.setup["joint"] == 0 and hmi.setup is None and second.status["j"] == [1, 0, 0, 0, 0, 0]
     do(second, "setup_leave"), finish(second)
     do(second, "power")
     do(second, "seq_new")
     do(second, "step_save", name="Bài 1")
-    assert json.loads((tmp_path / "bai2.json").read_text(encoding="utf-8"))["items"][0]["steps"] == [[90] * 4]
+    assert json.loads((tmp_path / "bai2.json").read_text(encoding="utf-8"))["items"][0]["steps"] == [[90] * 6]
     assert hmi.sequences == [] and not (tmp_path / "bai.json").exists()
-    refuse(second, "seq_import", "mỗi bước 4 góc", name="x", steps=[[90] * 6])
+    refuse(second, "seq_import", "mỗi bước 6 góc", name="x", steps=[[90] * 4])
     do(second, "seq_run", name="Bài 1")
 
 
@@ -169,7 +170,7 @@ def only2(exe):
     b.close()
 
 
-HOME_1, HOME_2 = [95, 90, 180, 54, 82, 90], [90, 90, 90, 90]
+HOME_1, HOME_2 = [95, 90, 180, 54, 82, 90], [90] * 6
 
 
 def arm_on(board, prefix, home):
@@ -204,14 +205,14 @@ def test_only_one_arm_moves_and_only_while_the_other_is_at_its_taught_rest(two):
     assert two.send("SERVO:0:60") == "OK"
     assert two.send("A2:SERVO:0:60") == "A2:ERR:BUSY"
     two.run(3000)
-    lines = two.do("> A2:SERVO:0:60") + two.do("> A2:HOME") + two.do("> A2:RUN:80,80,80,80") + two.do("> A2:TEST:1")
+    lines = two.do("> A2:SERVO:0:60") + two.do("> A2:HOME") + two.do("> A2:RUN:80,80,80,80,80,80") + two.do("> A2:TEST:1")
     assert [line for line in lines if line.startswith("<")] == ["< A2:ERR:OTHER"] * 4 and not any(line.startswith("P") for line in lines)
     assert two.send("HOME") == "OK"
     two.run(3000)
     assert two.send("A2:SERVO:0:60") == "A2:OK"
     lines = two.run(3000)
     assert any(line.startswith("P2 0 ") for line in lines) and not pulses(lines)
-    assert two_status(two)["a"] == [60, 90, 90, 90]
+    assert two_status(two)["a"] == [60, 90, 90, 90, 90, 90]
     assert two.send("SERVO:0:60") == "ERR:OTHER"
 
 
@@ -293,15 +294,15 @@ def test_arm_1_works_alone_without_the_second_board(board):
     assert board.status["a"][0] == 60 and board.send("A2:STOP") == "A2:OK" and board.send("OFF") == "OK"
 
 
-def test_arm_2_keeps_its_own_calibration_and_has_four_joints(two):
+def test_arm_2_keeps_its_own_calibration_and_has_six_joints(two):
     before = two.cal
     assert "SAVED2" in two.do("> A2:SETCAL:3:75:100:80:1000:2000:0:1")
     assert two.cal == before
     two.do("boot")
     cal = json.loads(two.send("A2:GETCAL").split("CAL:")[1])
-    assert cal["map"] == [0, 1, 2, 3] and (cal["min"][3], cal["max"][3], cal["home"][3]) == (75, 100, 80)
+    assert cal["map"] == [0, 1, 2, 3, 4, 5] and (cal["min"][3], cal["max"][3], cal["home"][3]) == (75, 100, 80)
     both_at_rest(two)  # RUN chỉ được đọc khi tay đang bật, giống tay 1
-    for bad in ("SERVO:4:90", "SETMAP:0,1,2,3,4,5", "SMOOTH:1,1,1,1,1,1", "RUN:90,90,90,90,90,90"):
+    for bad in ("SERVO:6:90", "SETMAP:0,1,2,3", "SMOOTH:1,1,1,1", "RUN:90,90,90,90"):
         assert two.send("A2:" + bad) == "A2:ERR:BADNUM", bad
     for shared in ("HELLO", "SCALE", "BELT:START"):
         assert two.send("A2:" + shared) == "A2:ERR:BADCMD"
@@ -312,7 +313,7 @@ def test_silence_stops_arm_2(two):
     two.send("A2:SPEED:25")
     two.send("A2:SERVO:0:0")
     assert "< EVT:SILENT" in two.do("t 2500")
-    assert two_status(two)["busy"] == 0 and two_status(two)["j"] == [1] * 4
+    assert two_status(two)["busy"] == 0 and two_status(two)["j"] == [1] * 6
 
 
 def outputs(lines):
@@ -373,7 +374,7 @@ def test_stop_and_off_with_arm_1_board_missing(only2):
     only2.run(500)
     only2.send("STOP")
     status = two_status(only2)
-    assert (status["busy"], only2.status["belt"]["run"], status["j"]) == (0, 0, [1] * 4) and 20 < status["a"][0] < 90
+    assert (status["busy"], only2.status["belt"]["run"], status["j"]) == (0, 0, [1] * 6) and 20 < status["a"][0] < 90
     belt_runs(only2)
     lines = only2.do("> OFF")
     assert "B 0 0" in lines and "ALLOFF2" in lines and lines[-1] == "< OK" and two_status(only2)["on"] == 0
@@ -381,7 +382,7 @@ def test_stop_and_off_with_arm_1_board_missing(only2):
 
 def test_nothing_resumes_after_a_reset(two):
     both_at_rest(two)
-    assert two.send("A2:RUN:80,80,80,80|60,60,60,80") == "A2:OK"
+    assert two.send("A2:RUN:80,80,80,80,80,80|60,60,60,80,80,80") == "A2:OK"
     two.run(300)
     lines = two.do("boot") + two.run(5000)
     assert outputs(lines) == [] and [line for line in lines if line.startswith("B")] == []
@@ -389,7 +390,7 @@ def test_nothing_resumes_after_a_reset(two):
     lines = two.do("boot") + two.run(5000)
     assert outputs(lines) == [] and [line for line in lines if line.startswith("B")] == ["B 0 0"]
     assert two.status["on"] == two_status(two)["on"] == two.status["belt"]["run"] == 0
-    for command in ("SERVO:0:90:ON", "HOME", "A2:SERVO:0:90:ON", "A2:HOME", "A2:RUN:80,80,80,80"):
+    for command in ("SERVO:0:90:ON", "HOME", "A2:SERVO:0:90:ON", "A2:HOME", "A2:RUN:80,80,80,80,80,80"):
         lines = two.do("> " + command)
         assert lines[-1].endswith("ERR:OFF") and not outputs(lines)
     assert two.send("A2:SAFE") == "A2:OK"
@@ -480,7 +481,7 @@ def test_stop_cancels_the_joints_that_are_still_waiting_to_turn_on(hmi, bench, m
 
 def test_stop_holds_the_gripper_of_arm_2_by_default(both):
     second = both.second
-    assert second.smooth == [1, 1, 1, 1] and both.smooth == [1] * 6
+    assert second.smooth == [1] * 6 and both.smooth == [1] * 6
     do(second, "gripper", open=True)
     do(both, "stop")
     assert 70 < second.status["a"][3] <= 90 and second.status["j"][3] and both.snapshot()["other_on"]
@@ -553,7 +554,7 @@ def test_the_settings_already_on_the_board_are_kept(two):
     two.do("boot")
     assert two.cal == {"map": [0, 1, 2, 3, 4, 5], "min": [0] * 6, "max": [180, 180, 180, 180, 270, 80], "home": [104, 81, 180, 54, 94, 80],
                        "pmin": [1000] * 6, "pmax": [2000] * 6, "inv": [0] * 6, "done": [1] * 6}
-    assert json.loads(two.send("A2:GETCAL").split("CAL:")[1])["done"] == [0] * 4
+    assert json.loads(two.send("A2:GETCAL").split("CAL:")[1])["done"] == [0] * 6
 
 
 def test_settings_from_firmware_2_3_are_upgraded(two):
@@ -576,7 +577,7 @@ def test_every_joint_can_be_set_to_270(two):
     assert two.send("SETCAL:4:0:270:94:1000:2100:0:1") == "ERR:BADNUM"  # sẽ vượt 2500 µs
     for joint in range(6):
         assert two.send(f"SETCAL:{joint}:0:271:80:1000:2000:0:1") == "ERR:BADNUM"
-    for joint in range(4):
+    for joint in range(6):
         assert two.send(f"A2:SETCAL:{joint}:0:271:80:1000:2000:0:1") == "A2:ERR:BADNUM"
     fake = FakeBoard("GIA-HAI-TAY")
     for command in ("SETCAL:4:0:271:94:1000:2000:0:1", "SETCAL:4:0:270:94:1000:2100:0:1", "SETCAL:4:0:270:94:1000:2000:0:1",
@@ -596,12 +597,12 @@ def test_server_accepts_270_for_every_joint(both):
     refuse(both, "cal", "đến 270", joint=3, max=271, **values)
     refuse(both.second, "cal", "đến 270", joint=2, max=271, **{**values, "home": 90})
     before = both.cal
-    for joint in range(4):
+    for joint in range(6):
         do(both.second, "cal", joint=joint, max=270, **{**values, "home": 90})
-    assert both.second.cal["max"] == [270] * 4 and both.cal == before
+    assert both.second.cal["max"] == [270] * 6 and both.cal == before
     do(both, "seq_import", name="x", steps=[[90, 90, 90, 90, 270, 90]])
-    do(both.second, "seq_import", name="x", steps=[[90, 270, 90, 90]])
-    refuse(both.second, "seq_import", "đến 270", name="y", steps=[[90, 90, 90, 271]])
+    do(both.second, "seq_import", name="x", steps=[[90, 270, 90, 90, 90, 90]])
+    refuse(both.second, "seq_import", "đến 270", name="y", steps=[[90, 90, 90, 271, 90, 90]])
 
 
 def test_setting_up_the_gripper_again_keeps_the_saved_range(both):
@@ -632,3 +633,32 @@ def test_server_still_works_with_the_one_arm_firmware_on_the_board(hmi, bench, m
     do(hmi, "stop")
     do(hmi, "off")
     assert not any("A2" in c or "REST" in c or "A1" in c for c in sent(bench))
+
+
+def test_new_arm_2_is_not_set_up_and_old_4_joint_sequences_are_kept_aside(bench, tmp_path):
+    old = {"speed": 60, "pause": 500, "smooth": [1, 1, 1, 0], "items": [{"name": "Bài 1", "steps": [[0, 175, 18, 180]]}]}
+    (tmp_path / "bai2.json").write_text(json.dumps(old), encoding="utf-8")
+    app = server.Hmi(tmp_path, lambda _: bench.boards["GIA-HAI-MOI"].open(), lambda: [{"device": "GIA", "description": "Bo mạch giả", "arm": True}])
+    try:
+        do(app, "start")
+        second = app.second
+        assert second.sequences == [] and not second.seq_broken and second.n == 6 and second.cal["done"] == [0] * 6
+        assert json.loads((tmp_path / "bai2_tay_cu_4_khop.json").read_text(encoding="utf-8")) == old
+        confirm(app, 1)
+        refuse(second, "power", "chưa cài đặt xong")
+        refuse(second, "setup_skip", "không bỏ qua được", sure=True)
+        assert second.cal["done"] == [0] * 6 and app.cal["done"] == [1] * 6
+    finally:
+        app.close()
+
+
+def test_old_firmware_with_a_4_joint_arm_2_only_locks_arm_2(hmi, bench):
+    other = bench.boards["GIA-HAI-TAY"].other
+    other.n = 4
+    other.cal = {k: v[:4] for k, v in other.cal.items()}
+    assert connect(hmi, "GIA-HAI-TAY")
+    assert hmi.snapshot()["flash2"]
+    refuse(hmi.second, "power", "4 khớp")
+    confirm(hmi, 2)
+    do(hmi, "power")
+    assert hmi.status["on"]

@@ -13,7 +13,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hmi2"))
 
 SPEED = [80, 45, 45, 70, 100, 55]  # độ/giây, lấy từ firmware của mentor
 MAX_ANGLE = 270
-SPEED_2 = [60, 45, 45, 55]
 SCENARIOS = {
     "GIA-TOT": "Board giả, đã cài đặt xong",
     "GIA-MOI": "Board giả, chưa cài đặt khớp nào",
@@ -43,7 +42,7 @@ class FakeBoard:
 
     def __init__(self, scenario="GIA-TOT", clock=time.monotonic, first=None):
         self.scenario, self.clock = scenario, clock
-        self.first, self.n, self.max_speed = first, 4 if first else 6, SPEED_2 if first else SPEED
+        self.first, self.n, self.max_speed = first, 6, SPEED
         self.broken = False  # bus I2C của tay này đứt: không cắt được, không bật được
         self.lock = threading.RLock()
         self.received = []
@@ -51,8 +50,7 @@ class FakeBoard:
                     "home": [95, 90, 180, 54, 82, 90], "pmin": [1000] * self.n, "pmax": [2000] * self.n, "inv": [0] * self.n,
                     "done": [0 if scenario == "GIA-MOI" else 1] * self.n}
         if first:
-            self.cal = {"map": [0, 1, 2, 3], "min": [0, 0, 0, 70], "max": [180] * 3 + [105], "home": [90] * 4,
-                        "pmin": [1000] * 4, "pmax": [2000] * 4, "inv": [0] * 4, "done": [int(scenario != "GIA-HAI-MOI")] * 4}
+            self.cal.update(home=[90] * 6, done=[int(scenario != "GIA-HAI-MOI")] * 6)
         self.unplugged = False
         self.box = None         # kiện giả, xem put_box()
         self.stuck = [None, None]  # ép một cảm biến IR luôn báo có vật (True) hoặc luôn trống (False)
@@ -338,7 +336,7 @@ class FakeBoard:
         if self.first and name in ("HELLO", "SCALE", "BELT", "IR"):
             raise Reject("BADCMD")
         if command == "HELLO":
-            return "HELLO:HMI2:2.7.2-gia"
+            return "HELLO:HMI2:2.8.0-gia"
         if command == "STATUS":
             moving = [bool(self.move) and abs(self.move[1][i] - self.move[0][i]) >= 0.5 for i in range(self.n)]
             joints = [0 if not live else 2 if m else 1 for live, m in zip(self.live, moving)]

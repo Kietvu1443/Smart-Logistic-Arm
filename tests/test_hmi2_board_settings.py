@@ -28,7 +28,7 @@ def test_save_then_compare_both_arms_without_moving_anything(board, tmp_path, ca
     assert (tmp_path / "bai.json").read_bytes() == before
     [path] = tmp_path.glob("cai_dat_2*.json")
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["arm1"]["max"][1] == 150 and saved["arm2"]["home"][0] == 80 and saved["fw"] == "2.7.2"
+    assert saved["arm1"]["max"][1] == 150 and saved["arm2"]["home"][0] == 80 and saved["fw"] == "2.8.0"
     assert run("so") and "GIỐNG HẾT" in capsys.readouterr().out
     board.do("> @92 A2:SETCAL:0:10:171:80:1000:2000:0:1")
     assert not run("so")
@@ -49,3 +49,12 @@ def test_incomplete_answer_is_an_error_and_saves_nothing(tmp_path):
     with pytest.raises(tool.Failed, match="A2:GETCAL"):
         tool.run("luu", tmp_path, lambda _: Mute(), PORTS)
     assert not list(tmp_path.iterdir())
+
+
+def test_arm_2_changed_from_4_to_6_joints_is_not_an_alarm_but_arm_1_still_is():
+    cal = lambda n: {k: list(range(n)) for k in ("map", "min", "max", "home", "pmin", "pmax", "inv", "done")}
+    old = {"arm1": cal(6), "arm2": cal(4), "scale": {"cal": 1, "factor": 99.0}}
+    new = {"arm1": cal(6), "arm2": cal(6), "scale": {"cal": 1, "factor": 99.0}}
+    assert tool.differences(old, new) == []
+    new["arm1"]["home"][1] = 99
+    assert any(line.startswith("Tay 1, Vai") for line in tool.differences(old, new))

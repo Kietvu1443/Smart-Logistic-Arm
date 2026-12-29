@@ -23,7 +23,7 @@ from serial_link import SerialLink, list_serial_ports, open_serial
 
 HERE = Path(__file__).resolve().parent
 JOINTS = ["Đế", "Vai", "Khuỷu", "Cổ tay", "Xoay", "Kẹp"]
-JOINTS_2 = ["Đế", "Vai", "Khuỷu", "Kẹp"]
+JOINTS_2 = JOINTS  # tay 2 cùng loại với tay 1
 PIO = Path.home() / ".platformio" / "penv" / "Scripts" / "pio.exe"
 MAX_STEPS = 30       # firmware nhận tối đa 30 bước mỗi lần chạy
 MAX_SEQUENCES = 30
@@ -362,7 +362,7 @@ class Hmi:
                 reply = self.call("HELLO", 0.7)
             except Refused:
                 continue
-            if re.match(r"HELLO:HMI2:2\.[4-7]\.", reply):
+            if re.match(r"HELLO:HMI2:2\.[4-8]\.", reply):
                 self._read_cal()
                 self._refresh()
                 self.fw = reply[11:]
@@ -888,6 +888,8 @@ class Hmi:
     def do_setup_skip(self, body, gen):
         """Bỏ qua cài đặt: khớp chưa xong dùng số chưa kiểm tra. Tắt tay trước, không làm khớp nào chạy."""
         self._ready()
+        if self.number == 2:
+            raise Refused("Tay 2 phải cài đặt từng khớp, không bỏ qua được.")
         if body.get("sure") is not True:
             raise Refused("Phải đọc cảnh báo rồi xác nhận.")
         self._off_own()
@@ -1022,6 +1024,11 @@ class Hmi:
             return
         try:
             data = json.loads(self.seq_path.read_text(encoding="utf-8"))
+            if self.number == 2 and any(len(step) == 4 for item in data["items"] for step in item["steps"]):
+                old = self.seq_path.with_name("bai2_tay_cu_4_khop.json")  # bài của tay cũ: giữ lại, không dùng được
+                if not old.exists():
+                    old.write_bytes(self.seq_path.read_bytes())
+                return
             for item in data["items"]:
                 if not isinstance(item["name"], str) or not all(len(step) == self.n for step in item["steps"]):
                     raise ValueError
@@ -1367,7 +1374,7 @@ class Hmi:
                 "may_jump": self._may_jump(), "setup": dict(self.setup) if self.setup else None, "guide": self.guide,
                 "sequences": self.sequences, "speed": self.speed, "pause": self.pause, "smooth": self.smooth,
                 "changes": main.changes, "alone": main.alone, "flash": main.flash, "can_flash": main.flash_cmd is not None,
-                "arm": self.number, "two": len(arms) == 2, "old_fw": bool(main.status) and "two" not in main.status, "failed": failed.number if failed else 0,
+                "arm": self.number, "two": len(arms) == 2, "flash2": main.second.old_joints, "old_fw": bool(main.status) and "two" not in main.status, "failed": failed.number if failed else 0,
                 "other_on": any(arm is not self and arm.status and arm.status["on"] for arm in arms),
                 "other_busy": any(arm is not self and arm.status and arm.status["busy"] for arm in arms),
             }
@@ -1392,6 +1399,7 @@ class SecondArm(Hmi):
     SHARED = ("start", "disconnect", "off", "flash", "belt", "scale_zero", "scale_cal")  # việc của cả bo mạch
 
     link = property(lambda self: self.main.link)
+    old_joints = property(lambda self: bool(self.cal) and len(self.cal["map"]) != self.n)  # bo mạch còn phần mềm cho tay 4 khớp
     fw = property(lambda self: self.main.fw)
     flash = property(lambda self: self.main.flash)
     off_gen = property(lambda self: self.main.off_gen)
@@ -1410,6 +1418,8 @@ class SecondArm(Hmi):
         super()._ready()
         if len(self.arms) == 1 or self.status is None or self.cal is None:
             raise Refused(ERRORS["PCA2"])
+        if self.old_joints:
+            raise Refused("Bo mạch còn phần mềm cho tay 2 loại 4 khớp. Cài phần mềm 2.8 rồi mới dùng tay 2.", "flash")
 
     def do_find(self, body, gen):
         self.main.do_find(body, gen)

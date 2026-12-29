@@ -12,7 +12,7 @@ from pathlib import Path
 from serial_link import SerialLink, list_serial_ports, open_serial
 
 HERE = Path(__file__).resolve().parent
-ARMS = {"arm1": ("Tay 1", ("Đế", "Vai", "Khuỷu", "Cổ tay", "Xoay", "Kẹp")), "arm2": ("Tay 2", ("Đế", "Vai", "Khuỷu", "Kẹp"))}
+ARMS = {"arm1": ("Tay 1", ("Đế", "Vai", "Khuỷu", "Cổ tay", "Xoay", "Kẹp")), "arm2": ("Tay 2", ("Đế", "Vai", "Khuỷu", "Cổ tay", "Xoay", "Kẹp"))}
 FIELDS = {"map": "Kênh", "min": "Nhỏ nhất", "max": "Lớn nhất", "home": "Home", "pmin": "Xung min", "pmax": "Xung max", "inv": "Đảo chiều", "done": "Đã cài"}
 READ = {"arm1": ("GETCAL", "CAL:"), "arm2": ("A2:GETCAL", "A2:CAL:"), "scale": ("SCALE", "SCALE:")}
 
@@ -57,6 +57,8 @@ def read_board(port, opener=open_serial):
 def differences(old, new):
     found = []
     for key, (title, names) in ARMS.items():
+        if len(old[key]["map"]) != len(new[key]["map"]):  # tay đã đổi loại: cài đặt cũ không còn dùng
+            continue
         for field in sorted(set(old[key]) | set(new[key])):
             one, two = old[key].get(field), new[key].get(field)
             if one is None or two is None:
@@ -72,13 +74,13 @@ def outside(path, cal, names):
         return []
     return [f"{item['name']}, bước {n}, {names[j]}: {step[j]}° ngoài {cal['min'][j]}-{cal['max'][j]}"
             for item in json.loads(path.read_text(encoding="utf-8"))["items"] for n, step in enumerate(item["steps"], 1)
-            for j in range(len(names)) if not cal["min"][j] <= step[j] <= cal["max"][j]]
+            for j in range(min(len(step), len(cal["min"]))) if not cal["min"][j] <= step[j] <= cal["max"][j]]
 
 
 def show(board):
     for key, (title, names) in ARMS.items():
         print(f"\n{title}")
-        for j, name in enumerate(names):
+        for j, name in enumerate(names[:len(board[key]["map"])]):
             print(f"  {name:7}" + "  ".join(f"{FIELDS[f]} {board[key][f][j]}" for f in FIELDS))
     print(f"\nCân: hệ số {board['scale']['factor']}, {'đã' if board['scale']['cal'] else 'CHƯA'} hiệu chỉnh")
 

@@ -121,7 +121,7 @@ struct BoardHal : Hal {
   }
 };
 
-BoardHal hal(Wire, "cal"), hal2(Wire1, "cal2");
+BoardHal hal(Wire, "cal"), hal2(Wire1, "cal2x6");  // "cal2" là bản cài của tay 4 khớp cũ: không đọc, không xóa
 Arm arm(hal), arm2(hal2, true);
 
 Cal loadCal(Preferences &store, const char *key) {
@@ -193,7 +193,7 @@ void setup() {
   Preferences store;
   if (store.begin("hmi2", true)) {
     stored = loadCal(store, "cal");
-    stored2 = loadCal(store, "cal2");
+    stored2 = loadCal(store, "cal2x6");
     scaleFactor = store.getFloat("scale", 0);
     store.end();
   }
