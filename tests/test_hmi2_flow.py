@@ -227,36 +227,40 @@ def test_weight_rules(rig, grams, want, back):
     assert len(motions(app)) == 1  # chỉ một lần băng chạy tới IR 1
 
 
-def test_return_by_reversing_the_belt(rig):
-    app = rig(config={"return": "reverse"})
+def test_return_by_reversing_the_belt_for_the_set_time(rig):
+    app = rig(config={"return": "reverse", "back_limit_s": 2})
     place(app, grams=150)
+    until(lambda: app.status["belt"]["run"] and app.status["belt"]["dir"] == "REV", app)
+    began = time.monotonic()
     asked(app, "Băng đã chạy lùi")
-    assert app.status["ir"] == [0, 0] and app.board.box["front"] < 15 and app.status["belt"]["dir"] == "FWD"
+    assert time.monotonic() - began > 1.7  # chạy đủ giờ, không dừng sớm khi kiện đã qua IR 1
+    assert app.status["belt"]["run"] == 0 and app.status["belt"]["dir"] == "FWD"
+    app.board.take_box()
     say(app, "removed")
     finish(app, "returned")
-    assert [m for m in motions(app) if "BACK" in m] == ["BELT:BACK:15:20"]
+    assert motions(app)[1:] == ["BELT:START"]
 
 
 def test_send_back_button_when_the_setting_leaves_it_to_a_person(rig):
-    app = rig()
+    app = rig(config={"back_limit_s": 2})
     place(app, grams=150)
     prompt = asked(app, "Trả hàng")
     assert "back" in prompt["choices"] and app.status["ir"] == [1, 0]
     say(app, "back")
     asked(app, "Băng đã chạy lùi")
-    assert "back" not in app.flow.prompt["choices"] and app.status["ir"] == [0, 0]
-    assert [m for m in motions(app) if "BACK" in m] == ["BELT:BACK:15:20"]
-    say(app, "removed")
-    finish(app, "returned")
-
-
-def test_reverse_that_times_out_asks_a_person(rig):
-    app = rig(config={"return": "reverse", "back_limit_s": 1})
-    place(app, grams=150)
-    asked(app, "chạy lùi không xong")
+    assert "back" not in app.flow.prompt["choices"] and app.status["belt"]["run"] == 0
     app.board.take_box()
     say(app, "removed")
     finish(app, "returned")
+
+
+def test_stop_cuts_a_belt_return_short(rig):
+    app = rig(config={"return": "reverse", "back_limit_s": 60})
+    place(app, grams=150)
+    until(lambda: app.status["belt"]["run"] and app.status["belt"]["dir"] == "REV", app)
+    assert app.act("stop", {}), app.error
+    finish(app, "stopped")
+    assert app.status["belt"]["dir"] == "FWD"
 
 
 @pytest.mark.parametrize("state, step", [("weigh", False), ("place", False), ("belt1", False), ("qr", False), ("belt2", False), ("look", False), ("look", True)])

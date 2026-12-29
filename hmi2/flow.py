@@ -593,12 +593,29 @@ class Flow:
             ask = text + " Cảm biến IR vẫn thấy vật. Lấy hết ra rồi bấm lại."
 
     def _send_back(self):
-        """Băng chạy lùi có hạn: qua IR 1 thêm một đoạn rồi bo mạch tự dừng. Trả về (câu báo, có xong không)."""
+        """Băng chạy lùi đúng thời gian đã đặt rồi dừng, không nhìn cảm biến. Trả về (câu báo, có chạy đủ không).
+
+        DỪNG, mất trang (watch_pages) hay máy tính im 2 giây đều dừng băng như thường.
+        """
         self._call("BELT:STOP")
         self._pause(COAST_S)
         self._call(f"BELT:SPEED:{self.config['belt_speed']}")
-        self._call(f"BELT:BACK:{self.config['back_limit_s']}:{self.config['back_tail_ds']}")
-        done = self._belt_end(self.config["back_limit_s"]) == "BACK"
+        self._call("BELT:DIR:REV")
+        try:
+            self._call("BELT:START")
+            end, done = time.monotonic() + self.config["back_limit_s"], True
+            while done and time.monotonic() < end:
+                self._tick()
+                self._call("STATUS")
+                self._tick()  # DỪNG thì thoát ở đây
+                done = bool(self.hmi.status["belt"]["run"])
+        finally:
+            try:
+                self.hmi.call("BELT:STOP")
+                self.hmi.call("BELT:DIR:FWD")  # để lần bấm Chạy băng tải sau không đi lùi
+                self.hmi.call("STATUS")
+            except self.Refused:
+                pass  # mất kết nối: bo mạch tự dừng
         return (" Băng đã chạy lùi." if done else " Băng chạy lùi không xong, kiện còn trên băng."), done
 
     # ---------- một lần chạy ----------

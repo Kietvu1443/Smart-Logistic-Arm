@@ -124,6 +124,8 @@ progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
 .mode[data-kind=real] { background: #b45309; color: #fff; }
 .auto { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 24px; align-items: start; }
 .view.plain canvas { transform: none; }
+.cams { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.camName { margin: 0 0 6px; }
 .view .muted { z-index: 1; text-align: center; padding: 0 20px; }
 #seen { margin-top: 10px; min-height: 52px; max-width: none; }
 #flowAsk { border-width: 2px; border-color: var(--accent); display: grid; gap: 14px; }
@@ -341,7 +343,16 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
   <p class="mode" id="flowMode"></p>
   <div class="auto">
     <div>
-      <div class="view plain"><span class="muted" id="yoloWait"></span><canvas id="yoloView" width="960" height="540" role="img" aria-label="Hình từ camera YOLO ở chỗ gắp"></canvas></div>
+      <div class="cams">
+        <div>
+          <p class="camName">Camera YOLO (chỗ gắp) <b class="warn" id="yoloOld" hidden>ảnh cũ</b></p>
+          <div class="view plain"><span class="muted" id="yoloWait"></span><canvas id="yoloView" width="960" height="540" role="img" aria-label="Hình từ camera YOLO ở chỗ gắp"></canvas></div>
+        </div>
+        <div>
+          <p class="camName">Camera QR (đọc nhãn) <b class="warn" id="qrOld" hidden>ảnh cũ</b></p>
+          <div class="view plain"><span class="muted" id="qrWait">Chưa có hình. Camera QR mở lúc quét.</span><canvas id="qrView" width="960" height="540" role="img" aria-label="Hình từ camera quét QR"></canvas></div>
+        </div>
+      </div>
       <p id="seen" aria-live="polite"></p>
       <p class="warn beltUnset" hidden>Chưa đặt 4 góc mặt băng, nên vật nằm ngoài băng vẫn có thể bị đếm là kiện. Mở Cài đặt luồng để đặt.</p>
       <button id="yoloRetry">Mở lại camera YOLO</button>
@@ -395,7 +406,7 @@ dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
     <div class="row" style="margin-top:8px"><span class="lamp" id="lamp2"></span><label>IR 2 có vật khi <select id="fsIr2"><option value="0">LOW</option><option value="1">HIGH</option></select></label></div></div>
   <div class="card"><h2>Ngưỡng và thời hạn</h2><div class="row" id="numberRows"></div>
     <label class="row" style="margin-top:12px">Khi trả hàng <select id="fsReturn"><option value="person">dừng, người lấy kiện ra</option><option value="reverse">băng chạy lùi, rồi người lấy ra</option></select></label>
-    <p class="warn">Chỉ chọn băng chạy lùi sau khi đã thấy băng thật chạy lùi đúng. Đầu băng không có cảm biến, kiện có thể rơi.</p></div>
+    <p class="warn">Băng lùi đúng số giây đặt ở trên rồi dừng, không nhìn cảm biến. Đặt lâu thì kiện rơi khỏi đầu băng.</p></div>
   <div class="row" id="flowBar"><button class="main" id="fsSave">Lưu cài đặt</button><button id="fsUndo">Bỏ thay đổi</button><button id="fsBack">Quay lại</button></div>
 </section>
 
@@ -1020,7 +1031,26 @@ function renderAdvanced(s) {
 // ---------- luồng tự động ----------
 const RESULT = { ok: "Đã thả", returned: "Trả hàng", stopped: "Đã dừng" };
 const COLORS = ["#38bdf8", "#a78bfa", "#34d399", "#f472b6", "#fbbf24", "#fb7185"];
-let yoloRunning = false, yoloImage = null;
+let yoloRunning = false, yoloImage = null, qrRunning = false;
+/** Khung camera QR ở trang Chạy tự động. Chỉ xem ké: không mở camera. Camera tắt thì giữ hình cuối, ghi "ảnh cũ". */
+async function filmQr() {
+  if (qrRunning) return;
+  qrRunning = true;
+  const canvas = $("qrView"), img = new Image();
+  let seen = false;
+  while (!$("auto").hidden && !offline) {
+    const ok = await new Promise(done => { img.onload = () => done(true); img.onerror = () => done(false); img.src = "/api/frame.jpg?" + Date.now(); });
+    if (ok) {
+      canvas.width = img.naturalWidth; canvas.height = img.naturalHeight; canvas.getContext("2d").drawImage(img, 0, 0);
+      canvas.parentElement.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
+      seen = true; text("qrWait", "");
+    }
+    $("qrOld").hidden = ok || !seen;
+    await new Promise(done => setTimeout(done, ok ? 100 : 700));
+  }
+  $("qrOld").hidden = !seen;
+  qrRunning = false;
+}
 const seeing = () => !$("auto").hidden || !$("flowset").hidden;
 /** Lấy hình liên tục khi đang mở một trong hai màn. Còn xin hình thì camera YOLO còn chạy. */
 async function filmYolo() {
@@ -1029,11 +1059,12 @@ async function filmYolo() {
   while (seeing() && !offline && !state.flow.eye_error) {
     const img = new Image();
     const ok = await new Promise(done => { img.onload = () => done(true); img.onerror = () => done(false); img.src = "/api/yolo.jpg?" + Date.now(); });
-    yoloImage = ok ? img : null;
+    if (ok) yoloImage = img;  // camera tắt (đang quét QR) thì giữ hình cuối
+    $("yoloOld").hidden = ok || !yoloImage;
     drawYolo();
     await new Promise(done => setTimeout(done, ok ? 60 : 300));
   }
-  yoloImage = null;
+  $("yoloOld").hidden = !yoloImage;
   yoloRunning = false;
 }
 function drawZones(ctx, zones, W, H, shares, picked, handles) {
@@ -1098,6 +1129,7 @@ function renderEye(wait, retry) {
 function renderAuto() {
   const f = state.flow, ask = f.prompt, i = f.info;
   renderEye("yoloWait", "yoloRetry");
+  filmQr();
   text("seen", seenText(f.view)); $("seen").className = f.view && f.view.why ? "warn" : "";
   $("flowMode").dataset.kind = !state.fw ? "" : f.simulated ? "sim" : f.locked ? "locked" : "real";
   text("flowMode", !state.fw ? "Chưa kết nối bo mạch" : f.simulated ? "MÔ PHỎNG: không có gì thật chuyển động" : f.locked ? "CHẾ ĐỘ THẬT ĐANG KHÓA" : "CHẾ ĐỘ THẬT: băng tải và tay máy sẽ chạy");
@@ -1133,7 +1165,7 @@ const answerFlow = choice => post("flow_answer", { id: state.flow.prompt && stat
 let draft = null, dirty = false, drag = null;
 const NUMBERS = [["tolerance_g", "Lệch cho phép so với đơn (g)", 0.1], ["min_share", "Phần kiện nằm trong zone, ít nhất (%)", 1], ["frames", "Số khung hình phải giống nhau", 1],
   ["square_max", "Hộp vuông: cạnh dài/ngắn tới", 0.01], ["rect_min", "Chữ nhật: cạnh dài/ngắn từ", 0.01], ["look_limit_s", "Chờ nhận dạng (s)", 1], ["qr_limit_s", "Chờ quét QR (s)", 1],
-  ["belt_speed", "Tốc độ băng (%)", 1], ["belt_limit_s", "Băng chạy tối đa (s)", 1], ["ir_ms", "Lọc nhiễu IR (ms)", 10], ["back_limit_s", "Chạy lùi tối đa (s)", 1], ["back_tail_ds", "Lùi thêm sau IR 1 (x0,1 s)", 1]];
+  ["belt_speed", "Tốc độ băng (%)", 1], ["belt_limit_s", "Băng chạy tối đa (s)", 1], ["ir_ms", "Lọc nhiễu IR (ms)", 10], ["back_limit_s", "Thời gian chạy băng trả hàng (giây)", 1]];
 const field = (label, input) => make("label", {}, label + " ", input);
 const touch = () => { dirty = true; render(); };
 const numberInput = (value, step, set) => make("input", { type: "number", step, value, oninput: e => { set(e.target.value === "" ? null : Number(e.target.value)); touch(); } });
