@@ -892,6 +892,7 @@ function renderScale() {
 // Chiều của tay trắng khi góc lệnh tăng, suy từ bài đã dạy (xem arm-config.js); Xoay thì chưa biết.
 const TURNS = ["thân tay quay từ phía Bãi A về phía băng tải", "tay ngả ra trước và hạ xuống", "khuỷu duỗi ra, đầu tay ngẩng lên",
   "cổ tay gập, kẹp chúc xuống", "chưa ghi lại chiều của tay trắng. Không chắc thì cứ chọn đúng chiều"];
+const OLD_ARM = ARM === 2 ? "lúc thử trên DevKit" : "của tay trắng";  // nguồn của số gợi ý
 const pulse = unit => Math.round(500 + unit * 1333 / 180);  // khớp dò theo xung, khớp với WIDE_MIN, WIDE_MAX trong server.py
 function renderSetup(s) {
   const { wide, measured } = state.setup, guide = state.guide, strange = guide && guide.unknown_servo.includes(state.setup.joint);
@@ -907,16 +908,16 @@ function renderSetup(s) {
     $("setupNumber").value = stage !== "on" || !guide ? "" : strange ? Math.round(1000 + guide.home[joint] * 1000 / 180) : state.setup.start ?? guide.home[joint];
   }
   show("setupAsk", asks); show("setupFlip", stage === "dir");
-  if (asks) text("setupAskText", stage === "travel" ? "Góc quay thật giữa hai vạch (độ):" : `${strange ? "Xung bắt đầu (µs)" : "Góc bắt đầu (°)"}, gợi ý từ tay trắng, CHƯA KIỂM TRA:`);
+  if (asks) text("setupAskText", stage === "travel" ? "Góc quay thật giữa hai vạch (độ):" : `${strange ? "Xung bắt đầu (µs)" : "Góc bắt đầu (°)"}, gợi ý ${OLD_ARM}, CHƯA KIỂM TRA:`);
   const care = "Dừng ngay khi khớp vừa chạm hoặc bắt đầu gồng. Đừng đẩy tới cùng.";
   text("setupText", {
     on: guide ? `Đỡ tay máy, đưa khớp ${name} về gần tư thế nghỉ. Khi bật, khớp sẽ chạy nhanh tới chỗ bắt đầu bên dưới vì bo mạch không biết góc thật. Khớp giật mạnh thì bấm CẮT XUNG, sửa số rồi bật lại.${strange ? " Servo của khớp này chưa rõ loại, nên dò theo xung từng bước nhỏ." : ""}`
       : `Lấy tay đỡ tay máy và đưa nó về gần tư thế nghỉ. Bo mạch không biết góc thật, nên khi bật khớp ${name} sẽ giật tới ${cal.home[joint]}°.`,
     low: grip ? `Bấm giữ ◀ hoặc ▶ để mở kẹp hết cỡ. ${care}` : `Bấm giữ ◀ để đưa khớp đang sáng về một phía. ${care}`,
     high: grip ? `Giờ đóng kẹp lại. ${care}` : `Bấm giữ ▶ để đi hết phía kia. ${care}`,
-    dir: `Bấm ▶ vài lần và nhìn. Đúng chiều nếu: ${TURNS[joint]}.`,
+    dir: `Bấm ▶ vài lần và nhìn. Đúng chiều nếu: ${ARM === 2 ? "khớp quay giống lúc thử trên DevKit khi số góc tăng. Không chắc thì chọn Đúng chiều" : TURNS[joint]}.`,
     travel: "Lấy thước đo góc, đo khớp quay bao nhiêu độ thật giữa hai vạch vừa đánh dấu. Nhập số đo, không ước chừng.",
-    home: guide ? "Đưa khớp về giống tư thế nghỉ của tay trắng. Đây là Home, tay máy sẽ về đây khi tắt." : "Đưa khớp về giống trong hình. Đây là tư thế nghỉ, tay máy sẽ về đây khi tắt.",
+    home: guide ? `Đưa khớp về giống tư thế nghỉ ${OLD_ARM}. Đây là Home, tay máy sẽ về đây khi tắt.` : "Đưa khớp về giống trong hình. Đây là tư thế nghỉ, tay máy sẽ về đây khi tắt.",
     done: `Xong khớp ${name}. Đã lưu trên bo mạch.` + (measured ? ` Chạm ở ${measured.touch_us.join(" và ")} µs, quay ${measured.degrees}°, tức ${measured.us_per_degree} µs mỗi độ.${measured.same_home ? "" : " Home không trùng số của tay trắng, nên bài nháp sẽ lệch ở khớp này."} Các khớp đã tắt, vẫn phải đỡ tay.` : "") }[stage]
     + (wide && ["low", "high"].includes(stage) ? " Tới nơi thì vạch bút chì đánh dấu vị trí, sau này đo góc giữa hai vạch." : ""));
   text("setupGo", busy && !holding ? "Đang làm…" : {
