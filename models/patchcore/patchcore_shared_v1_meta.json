@@ -1,0 +1,130 @@
+{
+  "model_version": "patchcore_shared_v1",
+  "export_format": "torchscript",
+  "status": "experimental",
+  "provisional_thresholds": true,
+  "backbone": "wide_resnet50_2",
+  "layers": [
+    "layer2",
+    "layer3"
+  ],
+  "coreset_sampling_ratio": 0.1,
+  "num_neighbors": 9,
+  "input_size": 256,
+  "crop_policy": {
+    "detector": "models/best_v2.pt",
+    "conf": 0.25,
+    "margin_ratio": 0.08,
+    "pad": "square_black",
+    "out_size": 256
+  },
+  "preprocessing": {
+    "color": "RGB",
+    "scale": "0_to_1",
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ]
+  },
+  "thresholds": {
+    "provisional": true,
+    "calibration_split": "shared_strict/val",
+    "n_val_normal": 31,
+    "n_val_damaged": 25,
+    "bootstrap_note": "Descriptive only: frames within capture sessions are temporally correlated, not i.i.d.",
+    "max_f1": {
+      "threshold": 60.9578800201416,
+      "val_metrics": {
+        "n": 56,
+        "n_normal": 31,
+        "n_damaged": 25,
+        "auroc": 0.9625806451612903,
+        "precision": 0.8571428571428571,
+        "recall": 0.96,
+        "f1": 0.9056603773584906,
+        "fpr": 0.12903225806451613,
+        "tp": 24,
+        "fp": 4,
+        "tn": 27,
+        "fn": 1
+      },
+      "descriptive_boot_ci95": [
+        59.171592712402344,
+        62.226474475860584
+      ]
+    },
+    "fpr_cap_5pct": {
+      "threshold": 62.65983963012695,
+      "val_metrics": {
+        "n": 56,
+        "n_normal": 31,
+        "n_damaged": 25,
+        "auroc": 0.9625806451612903,
+        "precision": 0.9444444444444444,
+        "recall": 0.68,
+        "f1": 0.7906976744186046,
+        "fpr": 0.03225806451612903,
+        "tp": 17,
+        "fp": 1,
+        "tn": 30,
+        "fn": 8
+      }
+    },
+    "youden_j": {
+      "threshold": 60.9578800201416,
+      "val_metrics": {
+        "n": 56,
+        "n_normal": 31,
+        "n_damaged": 25,
+        "auroc": 0.9625806451612903,
+        "precision": 0.8571428571428571,
+        "recall": 0.96,
+        "f1": 0.9056603773584906,
+        "fpr": 0.12903225806451613,
+        "tp": 24,
+        "fp": 4,
+        "tn": 27,
+        "fn": 1
+      },
+      "descriptive_boot_ci95": [
+        59.171592712402344,
+        62.65983963012695
+      ]
+    }
+  },
+  "locked_test_manifest_sha256": "b8259f23d506d67ccadec1564792553c125751413313663bf18143f02385665d",
+  "dependency_versions": {
+    "python": "3.13.18",
+    "torch": "2.14.1+cu130",
+    "anomalib": "2.9.1",
+    "timm": "1.0.31",
+    "numpy": "2.4.6"
+  },
+  "parity": {
+    "status": "passed",
+    "max_score_diff": 0.0,
+    "max_map_diff": 0.0,
+    "score_tolerance": 0.0001,
+    "map_tolerance": 0.001
+  },
+  "cross_device_diagnostic": {
+    "max_score_diff": 0.034637451171875,
+    "max_map_diff": 0.07600975036621094,
+    "classification_mismatches": 0,
+    "n_samples": 10
+  },
+  "limitations": [
+    "Zero damaged 3x2 or 6x3 samples: all 113 damaged images are 4x4 (S09, S10, S11). Size-specific 3x2/6x3 models can only measure normal-only FPR; AUROC, recall, and F1 are undefined.",
+    "Single 4x4 normal session (S08, 74 images): under strict session-disjoint splitting, S08 is in train only, leaving 0 independent 4x4 normal samples in val and test.",
+    "Size/appearance confounding: in val and test, all normal boxes are 3x2 or 6x3 (plain brown cardboard) while all damaged boxes are 4x4 (green/black tape or punctures). Strong val/test AUROC does not prove cross-size generalization.",
+    "Unverified physical-box identity across same-size sessions: same-size sessions (S02-S04, S05-S07, S09-S11) may reuse the same physical cardboard box; physical-object independence across same-size sessions is NOT claimed.",
+    "Framing and resolution heterogeneity: S01 (15 640x640 close-ups) is excluded; S11 switches mid-session from 1280x720 (4 frames) to 1920x1080 (23 frames).",
+    "Experimental status & provisional thresholds: all calibrated thresholds are provisional until additional independent normal and damaged boxes across sizes are collected."
+  ]
+}

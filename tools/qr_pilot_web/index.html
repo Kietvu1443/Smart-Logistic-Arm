@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kilo-Arm QR Pilot</title>
+<link rel="stylesheet" href="/pilot.css">
+<script src="/pilot.js" defer></script>
+<main>
+  <header>
+    <div><h1>Kilo-Arm QR Pilot</h1><p>Sample labels · <code>qr.example.test</code></p></div>
+    <button id="sign-out" hidden>Sign out</button>
+  </header>
+  <p id="notice" role="status"></p>
+  <form id="login">
+    <label>Username <input name="username" autocomplete="username" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button>Sign in</button>
+  </form>
+  <div id="workspace" hidden>
+    <div class="tabs" role="tablist" aria-label="QR pilot">
+      <button type="button" id="pilot-tab" role="tab" aria-controls="pilot-panel" aria-selected="true">Scan and Print</button>
+      <button type="button" id="catalog-tab" role="tab" aria-controls="catalog" aria-selected="false" tabindex="-1">Product Management</button>
+    </div>
+    <div id="pilot-panel" class="stack" role="tabpanel" aria-labelledby="pilot-tab">
+    <div class="columns">
+      <div class="stack">
+        <section>
+          <h2>Register parcels</h2>
+          <p>Registration and printing are available before weights are published. Quality approval requires a specification.</p>
+          <form id="batch">
+            <label>Box type <select name="sku">
+              <option>3X2</option><option>4X4</option><option>6X3</option>
+            </select></label>
+            <label>Quantity <input name="quantity" type="number" min="1" max="100" value="3" required></label>
+            <button>Register batch</button>
+            <button type="button" id="pilot">Register nine-label pilot</button>
+            <button type="button" id="resume" hidden>Resume registration</button>
+          </form>
+          <p id="batch-status" role="status"></p>
+        </section>
+      </div>
+      <section>
+        <h2>Scan a label</h2>
+        <div class="camera-controls">
+          <div class="camera-picker">
+            <label for="camera-device">Camera</label>
+            <select id="camera-device">
+              <option value="">Default camera</option>
+            </select>
+          </div>
+          <div class="camera-resolution">
+            <label for="camera-resolution">Resolution</label>
+            <select id="camera-resolution">
+              <option value="native" selected>Native / Auto</option>
+              <option value="1920x1080">1920 × 1080</option>
+              <option value="1280x720">1280 × 720</option>
+              <option value="640x480">640 × 480</option>
+            </select>
+          </div>
+          <button id="camera-toggle" type="button">Start camera</button>
+        </div>
+        <div class="camera-options">
+          <label class="toggle"><input id="enhanced-scan" type="checkbox" checked> Enhanced scan</label>
+          <label class="toggle"><input id="show-crop" type="checkbox"> Processed crop preview</label>
+          <span id="detector-mode" class="meta-pill">Server staged decoder</span>
+        </div>
+        <div class="feed" id="camera-preview" hidden>
+          <video id="camera-video" aria-label="Live camera preview" autoplay muted playsinline></video>
+          <canvas id="camera-overlay" aria-hidden="true"></canvas>
+        </div>
+        <div id="camera-diagnostics" class="diagnostics" hidden>
+          <span id="camera-metrics">—</span>
+          <span id="quality-badge" class="badge">GOOD</span>
+          <span id="decoder-meta">—</span>
+        </div>
+        <figure id="crop-preview-wrap" class="crop-preview" hidden>
+          <img id="crop-preview" alt="Processed QR crop preview">
+          <figcaption>Processed crop sent for decode</figcaption>
+        </figure>
+        <p id="scan-status" role="status">Camera is off.</p>
+        <dl id="result" hidden>
+          <dt>Parcel ID</dt><dd id="parcel-id"></dd>
+          <dt>Product</dt><dd id="product-name"></dd>
+          <dt>Expected weight</dt><dd id="weight"></dd>
+          <dt>Tolerance</dt><dd id="tolerance"></dd>
+          <dt>Registration</dt><dd id="registration"></dd>
+        </dl>
+        <button id="scan-retry" type="button" hidden>Refresh lookup</button>
+      </section>
+    </div>
+    <section>
+      <h2>A4 preview and reprint</h2>
+      <form id="print">
+        <label>Parcel IDs <textarea name="ids" rows="3" required placeholder="One parcel ID per line"></textarea></label>
+        <div class="actions">
+          <button>Preview A4</button>
+          <button type="button" id="open-preview" disabled>Open preview in new tab</button>
+          <button type="button" id="download" disabled>Download PDF</button>
+          <button type="button" id="download-svg">Download single QR SVG</button>
+        </div>
+      </form>
+      <p>Print on A4 at <strong>100% / Actual size</strong>. Turn off Fit to Page. Measure the QR square including the white border: 30 × 30 mm.</p>
+      <iframe id="preview" title="A4 label preview" hidden></iframe>
+    </section>
+    </div>
+    <section id="catalog" class="stack" role="tabpanel" aria-labelledby="catalog-tab" hidden>
+      <h2>Product Management</h2>
+      <label>Product type <select id="catalog-type"></select></label>
+      <dl aria-live="polite">
+        <dt>Product</dt><dd id="catalog-name"></dd>
+        <dt>Current specification</dt><dd id="catalog-status"></dd>
+        <dt>Expected weight</dt><dd id="catalog-weight"></dd>
+        <dt>Tolerance</dt><dd id="catalog-tolerance"></dd>
+      </dl>
+      <form id="specification" hidden>
+        <label>Product name <input name="name" maxlength="128"></label>
+        <div class="fields">
+          <label>Expected weight (g) <input name="weight" inputmode="decimal"></label>
+          <label>Tolerance (g) <input name="tolerance" inputmode="decimal"></label>
+        </div>
+        <label>Reason for change <input name="reason" maxlength="512"></label>
+        <div class="actions">
+          <button value="name">Save product name</button>
+          <button value="specification">Publish specification</button>
+        </div>
+      </form>
+    </section>
+  </div>
+</main>
+</html>

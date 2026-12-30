@@ -371,3 +371,21 @@ Simultaneous arm movement, multi-parcel tracking and production optimization rem
 ### Current handoff
 
 Planning writes only. Q1–Q12 settled. Wait for explicit revised plan approval before implementation. No Advisor, hardware, commit or push authorized by this update.
+
+
+## 2026-12-16 — Current execution roadmap
+
+This update supersedes the execution status and Phase 5 grouping in the 2026-12-15 amendment. The historical checkpoints and decisions above remain in place.
+
+| Phase | Deliverable | Current status |
+|---|---|---|
+| 1 | Mentor asset freeze and provenance | Accepted at `26a23f6` |
+| 2 | Offline session, adapter and Brain integration | Accepted at `0f77929` |
+| 3 | Dual-arm firmware safety foundation and bounded HX711 | Complete offline at `d2cff12`. [Phase 3 handoff](2026-12-15-phase3-dual-arm-firmware-safety.md) |
+| 4 | Physical commissioning and safety validation | Pending separate authorization |
+| 5A | [Database, backend and dynamic QR foundation](2026-12-16-phase5a-database-backend-dynamic-qr.md) | M0–M6 complete offline. Independent final review and checkpoint approval pending |
+| 5B | Full offline inspection workflow and Brain integration | Pending separate authorization. Start with the Phase 5A handoff and simulated evidence |
+| 6 | Supervised physical single-parcel MVP | Future |
+| 7 | Reliability, throughput and production hardening | Future |
+
+Phase 5A completed offline independently of Phase 4. Verified on PostgreSQL 17.12 with 56/56 acceptance scenarios, 109 backend tests, 209 desktop regressions, zero skips and no schema drift. See the [backend runbook](../../backend/README.md) and §15 of the Phase 5A plan for commissioning gates and the Phase 5B starting point. The Phase 5A plan records login throttling and revocation enforcement for subsequent requests, irreversible sorting authorization invalidation, physical evidence isolation with explicit provenance, and incremental Graphify rules. Phase 5B inherits the documented race between backend authorization revalidation and physical dispatch. Phase 4 retains commissioning and startup safety prerequisites.

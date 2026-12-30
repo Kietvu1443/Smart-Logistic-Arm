@@ -1,0 +1,339 @@
+/* ===== Giao diện NEXA 02 – Light / Dark Glass =====
+   Chỉ chứa bố cục + UI. KHÔNG có style của model 3D / animation.
+   Mọi màu, bóng, độ mờ, viền đều lấy từ design tokens bên dưới; theme Dark chỉ đổi giá trị token. */
+
+/* ---------- 1. Design tokens ---------- */
+/* (design tokens đã chuyển sang tokens.css) */
+/* chuyển theme mượt: chỉ bật transition trong ~0.4s khi bấm nút, không ảnh hưởng hiệu năng bình thường */
+.theming *,.theming *:before,.theming *:after{transition:background-color .35s,color .35s,border-color .35s,box-shadow .35s,fill .35s,stroke .35s!important}
+.theming canvas{transition:none!important}
+
+/* ---------- 2. Khung ứng dụng ---------- */
+body{display:block;background:var(--bg-b);color:var(--ink)}
+#phone{width:100%;height:100%;height:100dvh;border:0;border-radius:0;box-shadow:none;color:var(--ink);
+  background:linear-gradient(165deg,var(--bg-a) 0%,var(--bg-b) 48%,var(--bg-c) 100%)}
+#phone:before{background:
+  radial-gradient(ellipse 46% 40% at 50% 34%,var(--glow-c),transparent 70%),
+  radial-gradient(circle at 12% 58%,var(--glow-1),transparent 30%),
+  radial-gradient(circle at 90% 44%,var(--glow-2),transparent 32%),
+  radial-gradient(circle at 50% 100%,var(--glow-3),transparent 36%)}
+#phone .scroll{padding:6px 12px 92px;scroll-behavior:smooth;overflow-x:hidden}
+#phone h2,#phone h3{color:var(--ink)}
+#phone *{scrollbar-width:thin;scrollbar-color:var(--hair) transparent}
+
+/* ---------- 3. Kính dùng chung ---------- */
+#phone .tabs,#phone .card,#phone .item,#phone .search,#phone .ibtn,#phone .operator,#phone .ovi,#phone .ovt,#phone .seg,#phone select,#phone .menu{
+  -webkit-backdrop-filter:blur(var(--blur)) saturate(160%);backdrop-filter:blur(var(--blur)) saturate(160%)}
+#phone .card,#phone .item,#phone .ovi,#phone .ovt{background:var(--glass);border:1px solid var(--edge);box-shadow:var(--inset),var(--sh1)}
+#phone.no-blur *{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+#phone.no-blur{--glass:rgba(255,255,255,.9);--glass-hi:rgba(255,255,255,.96);--glass-lo:rgba(255,255,255,.8)}
+[data-theme="dark"] #phone.no-blur{--glass:rgba(22,32,52,.94);--glass-hi:rgba(30,44,72,.97);--glass-lo:rgba(20,30,48,.9)}
+
+/* ---------- 4. Thanh điều hướng ---------- */
+#phone .top{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand tools" "tabs tabs";align-items:center;
+  gap:8px 10px;padding:calc(10px + env(safe-area-inset-top,0px)) 14px 6px;z-index:3;background:none;color:var(--ink)}
+#phone .brand{grid-area:brand;padding:0;min-width:0}
+#phone .brand b{display:block;font-size:11px;letter-spacing:.14em;color:var(--ink)}
+#phone .brand small{color:var(--mut);opacity:1}
+#phone .tabs{grid-area:tabs;position:relative;background:var(--glass);border:1px solid var(--edge);box-shadow:var(--inset),var(--sh1)}
+#phone .tab{position:relative;z-index:1;flex:1 0 auto;color:var(--mut);background:none;transition:color .25s}
+#phone .tab:hover{color:var(--ink)}
+#phone .tab.on{background:none;color:var(--nav-on-tx)}
+#phone .tab i{background:var(--fill);color:inherit}
+#phone .tab.on i{background:rgba(255,255,255,.22)}
+.tab-ind{position:absolute;z-index:0;left:0;top:4px;bottom:4px;width:0;border-radius:999px;background:var(--nav-on-bg);pointer-events:none;
+  box-shadow:0 4px 14px rgba(20,24,32,.18)}
+[data-theme="dark"] .tab-ind{box-shadow:0 0 0 1px rgba(120,180,255,.35) inset,0 0 18px rgba(70,150,255,.28)}
+.tab-ind.ready{transition:transform .38s cubic-bezier(.3,.8,.3,1),width .38s cubic-bezier(.3,.8,.3,1)}
+.tools{grid-area:tools;display:flex;align-items:center;gap:8px;position:relative}
+#phone .ibtn,#phone .operator{display:flex;align-items:center;justify-content:center;gap:9px;height:38px;border:1px solid var(--edge);
+  background:var(--glass);box-shadow:var(--inset),var(--sh1);border-radius:999px;color:var(--ink)}
+#phone .ibtn{width:38px;cursor:pointer;transition:transform .15s,background .25s}
+#phone .ibtn .ic{width:18px;height:18px}
+#phone .ibtn .moon{display:none}
+[data-theme="dark"] #phone .ibtn .moon{display:block}[data-theme="dark"] #phone .ibtn .sun{display:none}
+#phone .operator{padding:0 4px}
+#phone .menu{position:absolute;right:0;top:46px;width:232px;padding:8px;border-radius:20px;border:1px solid var(--edge);
+  background:var(--panel);box-shadow:var(--sh3);z-index:8;animation:menuIn .18s ease-out}
+@keyframes menuIn{from{opacity:0;transform:translateY(-6px) scale(.97)}}
+#phone .menu[hidden]{display:none}
+.menu label{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px;font-size:13px;cursor:pointer;border-radius:12px}
+.menu label:hover{background:var(--fill)}
+.menu input{width:17px;height:17px;accent-color:var(--acc)}
+
+/* ---------- 5. Tương tác dùng chung (hover / press đồng nhất) ---------- */
+#phone .btn,#phone .ibtn,#phone .tab,#phone .seg button,#phone .chipf,#phone .clr,#phone .item,#phone .ovt{transition:transform .15s,background-color .25s,box-shadow .25s,color .25s,border-color .25s}
+#phone .btn:active,#phone .ibtn:active,#phone .seg button:active,#phone .chipf:active,#phone .clr:active,#phone .ovt:active{transform:scale(.97)}
+#phone .item:active{transform:scale(.99)}
+@media(hover:hover){
+  #phone .ibtn:hover,#phone .btn:hover{transform:translateY(-1px)}
+  #phone .item:hover{transform:translateY(-2px);box-shadow:var(--inset),var(--sh2);background:var(--glass-hi)}
+  #phone .item:hover .go{opacity:1;transform:none}
+  #phone .ovt:hover{background:var(--glass-hi)}
+}
+#phone :focus-visible{outline:3px solid #7fb0ff;outline-offset:2px}
+
+/* ---------- 6. Chip / nút / form ---------- */
+#phone .chip{display:inline-flex;align-items:center;transition:background-color .35s,color .35s}
+#phone .c-ok{background:var(--ok-bg);color:var(--ok-tx)}
+#phone .c-no{background:var(--no-bg);color:var(--no-tx)}
+#phone .c-run{background:var(--run-bg);color:var(--run-tx)}
+#phone .c-wait{background:var(--wait-bg);color:var(--wait-tx)}
+#phone .c-hold{background:var(--hold-bg);color:var(--hold-tx)}
+#phone .btn{background:var(--glass-hi);color:var(--ink);box-shadow:inset 0 0 0 1px var(--hair)}
+#phone .btn.p{background:var(--blue);color:#fff;box-shadow:none}
+#phone .btn.g{background:var(--green);color:#fff;box-shadow:none}
+#phone .btn:disabled{opacity:.4;transform:none}
+#phone .search{display:flex;align-items:center;gap:8px;background:var(--glass);border:1px solid var(--edge);border-radius:999px;box-shadow:var(--inset),var(--sh1);padding:0 14px;color:var(--mut)}
+#phone .search input{flex:1;min-width:0;border:0;background:none;padding:12px 0;font:inherit;color:var(--ink);outline:none}
+#phone .search input::placeholder{color:var(--mut)}
+#phone .search:focus-within{box-shadow:var(--inset),var(--sh1),0 0 0 2px var(--acc-ring)}
+#phone .search:focus-within,#phone .search input:focus-visible{outline:none}
+#phone select{border:1px solid var(--edge);background:var(--glass);color:var(--ink);box-shadow:var(--inset),var(--sh1);border-radius:999px;padding:9px 14px;flex:none;cursor:pointer}
+#phone select option{background:var(--bg-b);color:var(--ink)}
+
+/* ---------- 7. Trang Giám sát ---------- */
+/* hero: animation ở giữa, hai bảng kính nổi ôm hai bên (cạnh trong khoét cong bằng mask) */
+
+/* thanh tiến trình: 6 ô kính */
+
+/* dấu kết quả nhỏ cạnh từng ô */
+
+@keyframes bdPop{from{opacity:0;transform:scale(.25)}}
+@keyframes bdRing{from{transform:scale(1);opacity:.8}to{transform:scale(2.3);opacity:0}}
+
+#phone .checkpanel h3{display:flex;justify-content:space-between;align-items:baseline;font-size:14px}
+#phone .checkpanel h3 small{font-size:11.5px;font-weight:500;color:var(--mut)}
+#phone .row{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n chip" "t chip";gap:1px 12px;padding:10px 8px;margin:0;border-radius:14px;border:0;
+  transition:background-color .4s,box-shadow .4s}
+#phone .row b{grid-area:n;color:var(--ink)}
+#phone .row>span:not(.chip){grid-area:t;color:var(--soft);line-height:1.35}
+#phone .row .chip{grid-area:chip}
+#phone .row.cur{background:var(--glass-hi);box-shadow:var(--sh1)}
+#phone .row.bad{background:linear-gradient(90deg,var(--no-bg),transparent 85%)}
+#phone .row.upd{animation:rowUpd .8s ease-out}
+@keyframes rowUpd{from{background-color:var(--acc-soft)}}
+
+/* ---------- 8. Trang lịch sử: đầu trang, bộ lọc, danh sách ---------- */
+#v-pass,#v-fail{max-width:1100px;margin:0 auto;padding-top:6px}
+.phead{margin-bottom:12px}
+.ptitle h2{font-size:21px;font-weight:700;letter-spacing:.01em}
+.ptitle p{font-size:12.5px;color:var(--mut);margin-top:2px;max-width:46ch}
+.ov{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.ovi,.ovt{border-radius:20px;padding:12px 14px;text-align:left;color:var(--ink);font:inherit;min-width:0}
+.ovi small,.ovt small{display:block;color:var(--mut);font-size:11.5px;margin-bottom:3px}
+.ovi b,.ovt b{font-size:28px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.1}
+.fbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.fbar .search{flex:1 1 100%}
+.seg{display:flex;gap:2px;padding:3px;border-radius:999px;background:var(--glass);border:1px solid var(--edge);box-shadow:var(--inset),var(--sh1);flex:1 1 auto;min-width:0}
+.seg button{flex:1;border:0;background:none;color:var(--mut);padding:7px 10px;border-radius:999px;font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed="true"]{background:var(--nav-on-bg);color:var(--nav-on-tx)}
+.list{display:flex;flex-direction:column;gap:8px}
+#phone .item{position:relative;display:grid;gap:4px 12px;align-items:center;width:100%;margin:0;border-radius:22px;padding:13px 14px;text-align:left;color:var(--ink);overflow:hidden}
+#phone .item small{color:var(--mut);margin:0}
+.item .ico{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;flex:none;background:var(--fill)}
+.item .ico .ic{width:21px;height:21px}
+.item .ico.ok{background:var(--ok-bg);color:var(--ok-tx)}.item .ico.no{background:var(--no-bg);color:var(--no-tx)}
+.item .main{min-width:0;display:flex;flex-direction:column;gap:2px}
+.item .main b{font-size:14.5px;letter-spacing:.01em}
+.item .cell b{display:block;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.item .cell small{display:block;font-size:11px}
+.item .go{display:none}
+.item.enter{animation:itemIn .38s cubic-bezier(.2,.8,.2,1) both;animation-delay:var(--d,0ms)}
+@keyframes itemIn{from{opacity:0;transform:translateY(12px)}}
+/* hàng đạt */
+.pi{grid-template-columns:42px minmax(0,1fr) auto;grid-template-areas:"ico main chip" "ico meta chip"}
+.pi .ico{grid-area:ico}.pi .main{grid-area:main}.pi .chip{grid-area:chip}
+.pi .meta{grid-area:meta;font-size:12px;color:var(--mut)}
+.pi .cell{display:none}
+/* hàng không đạt */
+.fi{grid-template-columns:42px minmax(0,1fr);grid-template-areas:"ico main" "ico foot";padding-left:18px}
+.fi:before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:4px;border-radius:0 4px 4px 0;background:var(--no);transition:background-color .4s}
+.fi.st-recheck:before{background:var(--acc)}
+.fi.st-done:before{background:var(--ok)}
+.fi.st-done{opacity:.86}
+.fi .ico{grid-area:ico}.fi .main{grid-area:main}
+.fi .cause{font-style:normal;font-size:12.5px;color:var(--no-tx);line-height:1.35;margin-top:2px}
+.fi.st-done .cause{color:var(--mut)}
+.fi .foot{grid-area:foot;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:4px}
+.track{display:inline-flex;gap:3px;align-items:center}
+.track i{width:14px;height:5px;border-radius:3px;background:var(--hair)}
+.track i.bad{background:var(--no)}.track i.ok{background:var(--ok);opacity:.55}
+.stagetag{font-size:11.5px;color:var(--soft)}
+.pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:600;white-space:nowrap;transition:background-color .4s,color .4s}
+.pill .ic{width:11px;height:11px;stroke-width:3}
+.pill.p-wait{background:var(--hold-bg);color:var(--hold-tx)}
+.pill.p-recheck{background:var(--run-bg);color:var(--run-tx)}
+.pill.p-recheck .ic{animation:spin 1.2s linear infinite}
+.pill.p-done{background:var(--ok-bg);color:var(--ok-tx)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.empty{text-align:center;color:var(--mut);padding:36px 10px;border-radius:22px;border:1px dashed var(--hair)}
+/* trang không đạt: tổng quan theo trạng thái */
+.ov4{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.ov4 .ovt:not(.main){padding:10px 11px}.ov4 .ovt:not(.main) b{font-size:24px}.ov4 .ovt:not(.main) small{font-size:11px;padding-right:12px}
+.ovt{cursor:default;position:relative}
+button.ovt{cursor:pointer}
+button.ovt[aria-pressed="true"]{box-shadow:var(--inset),var(--sh2),0 0 0 2px var(--acc-ring)}
+.ovt .dotc{position:absolute;right:12px;top:14px;width:8px;height:8px;border-radius:50%;background:var(--hold-tx)}
+.ovt .dotc.recheck{background:var(--run-tx)}.ovt .dotc.done{background:var(--ok)}
+.ovt.main{grid-column:1/-1}
+.ovt.main b{color:var(--no-tx)}
+
+/* chuyển trang */
+#phone .view.on{animation:viewIn .34s cubic-bezier(.2,.8,.2,1) both}
+@keyframes viewIn{from{opacity:0;transform:translateY(10px)}}
+#v-pass.on .phead,#v-pass.on .fbar,#v-fail.on .fside{animation:rise .42s cubic-bezier(.2,.8,.2,1) both}
+#v-pass.on .fbar{animation-delay:.05s}
+#v-pass.on .list,#v-fail.on .list{animation:rise .46s .1s cubic-bezier(.2,.8,.2,1) both}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}}
+
+/* ---------- 9. Detail panel / bottom sheet ---------- */
+#phone .modal{display:flex;overflow:hidden;align-items:flex-end;justify-content:center;visibility:hidden;opacity:0;background:var(--scrim);
+  transition:opacity .28s,visibility 0s .36s;z-index:9}
+#phone .modal.on{visibility:visible;opacity:1;transition:opacity .28s}
+#phone .sheet{position:relative;width:100%;max-width:560px;max-height:90%;overflow:auto;border-radius:28px 28px 0 0;background:var(--panel);color:var(--ink);
+  border:1px solid var(--edge);border-bottom:0;box-shadow:var(--sh3);padding:22px 16px calc(18px + env(safe-area-inset-bottom,0px));
+  -webkit-backdrop-filter:blur(var(--blur));backdrop-filter:blur(var(--blur));animation:none;transform:translateY(100%);
+  transition:transform .38s cubic-bezier(.2,.8,.2,1)}
+#phone .modal.on .sheet{transform:none}
+#phone .sheet:before{content:"";position:absolute;top:8px;left:50%;width:38px;height:4px;margin-left:-19px;border-radius:2px;background:var(--hair)}
+.dx{position:absolute;right:12px;top:14px;border:0;width:32px;height:32px;border-radius:50%;background:var(--fill);color:var(--ink);cursor:pointer;font-size:18px;line-height:1;z-index:1}
+#phone .big{display:flex;align-items:center;gap:12px;border-radius:18px;padding:14px;margin:6px 34px 12px 0}
+#phone .big.ok{background:var(--ok-bg);color:var(--ok-tx)}#phone .big.no{background:var(--no-bg);color:var(--no-tx)}
+#phone .why{background:var(--no-bg);border-left:4px solid var(--no);color:var(--ink);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:13px;line-height:1.45}
+#phone .why b{color:var(--no-tx)}
+#phone .why .sub{display:block;margin-top:4px;color:var(--soft);font-size:12px}
+#phone .kv dt{color:var(--mut)}#phone .kv dd{color:var(--ink)}
+.dh{font-size:12px;font-weight:600;color:var(--mut);letter-spacing:.06em;text-transform:uppercase;margin:16px 0 8px}
+.tl{list-style:none;padding:0;margin:0;position:relative}
+.tl li{position:relative;display:grid;grid-template-columns:24px 1fr auto;gap:2px 10px;padding:0 0 14px;align-items:start}
+.tl li:before{content:"";position:absolute;left:11px;top:24px;bottom:0;width:2px;background:var(--hair)}
+.tl li:last-child{padding-bottom:0}.tl li:last-child:before{display:none}
+.tl .nd{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--ok);color:#fff}
+.tl .nd svg{width:12px;height:12px;fill:none;stroke:#fff;stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}
+.tl li.no .nd{background:var(--no)}
+.tl li.pend .nd{background:var(--acc)}
+.tl b{font-size:13.5px;line-height:24px}
+.tl .t{font-size:12px;color:var(--mut);line-height:24px;font-variant-numeric:tabular-nums}
+.tl .d{grid-column:2/4;font-size:12px;color:var(--soft)}
+.tl li.no .d{color:var(--no-tx)}
+.crit{display:grid;gap:2px}
+.crit div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:8px 10px;border-radius:12px}
+.crit div.bad{background:var(--no-bg)}
+.crit span{font-size:12.5px;color:var(--soft)}.crit b{font-size:12.5px}
+#phone .sheet .acts{margin-top:16px}
+@media(min-width:760px){
+  #phone .modal{align-items:stretch;justify-content:flex-end}
+  #phone .sheet{width:min(470px,92vw);max-width:none;max-height:none;height:100%;border-radius:28px 0 0 28px;border:1px solid var(--edge);border-right:0;
+    padding:26px 22px 22px;transform:translateX(104%)}
+  #phone .sheet:before{display:none}
+  #phone .modal.on .sheet{transform:none}
+}
+
+/* ---------- 10. Thông báo, bong bóng ---------- */
+#phone .toast{background:var(--panel);color:var(--ink);border:1px solid var(--edge);box-shadow:var(--sh3);-webkit-backdrop-filter:blur(var(--blur));backdrop-filter:blur(var(--blur));z-index:10}
+#phone .toast.ok{border-left:4px solid var(--ok);background:var(--panel);box-shadow:var(--sh3)}
+#phone .toast.err{border-left:4px solid var(--no);background:var(--panel);box-shadow:var(--sh3)}
+#phone .simst{background:var(--fill);color:var(--soft)}
+
+@media(max-width:379px){
+  #phone .scroll{padding-left:8px;padding-right:8px}
+
+  .ovi b,.ovt b{font-size:24px}
+}
+
+/* ---------- 11. Máy tính bảng / máy tính ---------- */
+@media(min-width:600px){
+  #phone .brand b{font-size:12px}
+
+  #phone .toast{left:auto;right:20px;width:380px;top:84px}
+  .fbar .search{flex:1 1 260px}
+  .seg{flex:0 1 auto}.seg button{padding:7px 14px}
+  .ov4{grid-template-columns:repeat(4,1fr)}.ovt.main{grid-column:auto}
+}
+@media(min-width:760px){
+  #phone #check{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(3,auto);grid-auto-flow:column;gap:2px 18px}
+  /* hàng đạt: nhiều thông tin hơn */
+  .pi{grid-template-columns:42px minmax(0,1.5fr) minmax(86px,.5fr) minmax(150px,.8fr) auto;grid-template-areas:"ico main w t chip";padding:12px 18px 12px 14px}
+  .pi .meta{display:none}.pi .cell{display:block}
+  .pi .main small{font-size:12.5px}
+  .item .go{display:block;opacity:0;transform:translateX(-4px);transition:.2s;color:var(--mut)}
+}
+@media(min-width:1000px){
+  #phone .top{grid-template-columns:1fr auto 1fr;grid-template-areas:"brand tabs tools";padding:14px 28px 6px}
+  #phone .tabs{justify-self:center}
+  #phone .tab{padding:9px 20px;font-size:13px;flex:none}
+  .tools{justify-self:end}
+  #phone .scroll{padding:0 28px 80px}
+
+  /* trang không đạt: cột tổng quan cố định + danh sách */
+  #v-fail{max-width:1280px}
+  .fgrid{display:grid;grid-template-columns:340px minmax(0,1fr);gap:24px;align-items:start}
+  .fside{position:sticky;top:6px}
+  .ov4{grid-template-columns:1fr;gap:6px}.ovt.main{grid-column:auto}
+  .ov4 .ovt:not(.main){display:flex;align-items:center;gap:10px;padding:10px 16px}
+  .ov4 .ovt:not(.main) .dotc{position:static;flex:none;order:0}
+  .ov4 .ovt:not(.main) small{flex:1;margin:0;padding:0;font-size:12.5px}
+  .ov4 .ovt:not(.main) b{font-size:22px}
+  .fi{grid-template-columns:46px minmax(0,1fr) auto;grid-template-areas:"ico main foot";gap:4px 16px}
+  .fi .foot{flex-direction:column;align-items:flex-end;margin:0;gap:8px}
+}
+
+#pCode{white-space:nowrap}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{transition-duration:.01s!important}}
+
+/* ---------- 12. Điều hướng 2 mục + menu Hàng đạt / Hàng không đạt ---------- */
+#phone .tools{z-index:6}
+
+/* ---------- 13. Trang Điều khiển (Armature nhúng) ---------- */
+#phone .scroll.ctl{overflow:hidden;padding:0 12px 12px;display:flex;flex-direction:column}
+#v-control{flex:1;min-height:0}
+#phone .view#v-control.on{display:flex;flex-direction:column;height:100%}
+@media(min-width:1000px){#phone .scroll.ctl{padding:0 28px 22px}}
+@media(prefers-reduced-motion:reduce){#phone .submenu:not([hidden]),#phone .submenu.closing{animation:none}}
+@media(max-width:430px){#phone .brand small{display:none}#phone .brand b{font-size:10.5px}}
+
+/* ======================================================================================
+   12. RESPONSIVE ĐIỆN THOẠI / MÁY TÍNH BẢNG (< 1000px) – bố cục gọn, thành phần thật sự được sắp lại
+   • Desktop (≥ 1000px) KHÔNG bị chạm tới: toàn bộ luật bên dưới nằm trong media query này.
+   • Nguyên nhân cũ: dưới 1000px .hero là lưới 2 cột, mỗi bảng kính kéo dọc chứa cả 5 / 3 thông số.
+   • Cách làm: .hero / .panel / .spec dùng display:contents để từng thông số trở thành thẻ riêng
+     trong lưới 12 cột của #v-monitor, rồi sắp thứ tự bằng `order` (không đổi DOM, không đổi dữ liệu).
+   ====================================================================================== */
+
+/* điện thoại nhỏ */
+
+/* máy tính bảng dọc / điện thoại ngang (600–999px): thẻ rộng hơn, nhiều cột hơn */
+
+/* ---------- 14. KILO ARM: thanh an toàn, thẻ hành động, trang kết quả ---------- */
+#phone .body{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;z-index:1}
+#phone .scroll{padding-bottom:24px}
+#phone .ibtn.wide{width:auto;padding:0 14px;font-size:12.5px;font-weight:600;text-decoration:none;white-space:nowrap}
+#safe{position:relative;z-index:2;flex:none;margin:6px 12px 8px}
+.safe-row{display:flex;align-items:center;gap:14px;padding:9px 10px 9px 18px;border-radius:20px;background:var(--glass-hi);border:1px solid var(--edge);box-shadow:var(--inset),var(--sh1)}
+.safe-row .kc-status{flex:1}
+.mode{flex:none;border-radius:999px;padding:5px 13px;font-size:12px;font-weight:700;background:var(--wait-bg);color:var(--wait-tx)}
+.mode[data-kind=sim]{background:var(--run-bg);color:var(--run-tx)}.mode[data-kind=locked]{background:var(--hold-bg);color:var(--hold-tx)}.mode[data-kind=real]{background:var(--no-bg);color:var(--no-tx)}
+#safe .kc-alert{margin-top:8px;font-size:14px}
+
+.none{color:var(--mut);font-weight:500;font-size:15px!important}
+
+.ovt .dotc{background:var(--no)}.ovt .dotc.wait{background:var(--hold-tx)}
+#phone .ov4{grid-template-columns:repeat(2,1fr)}
+.fi.stopped:before{background:var(--acc)}.item .ico.wait{background:var(--hold-bg);color:var(--hold-tx)}.fi.stopped .cause{color:var(--hold-tx)}
+#phone .big.wait{background:var(--hold-bg);color:var(--hold-tx)}
+.tag{display:inline-block;margin-left:7px;padding:1px 8px;border-radius:999px;background:var(--run-bg);color:var(--run-tx);font-size:11px;font-weight:600;vertical-align:1px}
+.tl li.skip .nd{background:var(--wait-bg)}.tl li.skip b{color:var(--mut)}.tl li.wait .nd{background:var(--acc)}
+@media(min-width:1000px){#safe{margin:6px 28px 8px}#phone .ov4{grid-template-columns:1fr}
+  
+  }
+@media(max-width:999px){
+  
+  .safe-row{flex-wrap:wrap;gap:8px 12px}.safe-row .kc-safe{flex:1 1 100%}.safe-row .kc-safe .kc-btn{flex:1;padding:0 8px;font-size:13.5px}
+  #phone .tabs{overflow-x:auto}#phone .ibtn.wide{font-size:11.5px;padding:0 11px}}
+
+#phone .ovt[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc-ring);background:var(--glass-hi)}
+@media(max-width:999px){#phone .tabs{scrollbar-width:none}#phone .tabs::-webkit-scrollbar{display:none}}
+@media(max-width:480px){#phone .tab{padding:8px 7px;font-size:11.5px}#phone .tab i{margin-left:3px;padding:1px 5px}}
+
+@media(max-width:480px){#safe .kc-alert{flex-direction:column;align-items:stretch;font-size:13px}}

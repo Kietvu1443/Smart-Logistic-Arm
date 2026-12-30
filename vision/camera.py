@@ -27,3 +27,6 @@ class WebcamCamera:
     def read(self):
         ok, frame = self.cap.read()
         return frame if ok else None
+
+    def close(self):
+        self.cap.release()

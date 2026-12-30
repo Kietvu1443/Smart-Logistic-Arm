@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>KILO ARM – Kiểm tra và phân loại kiện</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<style>
+:root{--navy:#0f3057;--blue:#1d5fd1;--green:#17a05d;--red:#d93a3a;--amber:#d99a00;--bg:#eef2f6;--card:#fff;--line:#e2e8f0;--tx:#1b2735;--mut:#6b7a8d;--ff:'Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font-family:var(--ff);color:var(--tx);background:#d9e1ea;display:flex;align-items:center;justify-content:center;font-size:14px}
+button,select{font:inherit}
+.phone{position:relative;width:100%;height:100%;background:var(--bg);display:flex;flex-direction:column;overflow:hidden}
+@media(min-width:520px){.phone{width:392px;height:min(840px,96vh);border-radius:38px;border:9px solid #14202e;box-shadow:0 24px 60px rgba(15,48,87,.28)}}
+.top{background:var(--navy);color:#fff;padding:calc(10px + env(safe-area-inset-top,0px)) 14px 0}
+.brand{display:flex;align-items:center;gap:10px;padding-bottom:10px}
+.brand svg{flex:none}
+.brand b{font-size:13px;letter-spacing:.3px;line-height:1.2}
+.brand small{display:block;font-weight:400;opacity:.7;font-size:11px;margin-top:2px}
+.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:none;background:none;border:0;color:#b9c9de;padding:9px 12px;font-weight:500;font-size:13px;border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}
+.tab.on{color:#fff;border-color:#5fd49a;font-weight:600}
+.tab i{font-style:normal;background:rgba(255,255,255,.16);border-radius:9px;padding:1px 7px;margin-left:5px;font-size:11px}
+.scroll{flex:1;overflow-y:auto;padding:12px 12px 20px}
+.view{display:none}.view.on{display:block}
+.card{background:var(--card);border-radius:14px;box-shadow:0 1px 3px rgba(15,48,87,.08),0 4px 14px rgba(15,48,87,.05);padding:12px;margin-bottom:12px}
+
+.chip{display:inline-block;border-radius:20px;padding:3px 10px;font-size:12px;font-weight:600;white-space:nowrap}
+.c-ok{background:#e3f6ec;color:#0f7d47}.c-no{background:#fde8e8;color:#b32626}.c-run{background:#e2edff;color:#1648a8}.c-wait{background:#eef1f5;color:#6b7a8d}.c-hold{background:#fff4d6;color:#8a6200}
+
+@keyframes blink{50%{opacity:.25}}
+
+.ic{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+.btns{display:grid;grid-template-columns:repeat(6,1fr);gap:7px;margin-bottom:12px}
+.btn{grid-column:span 2;border:0;border-radius:11px;padding:11px 4px;font-weight:600;font-size:13px;cursor:pointer;background:#fff;color:var(--navy);box-shadow:inset 0 0 0 1.5px var(--line);transition:transform .1s}
+.btn:active{transform:scale(.97)}
+.btn.p{background:var(--blue);color:#fff;box-shadow:none}
+.btn.g{background:var(--green);color:#fff;box-shadow:none}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn:focus-visible,.tab:focus-visible,.item:focus-visible,select:focus-visible{outline:3px solid #7fb0ff;outline-offset:1px}
+.sel{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:12px;color:var(--mut)}
+select{flex:1;border:1.5px solid var(--line);border-radius:10px;padding:8px;background:#fff;color:var(--tx)}
+h3{font-size:13px;margin-bottom:8px;color:var(--navy)}
+.row{display:grid;grid-template-columns:78px 1fr auto;gap:8px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row b{font-size:12.5px}.row span{font-size:12.5px;color:#46566a}
+.row.cur{background:#f3f8ff;margin:0 -12px;padding:9px 12px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;text-align:left;background:#fff;border:0;border-radius:12px;padding:12px;margin-bottom:8px;box-shadow:0 1px 3px rgba(15,48,87,.08);cursor:pointer}
+.item small{display:block;color:var(--mut);margin-top:2px}
+.empty{text-align:center;color:var(--mut);padding:30px 10px}
+.modal{position:absolute;inset:0;background:rgba(8,20,36,.55);display:none;align-items:flex-end;z-index:5}
+.modal.on{display:flex}
+.sheet{background:#fff;width:100%;border-radius:22px 22px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));animation:up .3s}
+@keyframes up{from{transform:translateY(40px);opacity:0}}
+.big{display:flex;align-items:center;gap:12px;border-radius:14px;padding:14px;margin-bottom:12px}
+.big.ok{background:#e3f6ec;color:#0f7d47}.big.no{background:#fde8e8;color:#b32626}
+.big svg{flex:none}.big b{font-size:20px;display:block}.big span{font-size:12px}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:7px 8px;font-size:13px;margin-bottom:12px}
+.kv dt{color:var(--mut)}.kv dd{font-weight:600}
+.why{background:#fff4f4;border-left:4px solid var(--red);padding:9px 11px;border-radius:8px;margin-bottom:12px;font-size:13px}
+.sheet .acts{display:grid;gap:8px}
+.toast{position:absolute;left:14px;right:14px;top:calc(10px + env(safe-area-inset-top,0px));background:#14202e;color:#fff;border-radius:12px;padding:11px 14px;font-size:13px;opacity:0;transform:translateY(-14px);transition:.3s;pointer-events:none;z-index:6}
+.toast.on{opacity:1;transform:none}
+.toast.ok{background:#0f7d47;box-shadow:0 8px 20px rgba(23,160,93,.35)}
+.toast.err{background:#b32626;box-shadow:0 8px 20px rgba(179,38,38,.35)}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;animation-iteration-count:1!important}}
+</style>
+<style id="theme">
+:root{--bg:#eceef0;--ink:#1b1d22;--glass:rgba(255,255,255,.74);--sh:0 1px 2px rgba(20,24,32,.04),0 10px 28px rgba(20,24,32,.08)}
+body{background:radial-gradient(circle at 30% 15%,#f6f7f8,#d3d8de)}
+.phone{background:linear-gradient(180deg,#f4f5f6 0%,#e3e6e9 100%)}
+@media(min-width:520px){.phone{border-color:#1b1d22;box-shadow:0 30px 70px rgba(20,24,32,.28)}}
+.top{background:transparent;color:var(--ink);padding-bottom:6px}
+.brand b{letter-spacing:.14em;font-size:12px;font-weight:700}
+.brand small{opacity:.5;letter-spacing:0;font-weight:500;font-size:11px}
+.tabs{background:var(--glass);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-radius:999px;padding:4px;gap:2px;box-shadow:var(--sh)}
+.tab{color:#5b616b;border:0;border-radius:999px;padding:8px 12px;font-size:12.5px;transition:background .25s,color .25s}
+.tab.on{background:var(--ink);color:#fff}
+.tab i{background:rgba(120,125,135,.18)}.tab.on i{background:rgba(255,255,255,.22)}
+.card{background:var(--glass);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border-radius:22px;box-shadow:var(--sh);border:1px solid rgba(255,255,255,.75);padding:14px}
+
+h3{color:var(--ink);font-size:14px;font-weight:600;margin-bottom:6px}
+
+.row{border-top:0;padding:10px 0}
+.row.cur{background:rgba(29,95,209,.07);border-radius:12px;margin:0 -8px;padding:10px 8px}
+.item{background:var(--glass);box-shadow:var(--sh);border-radius:18px;padding:13px 14px}
+.search{display:flex;align-items:center;gap:8px;background:var(--glass);border-radius:999px;box-shadow:var(--sh);padding:0 14px;margin-bottom:12px;color:var(--mut)}
+.search:focus-within{box-shadow:var(--sh),0 0 0 2px rgba(239,159,39,.55)}
+.search input{flex:1;min-width:0;border:0;background:none;padding:12px 0;font:inherit;color:var(--tx);outline:none}
+.sheet{border-radius:28px 28px 0 0}
+.btn{border-radius:14px}
+</style>
+<style id="theme2">
+
+.row{padding:11px 0}
+.chip .ic{width:12px;height:12px;stroke-width:3;margin-right:4px;vertical-align:-2px}
+.chip.c-run .ic{animation:spin 1.2s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style>
+<style id="theme3">
+.phone:before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 18% 34%,rgba(239,159,39,.26),transparent 38%),radial-gradient(circle at 88% 52%,rgba(29,95,209,.18),transparent 42%),radial-gradient(circle at 42% 88%,rgba(23,160,93,.16),transparent 40%)}
+.top,.scroll{position:relative;z-index:1}
+
+.card{border:1px solid rgba(255,255,255,.8);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 2px 4px rgba(20,24,32,.04),0 18px 40px rgba(20,24,32,.1)}
+</style>
+<style id="theme4">
+/* Hệ thống kính mờ dùng chung cho cả 3 trạng thái (chưa làm / đã xong / hiện tại): chỉ khác kích thước, độ nổi, màu nhấn */
+
+</style>
+<meta name="theme-color" content="#eceff2" id="mTheme">
+<script>try{var t=localStorage.getItem('pqc-theme');if(t==='dark'||t==='light')document.documentElement.dataset.theme=t}catch(e){}</script>
+<link rel="stylesheet" href="assets/ui/tokens.css">
+<link rel="stylesheet" href="assets/ui/nexa.css">
+<link rel="stylesheet" href="assets/control/control.css">
+<link rel="stylesheet" href="assets/control/monitor.css">
+</head>
+<body>
+<div class="phone" id="phone">
+  <p class="simband" id="simBand" role="note" hidden><b>MÔ PHỎNG</b> Bo mạch, kiện hàng và camera đều là ảo. Không có gì thật chuyển động.</p>
+  <header class="top">
+    <div class="brand">
+      <svg width="34" height="34" viewBox="0 0 34 34"><rect width="34" height="34" rx="10" fill="#1b1d22"/><path d="M17 6l9 4.5v9L17 24l-9-4.5v-9z" fill="#17a05d"/><path d="M8 10.5L17 15l9-4.5M17 15v9" stroke="#fff" stroke-width="1.6" fill="none"/><path d="M12 27h10" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+      <b>KILO ARM<small>Kiểm tra và phân loại kiện hàng</small></b>
+    </div>
+    <div class="tools">
+      <button class="ibtn" id="bTheme" aria-label="Chuyển giao diện sáng / tối" aria-pressed="false"><svg class="ic sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg><svg class="ic moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z"/></svg></button>
+      <a class="ibtn wide" href="/" title="Mở giao diện điều khiển đầy đủ">Giao diện kỹ thuật</a>
+    </div>
+    <nav class="tabs" id="tabs" role="tablist"><span class="tab-ind" id="tInd"></span>
+      <button class="tab on" role="tab" data-v="monitor">Giám sát</button>
+      <button class="tab" role="tab" data-v="pass">Hàng đạt<i id="nPass">–</i></button>
+      <button class="tab" role="tab" data-v="fail">Hàng không đạt<i id="nFail">–</i></button>
+      <button class="tab" role="tab" data-v="control">Điều khiển</button>
+    </nav>
+  </header>
+  <div id="safe"></div>
+
+  <div class="body" id="body">
+  <main class="scroll">
+    <section class="view on" id="v-monitor">
+      <ol class="m-steps" id="mSteps" aria-label="Các công đoạn"></ol>
+      <div class="m-side"><div class="act" id="act" aria-live="polite"></div><div class="m-sim" id="mSim" hidden></div></div>
+      <figure class="m-cam"><div class="m-view" id="mView"></div><figcaption id="mCap"></figcaption></figure>
+      <div class="m-arm kc-stage" id="mArm"></div>
+      <dl class="m-facts" id="mFacts"></dl>
+      <div class="m-last"><h3>Kết quả gần đây</h3><div id="mLast"></div></div>
+    </section>
+    <section class="view" id="v-pass">
+      <header class="phead">
+        <div class="ptitle"><h2>Hàng đạt</h2><p>Kiện đúng khối lượng, đã được gắp và thả vào bãi. Không có cảm biến kiểm tra kiện đã nằm hẳn trong bãi.</p></div>
+        <div class="ov">
+          <div class="ovi"><small>Tổng hàng đạt</small><b data-ov="total">–</b></div>
+          <div class="ovi"><small>Hôm nay</small><b data-ov="today">–</b></div>
+          <div class="ovi"><small>Đang hiển thị</small><b data-ov="shown">–</b></div>
+        </div>
+      </header>
+      <div class="fbar"><label class="search"><svg class="ic" viewBox="0 0 24 24" style="width:17px;height:17px"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input id="q-pass" type="search" placeholder="Tìm theo mã trên nhãn" autocomplete="off" aria-label="Tìm theo mã"></label><div class="seg" role="group" aria-label="Khoảng thời gian"><button type="button" data-r="today">Hôm nay</button><button type="button" data-r="7">7 ngày</button><button type="button" data-r="30">30 ngày</button><button type="button" data-r="all">Tất cả</button></div></div>
+      <div class="list" id="l-pass"></div>
+    </section>
+    <section class="view" id="v-fail">
+      <div class="fgrid">
+        <aside class="fside">
+          <header class="phead">
+            <div class="ptitle"><h2>Hàng không đạt</h2><p>Kiện bị trả lại, kèm lý do. Lần chạy bị dừng giữa chừng nằm riêng ở Chưa hoàn tất và không tính là hàng lỗi.</p></div>
+            <div class="ov4">
+              <button class="ovt" type="button" data-p="fail"><span class="dotc"></span><small>Không đạt, đã trả</small><b data-ov="fail">–</b></button>
+              <button class="ovt" type="button" data-p="stopped"><span class="dotc wait"></span><small>Chưa hoàn tất</small><b data-ov="stopped">–</b></button>
+            </div>
+          </header>
+          <div class="fbar"><label class="search"><svg class="ic" viewBox="0 0 24 24" style="width:17px;height:17px"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input id="q-fail" type="search" placeholder="Tìm theo mã trên nhãn" autocomplete="off" aria-label="Tìm theo mã"></label><div class="seg" role="group" aria-label="Khoảng thời gian"><button type="button" data-r="today">Hôm nay</button><button type="button" data-r="7">7 ngày</button><button type="button" data-r="30">30 ngày</button><button type="button" data-r="all">Tất cả</button></div></div>
+        </aside>
+        <div class="list" id="l-fail"></div>
+      </div>
+    </section>
+    <section class="view" id="v-control" aria-label="Điều khiển tay máy"><div id="kc"></div></section>
+  </main>
+  <div class="modal" id="modal" role="dialog" aria-modal="true" aria-hidden="true"><div class="sheet" id="sheet"></div></div>
+  </div>
+</div>
+
+<script src="assets/vendor/three.min.js"></script>
+<!-- Thiếu một file thì trang trắng và không có nút DỪNG, nên tự tải lại. -->
+<script type="module" src="assets/control/main.js" onerror="setTimeout(() => location.reload(), 1000)"></script>
+</body>
+</html>

@@ -1,0 +1,1489 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARM-6</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --bg: #090d14; --bar: #0e1520; --surface: #131c29; --raised: #192434; --input: #0b1018;
+  --border: #1e2a3b; --border-strong: #3a4d69; --text: #e2e8f0; --muted: #a3b1c6;
+  --accent: #38bdf8; --green: #22c55e; --amber: #f59e0b; --red: #ef4444;
+}
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--bg); color: var(--text); font: 17px/1.45 "Segoe UI", system-ui, sans-serif; padding-top: 72px; }
+button, select, input { font: inherit; color: inherit; }
+button, select, input[type=text], input[type=password], input[type=number] { min-height: 44px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--raised); padding: 0 18px; }
+select, input[type=text], input[type=password], input[type=number] { background: var(--input); padding: 0 10px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: .4; cursor: default; border-color: var(--border-strong); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.main { min-height: 68px; padding: 0 40px; font-size: 23px; font-weight: 700; color: #fff; background: #0369a1; border: 2px solid #0ea5e9; border-radius: 12px; }
+#arms button:disabled { opacity: 1; background: #0369a1; border-color: #fff; font-weight: 700; }
+.main:not(:disabled):hover { background: #0284c7; border-color: #fff; }
+.main.stop, .main.stop:not(:disabled):hover { background: #b45309; border-color: var(--amber); }
+[hidden] { display: none !important; }
+
+header { position: fixed; inset: 0 0 auto; z-index: 20; height: 72px; display: flex; align-items: center; gap: 18px; padding: 0 20px; background: var(--bar); border-bottom: 1px solid var(--border-strong); }
+header b { font-size: 19px; }
+#status { flex: 1; display: flex; align-items: center; gap: 10px; font-weight: 600; line-height: 1.25; }
+#status::before { content: ""; width: 16px; height: 16px; flex: none; border-radius: 50%; background: var(--amber); }
+#status[data-kind=ok]::before { background: var(--green); }
+#status[data-kind=error]::before { background: var(--red); }
+#cut { min-height: 52px; padding: 0 28px; background: #b91c1c; border: 2px solid var(--red); color: #fff; font-size: 18px; font-weight: 700; }
+#cut:hover { background: #dc2626; border-color: #fff; }
+
+#alert { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 10px 20px; background: #451a1a; color: #fecaca; font-weight: 600; }
+#screen > section { max-width: 1180px; margin: 0 auto; padding: 24px 24px 36px; }
+h1 { font-size: 30px; line-height: 1.25; }
+h2 { font-size: 20px; margin-bottom: 10px; }
+p { max-width: 62ch; }
+.muted { color: var(--muted); }
+.warn { color: #fcd34d; font-weight: 600; }
+.center { min-height: calc(100vh - 140px); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26px; text-align: center; }
+.split { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 40px; align-items: center; }
+.stack { display: flex; flex-direction: column; align-items: flex-start; gap: 18px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+.corner { position: fixed; right: 20px; bottom: 14px; min-height: 40px; background: none; border-color: transparent; color: var(--muted); }
+
+.arm { width: 100%; display: block; }
+.arm .limb { stroke: #4b5f7d; stroke-width: 24; stroke-linecap: round; fill: none; }
+.arm .thin { stroke-width: 11; }
+.arm rect { fill: #4b5f7d; }
+.arm circle { fill: #0b1018; stroke: #8ea3c2; stroke-width: 5; }
+.arm text { fill: var(--muted); font-size: 16px; font-weight: 600; }
+.arm .on .limb { stroke: var(--accent); }
+.arm .on rect { fill: var(--accent); }
+.arm .on circle { stroke: #fff; }
+.arm .on text { fill: #fff; font-size: 19px; }
+.arm.pick g { cursor: pointer; }
+.arm.pick g:hover .limb { stroke: var(--accent); }
+.arm.pick g:hover rect { fill: var(--accent); }
+
+.dots { display: flex; gap: 8px; }
+.dots i { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--border-strong); }
+.dots i.done { background: var(--green); border-color: var(--green); }
+.dots i.now { border-color: var(--accent); box-shadow: 0 0 0 3px #0c4a6e; }
+.nudge { display: grid; grid-template-columns: 84px 84px 110px 84px 84px; gap: 10px; align-items: center; }
+.nudge button { min-height: 72px; padding: 0; font-size: 25px; touch-action: none; user-select: none; }
+.nudge b { text-align: center; font-size: 34px; font-variant-numeric: tabular-nums; }
+
+.seq { display: grid; grid-template-columns: 1fr auto; gap: 16px; align-items: center; width: min(640px, 100%); }
+.seq select { min-height: 68px; font-size: 20px; }
+#tiles { display: flex; justify-content: center; gap: 14px; width: 100%; }
+#tiles:empty { display: none; }
+#tiles button { flex: 0 1 calc(25% - 11px); min-height: 130px; font-size: 21px; font-weight: 600; background: var(--surface); }
+
+.teach { display: grid; grid-template-columns: 1fr 390px; gap: 22px; align-items: start; }
+.joint { display: grid; grid-template-columns: 78px 50px 50px minmax(90px, 1fr) 54px 50px 50px 76px; gap: 8px; align-items: center; min-height: 54px; }
+.joint button { padding: 0; touch-action: none; user-select: none; }
+.joint b { text-align: right; font-variant-numeric: tabular-nums; }
+.joint input[type=range] { width: 100%; min-height: 40px; accent-color: var(--accent); }
+.joint label { display: flex; align-items: center; gap: 5px; }
+.steps { list-style: none; padding: 0; margin: 10px 0 14px; max-height: 560px; overflow: auto; }
+.steps li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.steps li.now { background: #0c4a6e; }
+.steps span { flex: 1 0 100%; }
+.steps small { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: 8px; }
+.angles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+.angles input { width: 100%; }
+.steps button { min-height: 38px; padding: 0 9px; }
+
+#adv .card { margin-top: 16px; }
+#adv input[type=number] { width: 84px; }
+#adv td, #adv th { padding: 4px 8px 4px 0; text-align: left; font-size: 15px; }
+#adv th { color: var(--muted); font-weight: 400; }
+#adv .wide { overflow-x: auto; }
+input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); }
+input[type=range] { accent-color: var(--accent); }
+pre { height: 220px; overflow: auto; background: var(--input); border-radius: 8px; padding: 10px; font: 13px/1.5 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; }
+progress { width: min(520px, 100%); height: 22px; accent-color: var(--accent); }
+
+.view { position: relative; aspect-ratio: 16 / 9; width: 100%; background: var(--input); border: 1px solid var(--border-strong); border-radius: 12px; overflow: hidden; display: grid; place-items: center; }
+.view canvas { position: absolute; width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); }
+#scan { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 32px; align-items: center; }
+#orderCard { width: min(640px, 100%); border-width: 2px; text-align: left; display: grid; gap: 14px; }
+#orderCard[data-kind=ok] { border-color: var(--green); }
+#orderCard[data-kind=warn] { border-color: var(--amber); }
+#orderCard[data-kind=error] { border-color: var(--red); }
+#orderRows { display: grid; grid-template-columns: max-content 1fr; gap: 8px 22px; font-size: 20px; }
+#orderRows dt { color: var(--muted); }
+#orderRows dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+#grams { font-size: 128px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--amber); }
+#grams[data-kind=ok] { color: var(--green); }
+.field { display: grid; gap: 6px; width: min(460px, 100%); text-align: left; }
+.field input { min-height: 56px; font-size: 20px; }
+
+/* Luồng tự động */
+#screen > #auto, #screen > #flowset { max-width: 1400px; }
+.mode { padding: 8px 14px; border-radius: 8px; font-weight: 700; margin-bottom: 14px; background: #0c4a6e; max-width: none; }
+.mode[data-kind=locked] { background: #451a1a; color: #fecaca; }
+.mode[data-kind=real] { background: #b45309; color: #fff; }
+.auto { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 24px; align-items: start; }
+.view.plain canvas { transform: none; }
+.cams { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.camName { margin: 0 0 6px; }
+.view .muted { z-index: 1; text-align: center; padding: 0 20px; }
+#seen { margin-top: 10px; min-height: 52px; max-width: none; }
+#flowAsk { border-width: 2px; border-color: var(--accent); display: grid; gap: 14px; }
+#flowAsk[data-kind=error] { border-color: var(--amber); }
+#flowAskText { font-size: 20px; font-weight: 600; }
+#flowAsk input { width: 100%; }
+#damaged { background: #7c2d12; border-color: var(--amber); font-weight: 700; min-height: 56px; }
+dl.info { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; }
+dl.info dt { color: var(--muted); }
+dl.info dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+#auto ul, #flowset ul { padding-left: 20px; }
+#auto table, #flowset table { width: 100%; border-collapse: collapse; font-size: 15px; }
+#auto td, #auto th, #flowset td, #flowset th { padding: 6px 10px 6px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+#auto th, #flowset th { color: var(--muted); font-weight: 400; }
+#flowset .card { margin-top: 16px; }
+#flowset input[type=number] { width: 88px; }
+#flowset td select { width: 100%; min-width: 130px; }
+#zoneView { touch-action: none; cursor: crosshair; }
+.lamp { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.lamp::before { content: ""; width: 18px; height: 18px; border-radius: 50%; background: var(--green); }
+.lamp.seen::before { background: var(--red); }
+#simBand { margin: 0; padding: 6px 16px; background: #f5a524; color: #1b1d22; text-align: center; font-size: 14px; }
+#simBand b { letter-spacing: .06em; margin-right: 6px; }
+#flowBar { position: sticky; bottom: 0; margin-top: 16px; padding: 12px 0; background: var(--bg); }
+/* Hộp hỏi nằm dưới thanh trên cùng, nên nút cắt xung luôn bấm được. */
+#overlay { position: fixed; inset: 72px 0 0; z-index: 10; background: rgba(4, 7, 12, .82); display: grid; place-items: center; overflow: auto; }
+#overlay > div { width: min(560px, 94vw); background: var(--raised); border: 1px solid var(--border-strong); border-radius: 14px; padding: 24px; }
+#overlay p { margin: 6px 0 18px; }
+#overlay .row { justify-content: flex-end; }
+#overlay .main { min-height: 54px; padding: 0 24px; font-size: 18px; }
+@media (max-width: 900px) { .split, .teach, #scan, .auto { grid-template-columns: 1fr; } .split .arm { max-width: 300px; } .nudge { grid-template-columns: 58px 58px 84px 58px 58px; } }
+</style>
+</head>
+<body>
+<p id="simBand" role="note" hidden><b>MÔ PHỎNG</b> Bo mạch, kiện hàng và camera đều là ảo. Không có gì thật chuyển động.</p>
+<header>
+  <b>ARM-6</b>
+  <nav class="row" id="arms"><button data-arm="1">Tay 1</button><button data-arm="2">Tay 2</button></nav>
+  <div id="status" role="status"></div>
+  <button id="hold">DỪNG (giữ vị trí)</button>
+  <button id="cut">CẮT XUNG (tay sẽ rơi)</button>
+</header>
+
+<div id="page">
+<div id="alert" role="alert"><span id="alertText"></span><button id="alertFix"></button></div>
+<p class="warn" id="powerWarn" hidden>Nguồn servo vừa bị ngắt? Bấm CẮT XUNG trước khi bật nguồn lại, nếu không các khớp sẽ giật mạnh về góc cũ.</p>
+<div id="screen">
+
+<section id="start" class="center">
+  <h1 id="startTitle"></h1>
+  <button class="main" id="startGo"></button>
+  <button id="startSafe"></button>
+  <div class="row" id="startTiles"></div>
+</section>
+
+<section id="missing" class="center">
+  <h1 id="missingTitle">Không thấy mạch servo của tay 2</h1>
+  <p id="missingOld">Phần mềm đang nằm trên bo mạch chưa điều khiển được tay 2 loại 6 trục. Cần cài bản 2.8. Tay 1 vẫn dùng bình thường.</p>
+  <p id="missingWire">Kiểm tra dây SDA vào GPIO10, SCL vào GPIO11, VCC vào 3V3 và GND chung. Tay 1 vẫn dùng bình thường.</p>
+  <button class="main" id="missingFind">Tìm lại</button>
+</section>
+
+<section id="intro" class="split">
+  <div class="art"></div>
+  <div class="stack">
+    <h1 id="introTitle"></h1>
+    <p class="warn" id="introLock"></p>
+    <p id="introPlace">Đặt tay máy gần giống hình, và không để ai trong tầm với. Bật công tắc nguồn servo, để tay gần công tắc đó.</p>
+    <p class="warn" id="introJump">Tay 2 chưa có Home, nên khi bật lần đầu mỗi khớp sẽ giật tới góc ghi ở ô số của khớp đó. Hãy đưa khớp về gần tư thế đó trước.</p>
+    <p class="muted" id="introTime">Mỗi khớp mất một đến hai phút. Có thể dừng giữa chừng rồi làm tiếp sau.</p>
+    <p id="introNums"></p>
+    <p class="warn" id="introNumsWarn">Giới hạn 0–180 (Xoay 0–270) là CHƯA ĐO: đừng kéo tới chỗ khớp gồng. Lưu không làm khớp nào chạy. Sau đó khi bật, từng khớp giật về Home, nên đỡ tay và đưa về gần tư thế đó trước.</p>
+    <div class="row"><button class="main" id="introUse">Dùng số đã chỉnh trên DevKit</button></div>
+    <button class="main" id="introGo"></button>
+    <div class="row"><button id="introSkip">Bỏ qua cài đặt</button></div>
+  </div>
+</section>
+
+<section id="setup" class="split">
+  <div class="art" id="setupArt"></div>
+  <div class="stack">
+    <div class="dots" id="dots"></div>
+    <h1 id="setupTitle"></h1>
+    <p id="setupText"></p>
+    <p class="warn" id="setupWarn"></p>
+    <div class="nudge" id="setupNudge">
+      <button data-d="-3" aria-label="Bước lớn sang trái">◀◀</button><button data-d="-1" aria-label="Bước nhỏ sang trái">◀</button>
+      <b id="setupAngle"></b>
+      <button data-d="1" aria-label="Bước nhỏ sang phải">▶</button><button data-d="3" aria-label="Bước lớn sang phải">▶▶</button>
+    </div>
+    <label id="setupAsk"><span id="setupAskText"></span> <input id="setupNumber" type="number" step="1"></label>
+    <button id="setupExtend">Nới thêm 1°</button>
+    <button id="setupFlip">Ngược chiều với mô tả</button>
+    <button class="main" id="setupGo"></button>
+    <div class="row">
+      <button id="wrongJoint">Sai khớp</button>
+      <button id="noMotion">Không có gì chuyển động</button>
+      <button id="setupLeave">Thoát, làm sau</button>
+      <button id="setupSkip">Bỏ qua cài đặt</button>
+    </div>
+  </div>
+</section>
+
+<section id="off" class="center">
+  <h1 id="offTitle"></h1>
+  <p class="muted" id="offText"></p>
+  <button class="main" id="offGo">Bật lại</button>
+</section>
+
+<section id="ask" class="split">
+  <div class="art"></div>
+  <div class="stack">
+    <h1>Bạn đang đỡ tay máy, và nó nằm gần tư thế nghỉ?</h1>
+    <p class="warn">Bo mạch không biết góc thật của các khớp. Ngay khi bật, mỗi khớp sẽ giật về góc Home. Lấy tay đỡ tay máy, đưa nó về gần tư thế nghỉ, và không để ai trong tầm với.</p>
+    <p id="askHome"></p>
+    <p class="warn" id="askWarn">Lần trước tay máy không được tắt ở tư thế nghỉ, nên có thể giật khi bật. Hãy đỡ và đưa tay máy về gần giống hình trước.</p>
+    <p class="muted" id="askNote">Công tắc nguồn servo phải đang bật. Các khớp sẽ được bật lần lượt.</p>
+    <div class="row"><button class="main" id="askYes">Đang đỡ, bật tay máy</button><button id="askNo">Chưa</button></div>
+  </div>
+</section>
+
+<section id="park" class="center">
+  <h1 id="parkTitle"></h1>
+  <p class="muted" id="parkText"></p>
+  <div class="row"><button class="main" id="parkGo"></button><button id="parkNo">Chưa</button></div>
+</section>
+
+<section id="ready" class="center">
+  <h1 id="readyTitle"></h1>
+  <div class="seq" id="readySeq">
+    <select id="seqPick" aria-label="Chọn bài"></select>
+    <button class="main" id="run"></button>
+  </div>
+  <button class="main" id="firstTeach">Dạy tay máy</button>
+  <div class="row">
+    <button id="goTeach">Dạy tay máy</button><button id="home">Về Home</button><button id="goBelt">Băng tải</button><button id="powerOff">Tắt tay máy (cắt xung)</button>
+  </div>
+  <div id="tiles"></div>
+</section>
+
+<section id="teach">
+  <div class="row" style="margin-bottom:14px">
+    <select id="teachPick" aria-label="Chọn bài"></select>
+    <button id="seqNew">Bài mới</button><button id="seqImport">Nạp kịch bản</button><input type="file" id="seqFile" accept=".json" hidden><button id="seqRename">Đổi tên</button><button id="seqDelete">Xóa bài</button>
+  </div>
+  <div class="teach">
+    <div class="card">
+      <div id="joints"></div>
+      <div class="row" style="margin-top:16px">
+        <button class="main" id="stepSave"></button>
+        <button id="gripOpen">Mở kẹp</button><button id="gripClose">Đóng kẹp</button>
+      </div>
+      <div class="row" style="margin-top:16px">
+        <button id="teachHome">Về Home</button><button id="homeSet">Đặt làm Home</button>
+      </div>
+      <div class="row" id="gripRange" style="margin-top:16px">
+        <label>Góc mở <input type="number" id="gripOpenAt" min="0" max="270" style="width:84px"></label>
+        <label>Góc đóng <input type="number" id="gripCloseAt" min="0" max="270" style="width:84px"></label>
+        <button id="gripSave">Lưu góc kẹp</button>
+      </div>
+      <p class="muted">Thanh trượt Kẹp chạy giữa hai góc này. Nới mỗi lần vài độ, dừng khi kẹp kêu hoặc gồng.</p>
+    </div>
+    <div class="card">
+      <h2>Các bước</h2>
+      <p class="warn" id="draftNote">Bài NHÁP từ tay trắng, chưa kiểm tra trên tay này. Chỉ đi thử từng bước bằng nút Đi tới, không có hộp.</p>
+      <p class="muted" id="noSteps">Đưa tay máy tới vị trí đầu tiên, rồi bấm Lưu bước này.</p>
+      <ol class="steps" id="steps"></ol>
+      <div class="row"><button id="tryRun">Chạy thử</button><button id="draftOk">Bỏ nhãn nháp</button><button id="teachDone">Xong</button></div>
+    </div>
+  </div>
+</section>
+
+<section id="scan">
+  <div class="view"><span class="muted" id="cameraWait"></span><canvas id="camera" width="960" height="540" role="img" aria-label="Hình từ camera" hidden></canvas></div>
+  <div class="stack">
+    <h1 id="scanTitle"></h1>
+    <p id="scanHint"></p>
+    <button class="main" id="scanRetry">Thử lại</button>
+    <div class="row"><button id="scanType">Nhập mã bằng tay</button><button id="scanBack">Quay lại</button></div>
+  </div>
+</section>
+
+<section id="order" class="center">
+  <h1 id="orderTitle"></h1>
+  <div class="card" id="orderCard"><dl id="orderRows"></dl><p id="orderNote"></p></div>
+  <div class="row" id="orderAssign"><span id="assignTitle"></span><button data-place="HN">HN</button><button data-place="HCM">HCM</button><button data-place="DN">DN</button></div>
+  <label class="field" id="codeField">Mã trên nhãn<input type="text" id="orderCode" maxlength="200" autocomplete="off" spellcheck="false" placeholder="P001|HN hoặc PKG-0123456789AB"></label>
+  <div id="loginFields" class="field">
+    <label class="field">Tên đăng nhập<input type="text" id="loginName" autocomplete="username" spellcheck="false"></label>
+    <label class="field">Mật khẩu<input type="password" id="loginPass" autocomplete="current-password"></label>
+  </div>
+  <button class="main" id="orderGo"></button>
+  <div class="row"><button id="orderType">Nhập mã khác</button><button id="orderBack">Quay lại</button></div>
+</section>
+
+<section id="scale" class="center">
+  <p class="warn" id="scaleFake">Cân giả để tập. Đây không phải số thật.</p>
+  <div id="grams"></div>
+  <h1 id="scaleTitle"></h1>
+  <p id="scaleHint"></p>
+  <button class="main" id="scaleGo"></button>
+  <div class="row"><button id="scaleAgain">Đặt lại về 0</button><button class="back">Quay lại</button></div>
+</section>
+
+<section id="belt" class="center">
+  <h1 id="beltTitle"></h1>
+  <button class="main" id="beltGo"></button>
+  <button class="main" id="beltIr2">Chạy tới IR 2 rồi tự dừng</button>
+  <div class="row">
+    <label for="beltSpeed">Tốc độ</label><input type="range" id="beltSpeed" min="0" max="100" step="5"><b id="beltPct"></b>
+    <button id="beltDir"></button>
+  </div>
+  <p class="muted" id="beltInfo"></p>
+  <button class="back">Quay lại</button>
+</section>
+
+<section id="auto">
+  <p class="mode" id="flowMode"></p>
+  <div class="auto">
+    <div>
+      <div class="cams">
+        <div>
+          <p class="camName">Camera YOLO (chỗ gắp) <b class="warn" id="yoloOld" hidden>ảnh cũ</b></p>
+          <div class="view plain"><span class="muted" id="yoloWait"></span><canvas id="yoloView" width="960" height="540" role="img" aria-label="Hình từ camera YOLO ở chỗ gắp"></canvas></div>
+        </div>
+        <div>
+          <p class="camName">Camera QR (đọc nhãn) <b class="warn" id="qrOld" hidden>ảnh cũ</b></p>
+          <div class="view plain"><span class="muted" id="qrWait">Chưa có hình. Camera QR mở lúc quét.</span><canvas id="qrView" width="960" height="540" role="img" aria-label="Hình từ camera quét QR"></canvas></div>
+        </div>
+      </div>
+      <p id="seen" aria-live="polite"></p>
+      <p class="warn beltUnset" hidden>Chưa đặt 4 góc mặt băng, nên vật nằm ngoài băng vẫn có thể bị đếm là kiện. Mở Cài đặt luồng để đặt.</p>
+      <button id="yoloRetry">Mở lại camera YOLO</button>
+      <div class="card" id="simCard">
+        <h2>Kiện giả</h2>
+        <div class="row">
+          <label>Nặng (g) <input type="number" id="simGrams" value="100" min="1" max="5000" style="width:90px"></label>
+          <select id="simShape" aria-label="Hình dạng kiện giả"></select>
+          <label><input type="checkbox" id="simSlip"> Gắp trượt</label>
+        </div>
+        <div class="row" style="margin-top:10px"><button id="simPut">Đặt lên cân</button><button id="simMove">Chuyển sang băng</button><button id="simTake">Lấy kiện ra</button></div>
+      </div>
+    </div>
+    <div class="stack" style="align-items:stretch">
+      <h1 id="flowTitle"></h1>
+      <p id="flowNote"></p>
+      <div class="card" id="flowAsk"><p id="flowAskText"></p><input type="text" id="flowText" maxlength="200" autocomplete="off" spellcheck="false" aria-label="Mã trên nhãn" placeholder="Mã trên nhãn"><input type="number" id="flowGrams" min="1" max="5000" aria-label="Khối lượng đúng, gam" placeholder="Khối lượng đúng (g)"><div class="row" id="flowButtons"></div></div>
+      <div id="flowMissing"><h2>Còn thiếu trước khi chạy</h2><ul id="flowMissingList"></ul></div>
+      <button class="main" id="flowStart">Chạy 1 kiện</button>
+      <button id="flowUnlock">Mở khóa chế độ thật</button>
+      <button id="flowSafe2">Tay 2 đã tắt và an toàn</button>
+      <button id="damaged">Hộp hỏng</button>
+      <label class="row"><input type="checkbox" id="flowStep"> Chạy từng bước, chờ bấm Tiếp</label>
+      <dl class="info" id="flowInfo"></dl>
+      <div class="row"><button id="goFlowset">Cài đặt luồng</button><button class="back">Quay lại</button></div>
+    </div>
+  </div>
+  <div class="card" style="margin-top:20px"><h2>Kết quả gần đây</h2><table><thead><tr><th>Giờ</th><th>Kết quả</th><th>Cân được</th><th>Bãi</th><th>Zone băng, hình dạng</th><th>Lý do</th></tr></thead><tbody id="flowRows"></tbody></table></div>
+</section>
+
+<section id="flowset">
+  <div class="row"><h1>Cài đặt luồng</h1></div>
+  <div class="card">
+    <h2>Zone băng</h2>
+    <p class="muted">Kéo trên hình để vẽ một zone mới. Kéo các góc để chỉnh. Zone băng là chỗ kiện nằm khi được gắp, không phải Bãi thả.</p>
+    <p class="muted">Khung trắng là mặt băng tải: kéo 4 góc cho trùng mặt băng thật. Khung YOLO nằm ngoài mặt băng không được đếm. Dời camera thì phải đặt lại.</p>
+    <p class="warn beltUnset" hidden>Chưa đặt 4 góc mặt băng, nên vật nằm ngoài băng vẫn có thể bị đếm là kiện.</p>
+    <div class="auto" style="margin-top:12px">
+      <div><div class="view plain"><span class="muted" id="zoneWait"></span><canvas id="zoneView" width="960" height="540" role="img" aria-label="Hình camera YOLO để vẽ Zone băng"></canvas></div><p id="zoneSeen" style="margin-top:10px;max-width:none"></p><button id="zoneRetry">Mở lại camera YOLO</button></div>
+      <div class="stack"><button id="beltSet">Đặt 4 góc mặt băng</button><div id="zoneList" class="stack"></div>
+        <label>Băng chạy theo chiều <select id="fsAxis"><option value="x">ngang hình</option><option value="y">dọc hình</option></select></label>
+        <label>Hôm nay chỉ có một loại kiện <select id="fsOnly"><option value="">tắt, chọn theo hình YOLO</option><option value="vuong">hộp vuông</option><option value="doc">chữ nhật dọc băng</option><option value="ngang">chữ nhật ngang băng</option></select></label></div>
+    </div>
+  </div>
+  <div class="card"><h2>Bài gắp theo Zone băng và hình dạng</h2><table id="pickTable"></table></div>
+  <div class="card"><h2>Bài thả theo hình dạng và Bãi</h2><table id="dropTable"></table></div>
+  <div class="card"><h2>Bài bị từ chối</h2><p class="muted">Chương trình không tự sửa bài. Dạy lại ở màn Dạy tay máy.</p><ul id="refusedList"></ul></div>
+  <div class="card"><h2>Bãi theo khối lượng cân được</h2><div class="row" id="areaRows"></div></div>
+  <div class="card"><h2>Cảm biến IR</h2>
+    <div class="row"><span class="lamp" id="lamp1"></span><label>IR 1 có vật khi <select id="fsIr1"><option value="0">LOW</option><option value="1">HIGH</option></select></label></div>
+    <div class="row" style="margin-top:8px"><span class="lamp" id="lamp2"></span><label>IR 2 có vật khi <select id="fsIr2"><option value="0">LOW</option><option value="1">HIGH</option></select></label></div></div>
+  <div class="card"><h2>Ngưỡng và thời hạn</h2><div class="row" id="numberRows"></div>
+    <label class="row" style="margin-top:12px">Khi trả hàng <select id="fsReturn"><option value="person">dừng, người lấy kiện ra</option><option value="reverse">băng chạy lùi, rồi người lấy ra</option></select></label>
+    <p class="warn">Băng lùi đúng số giây đặt ở trên rồi dừng, không nhìn cảm biến. Đặt lâu thì kiện rơi khỏi đầu băng.</p></div>
+  <div class="row" id="flowBar"><button class="main" id="fsSave">Lưu cài đặt</button><button id="fsUndo">Bỏ thay đổi</button><button id="fsBack">Quay lại</button></div>
+</section>
+
+<section id="flash" class="center">
+  <h1>Đang cài phần mềm cho bo mạch</h1>
+  <progress id="flashBar" max="100" aria-label="Tiến độ"></progress>
+  <p id="flashNow" class="muted"></p>
+  <p class="muted">Đừng rút cáp USB. Giữ công tắc nguồn servo tắt.</p>
+</section>
+
+<section id="adv">
+  <div class="row"><h1 id="advTitle">Nâng cao</h1><button class="back">Quay lại</button></div>
+  <div class="card">
+    <h2>Tốc độ chạy bài</h2>
+    <div class="row">
+      <label for="speed">Tốc độ</label><input type="range" id="speed" min="25" max="100" step="5"><b id="speedText"></b>
+      <label for="pause">Nghỉ giữa các bước (ms, 0 là chạy liền)</label><input type="number" id="pause" min="0" max="3000" step="100">
+      <button id="prefsSave">Lưu</button>
+    </div>
+  </div>
+  <div class="card" id="cameraCard">
+    <h2>Camera quét QR</h2>
+    <p id="cameraNow"></p>
+    <div class="row" style="margin-top:10px" id="cameraPick"></div>
+    <div id="previewBox">
+      <div class="view" style="margin-top:14px"><span class="muted" id="previewWait"></span><canvas id="previewView" width="960" height="540" role="img" aria-label="Hình xem thử" hidden></canvas></div>
+      <div class="row" style="margin-top:10px"><button class="main" id="cameraSave"></button><button id="previewStop">Đóng hình</button></div>
+    </div>
+  </div>
+  <div class="card wide" id="calCard">
+    <h2>Từng khớp</h2>
+    <p class="muted">Đổi kênh, xung hoặc đảo chiều sẽ tắt tay máy, và khớp đó phải cài đặt lại.</p>
+    <table><thead><tr><th>Khớp</th><th>Kênh</th><th>Nhỏ nhất</th><th>Lớn nhất</th><th>Home</th><th>Xung min (µs)</th><th>Xung max (µs)</th><th>Đảo</th><th></th><th></th></tr></thead><tbody id="calRows"></tbody></table>
+  </div>
+  <div class="card" id="scaleCard">
+    <h2>Hiệu chỉnh cân</h2>
+    <p class="muted">Đặt cân về 0 ở màn Cân. Đặt lên một vật đã biết khối lượng, nên từ 500 g, chờ số đứng yên rồi nhập số gam.</p>
+    <p id="scaleNow"></p>
+    <div class="row" style="margin-top:10px"><label for="scaleGrams">Khối lượng thật (g)</label><input type="number" id="scaleGrams" min="1" max="9999"><button id="scaleCal">Hiệu chỉnh</button></div>
+  </div>
+  <div class="card" id="moveCard">
+    <h2>Chuyển tay 2 giữa hai máy tính</h2>
+    <p class="muted">Gồm kênh, giới hạn, Home, chiều, xung, các bài của tay 2 và số phiên bản phần mềm. Nhập chỉ đổi tay 2 và không làm tay nào chạy. Tay 2 phải đang tắt.</p>
+    <div class="row" style="margin-top:10px"><button id="arm2Out">Xuất tay 2</button><button id="arm2In">Nhập tay 2</button><input type="file" id="arm2File" accept=".json" hidden></div>
+  </div>
+  <div class="card">
+    <h2>Bo mạch</h2>
+    <p class="muted" id="boardInfo"></p>
+    <div class="row" style="margin-top:10px"><button id="flashGo">Cài phần mềm bo mạch</button><button id="disconnect">Ngắt kết nối</button></div>
+  </div>
+  <div class="card"><h2>Trạng thái thô</h2><p class="muted" id="raw" style="max-width:none;overflow-wrap:anywhere"></p></div>
+  <div class="card"><h2>Nhật ký</h2><pre id="log" tabindex="0" aria-label="Nhật ký"></pre></div>
+</section>
+</div>
+<button class="corner" id="goAdv">Nâng cao</button>
+</div>
+
+<div id="overlay" hidden><div role="alertdialog" aria-labelledby="boxTitle" aria-describedby="boxText">
+  <h2 id="boxTitle"></h2><p id="boxText"></p><div id="boxBody"></div><div class="row" id="boxButtons"></div>
+</div></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const ARM = location.search === "?arm=2" ? 2 : 1;  // mỗi tay một trang, nên đổi tay là tải lại
+const NAMES = ["Đế", "Vai", "Khuỷu", "Cổ tay", "Xoay", "Kẹp"];  // hai tay cùng loại
+const GRIP = NAMES.length - 1;
+const CAL_KEYS = ["min", "max", "home", "pmin", "pmax", "inv"];
+const FIX = { start: "Thử lại", flash: "Cài phần mềm", off: "Cắt lại", safe: `Tay ${3 - ARM} đã tắt và an toàn` };
+// Ô lớn ở màn Sẵn sàng (Quét QR, Tra đơn, Cân, Kiểm tra hộp). Chỉ thêm vào đây khi chức năng đã chạy được: {name, open}.
+const TILES = [{ name: "Quét QR", open: () => openScan() }, { name: "Tra đơn", open: () => openOrder() },
+  { name: "Cân", open: () => { view = "scale"; render(); } }];
+if (ARM === 1) TILES.unshift({ name: "Chạy tự động", open: () => { view = "auto"; render(); } });
+let state = null, busy = false, offline = false, view = "ready", again = false, current = "";
+
+const make = (tag, props = {}, ...children) => {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...children);
+  return el;
+};
+const text = (id, value) => { if ($(id).textContent !== value) $(id).textContent = value; };
+const show = (id, on) => { $(id).hidden = !on; };
+
+// ---------- hình tay máy: tư thế nghỉ ----------
+const PARTS = [
+  '<rect x="55" y="268" width="104" height="36" rx="6"/><rect x="72" y="250" width="70" height="16" rx="4"/><text x="172" y="292">Đế</text>',
+  '<path class="limb" d="M107 232V132"/><circle cx="107" cy="232" r="13"/><text x="132" y="226">Vai</text>',
+  '<path class="limb" d="M107 120L214 92"/><circle cx="107" cy="120" r="13"/><text x="38" y="92">Khuỷu</text>',
+  '<path class="limb" d="M226 90L256 112"/><circle cx="226" cy="90" r="12"/><text x="204" y="62">Cổ tay</text>',
+  '<rect x="250" y="126" width="38" height="24" rx="5"/><text x="300" y="144">Xoay</text>',
+  '<path class="limb thin" d="M269 158v12M269 170h-19v34M269 170h19v34"/><text x="302" y="196">Kẹp</text>'];
+function drawArm(active, onPick) {
+  const holder = document.createElement("div");
+  holder.innerHTML = `<svg class="arm${onPick ? " pick" : ""}" viewBox="0 30 370 280" role="img" aria-label="Tay máy ở tư thế nghỉ${active >= 0 ? ", đang sáng khớp " + NAMES[active] : ""}">` +
+    '<path d="M10 306H360" stroke="#3a4d69" stroke-width="4"/>' +
+    PARTS.map((part, j) => `<g data-j="${j}"${j === active ? ' class="on"' : ""}>${part}</g>`).join("") + "</svg>";
+  if (onPick) holder.querySelectorAll("g").forEach(g => { g.onclick = () => onPick(Number(g.dataset.j)); });
+  return holder.firstChild;
+}
+document.querySelectorAll(".art").forEach(art => art.append(drawArm(-1)));
+
+// ---------- hộp hỏi ----------
+let answer = null;
+/** buttons: [[chữ, giá trị], ...]; nút đầu là nút chính. Trả về giá trị, hoặc null nếu đóng. */
+function box(title, message, buttons, body) {
+  if (answer) answer(null);
+  text("boxTitle", title); text("boxText", message);
+  $("boxBody").replaceChildren(...(body ? [body] : []));
+  const made = buttons.map(([label, value], i) => make("button", { textContent: label, className: i || buttons.length < 2 ? "" : "main", onclick: () => answer(value) }));
+  $("boxButtons").replaceChildren(...made.slice().reverse());
+  $("overlay").hidden = false;
+  $("page").inert = true;
+  (made[0] || $("overlay")).focus();
+  return new Promise(resolve => {
+    answer = value => { answer = null; $("overlay").hidden = true; $("page").inert = false; resolve(value); };
+  });
+}
+const support = what => box("Hãy đỡ tay máy", `${what} Tay máy sẽ thả lỏng ngay khi bạn bấm.`, [["Đang đỡ, làm đi", true], ["Hủy", null]]);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && answer) answer(null); });
+/** Về Home và Tắt tay máy đưa cả kẹp về góc Home: kẹp đang khác góc đó thì có thể đang giữ kiện. */
+async function toHome(action) {
+  const { a } = state.status, { home } = state.cal;
+  if (a[a.length - 1] !== home[home.length - 1] && !await box("Kẹp sẽ đổi góc", "Tay máy về nghỉ thì kẹp cũng quay về góc Home và có thể mở ra. Nếu kẹp đang giữ kiện, đỡ hoặc lấy kiện ra trước, kẻo rơi.",
+    [["Đã kiểm tra, làm đi", true], ["Hủy", null]])) return;
+  post(action);
+}
+
+// ---------- gọi máy chủ ----------
+function accept(next) {
+  offline = false;
+  if (state && next.version < state.version) return;
+  state = { ...next, log: next.log || (state && state.log) || [] };
+}
+async function post(action, body = {}) {
+  const urgent = ["off", "stop", "clear", "flow_damaged"].includes(action);
+  if (busy && !urgent) return false;
+  if (!urgent) busy = true;
+  render();
+  let ok = false;
+  try {
+    const res = await fetch("/api/" + action, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, arm: ARM }) });
+    const data = await res.json();
+    ok = data.ok;
+    accept(data.state);
+  } catch { offline = true; }
+  if (!urgent) busy = false;
+  render();
+  return ok;
+}
+async function poll() {
+  try { accept(await (await fetch(`/api/state?arm=${ARM}` + (!$("adv").hidden ? "&log=1" : !$("scale").hidden || !$("auto").hidden ? "&scale=1" : ""))).json()); }
+  catch { offline = true; }
+  render();
+  setTimeout(poll, 250);
+}
+
+// ---------- giữ nút để nhích liên tục ----------
+let holding = false;
+function holdable(button, step) {
+  let pressed = false;
+  const release = () => { pressed = false; };
+  button.addEventListener("pointerdown", async e => {
+    if (e.button || holding || button.disabled) return;
+    try { button.setPointerCapture(e.pointerId); } catch { /* con trỏ đã nhả */ }
+    pressed = holding = true;
+    while (pressed && await step()) { /* mỗi lần nhích chờ tay máy tới nơi */ }
+    holding = false;
+    render();
+  });
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) button.addEventListener(name, release);
+  window.addEventListener("blur", release);
+  button.addEventListener("click", e => { if (e.detail === 0 && !holding) step(); });  // bàn phím: một lần nhích
+}
+
+// ---------- sửa lỗi ----------
+async function fix(kind) {
+  if (kind === "start") return post("start");
+  if (kind === "off") return post("off");
+  if (kind === "flash") return flash();
+  if (kind === "safe") return confirmSafe(3 - ARM);
+  return post("clear", { alone: !state.error });  // lời nhắc sau khi tự dừng nằm dưới thông báo lỗi
+}
+async function confirmSafe(which) {
+  if (await box(`Tay ${which} đang tắt và nằm ở chỗ an toàn?`, `Nhìn tận nơi: tay ${which} đã tắt hoặc đã ngắt nguồn servo, nằm yên, và không nằm trong tầm với của tay kia.`,
+    [[`Đúng, tay ${which} an toàn`, true], ["Chưa", null]])) return post("safe", { which, sure: true });
+}
+async function flash() {
+  if (await box("Công tắc nguồn servo đã TẮT chưa?", "Trong lúc cài, tay máy có thể giật nếu nguồn servo còn bật.", [["Đã tắt, cài đi", true], ["Hủy", null]])) {
+    view = "ready";
+    post("flash", { vplus_off: true });
+  }
+}
+
+// ---------- màn dạy: hàng khớp ----------
+const rows = NAMES.map((name, j) => {
+  const row = { held: false };
+  const arrow = (label, delta) => {
+    const b = make("button", { textContent: label, ariaLabel: `${name} ${delta > 0 ? "tới" : "lùi"} ${Math.abs(delta)} độ` });
+    holdable(b, () => post("nudge", { joint: j, delta }));
+    return b;
+  };
+  row.angle = make("b");
+  row.slider = make("input", { type: "range", step: 1, ariaLabel: `Góc ${name}` });
+  row.slider.oninput = () => { row.held = true; row.angle.textContent = row.slider.value + "°"; };
+  row.slider.onchange = async () => { await post("servo", { joint: j, angle: Number(row.slider.value) }); row.held = false; };
+  row.smooth = make("input", { type: "checkbox", ariaLabel: `${name} chạy mượt` });
+  row.smooth.onchange = async () => {
+    const on = row.smooth.checked;
+    row.held = true;
+    if (on || j === GRIP || await box(`Tắt chạy mượt của ${name}?`, "Khớp sẽ giật thẳng tới góc mới với tốc độ tối đa, kể cả khi chạy bài. DỪNG không dừng kịp khớp này, chỉ CẮT XUNG mới thả nó. Đứng ngoài tầm với và nhích góc nhỏ trước.",
+      [["Tắt chạy mượt", true], ["Hủy", null]])) await post("smooth", { joint: j, on });
+    row.held = false;
+    render();
+  };
+  row.buttons = [arrow("◀◀", -5), arrow("◀", -1), arrow("▶", 1), arrow("▶▶", 5)];
+  $("joints").append(make("div", { className: "joint" }, make("span", { textContent: name }), row.buttons[0], row.buttons[1], row.slider, row.angle, row.buttons[2], row.buttons[3], make("label", {}, row.smooth, "Mượt")));
+  return row;
+});
+
+// ---------- Nâng cao: bảng khớp ----------
+const calRows = NAMES.map((name, j) => {
+  const row = { dirty: false, fields: {} }, f = row.fields;
+  row.channel = make("select", { ariaLabel: `Kênh ${name}` }, ...Array.from({ length: 16 }, (_, c) => make("option", { value: c, textContent: c })));
+  row.channel.onchange = async () => {
+    row.held = true;
+    if (!state.status.on || await support("Đổi kênh sẽ tắt tay máy.")) await post("map", { joint: j, channel: Number(row.channel.value) });
+    row.held = false;
+    render();
+  };
+  for (const k of CAL_KEYS) {
+    f[k] = make("input", { type: k === "inv" ? "checkbox" : "number", ariaLabel: `${name} ${k}` });
+    f[k].oninput = () => { row.dirty = true; render(); };
+  }
+  f.inv.onchange = () => { [f.min.value, f.max.value, f.home.value] = [f.max.value, f.min.value, f.home.value].map(a => Math.max(0, 180 - a)); };
+  row.save = make("button", { textContent: "Lưu", onclick: async () => {
+    const v = Object.fromEntries(CAL_KEYS.map(k => [k, k === "inv" ? f.inv.checked : f[k].value === "" ? null : Number(f[k].value)]));
+    const cuts = v.pmin !== state.cal.pmin[j] || v.pmax !== state.cal.pmax[j] || v.inv !== !!state.cal.inv[j];
+    if (cuts && state.status.on && !await support("Đổi xung hoặc chiều sẽ tắt tay máy.")) return;
+    if (await post("cal", { joint: j, ...v })) { row.dirty = false; render(); }
+  } });
+  const redo = make("button", { textContent: "Cài đặt lại", onclick: () => { view = "ready"; post("setup_begin", { joint: j }); } });
+  $("calRows").append(make("tr", {}, row.name = make("td", { textContent: name }), make("td", {}, row.channel), ...CAL_KEYS.map(k => make("td", {}, f[k])), make("td", {}, row.save), make("td", {}, redo)));
+  return row;
+});
+
+// ---------- vẽ lại ----------
+const LATER = "arm6_tay2_cai_sau";
+const text2 = (node, value) => { if (node.textContent !== value) node.textContent = value; };
+const allOn = () => state.status.j.every(Boolean);
+function screenName() {
+  if (offline || !state) return "start";
+  if (state.flash.running) return "flash";
+  if (state.fix === "off") return "start";  // chưa cắt được: chỉ còn một việc để làm
+  if (["scan", "order", "scale", "adv"].includes(view) && !state.setup) return view;
+  if (ARM === 1 && ["auto", "flowset"].includes(view) && !state.setup) return view;
+  if (ARM === 2 && state.fw && (!state.two || state.flash2)) return "missing";
+  if (!state.fw || !state.status || !state.cal) return "start";
+  if (state.setup) return "setup";
+  if (!state.cal.done.every(Boolean)) return "intro";
+  if (!allOn()) return state.cut && !again ? "off" : "ask";
+  if (state.parking) return "park";
+  return view === "adv" ? "ready" : view;
+}
+function render() {
+  if (view === "scan" && state && state.order) view = "order";  // vừa đọc được nhãn
+  const name = screenName(), s = state && state.status, moving = !!(s && s.busy && !holding && !busy);
+  for (const section of $("screen").children) section.hidden = section.id !== name;
+  if (name !== "ask") again = again && name === "off";
+  show("simBand", !!(state && state.flow && (state.flow.simulated || state.flow.sim)));
+  show("flashGo", !state || state.can_flash);
+  show("cut", true);
+  $("cut").disabled = $("hold").disabled = offline || !state || !state.connected;
+  text("cut", state && state.two ? "CẮT XUNG CẢ 2 TAY (tay sẽ rơi)" : "CẮT XUNG (tay sẽ rơi)");
+
+  const error = offline ? "Chương trình trên máy tính đã đóng. Mở lại run.bat." : state ? state.error || state.alone : "";
+  show("alert", !!error && name !== "start");
+  text("alertText", error); text("alertFix", state && state.fix ? FIX[state.fix] : "Đóng");
+  show("goAdv", ["start", "intro", "off", "ask", "ready"].includes(name) && !offline);
+
+  show("powerWarn", !offline && !!(s && s.on || state && state.other_on));
+
+  let kind = "wait", line = "";
+  if (error) { kind = "error"; line = name === "start" ? "Có lỗi" : state && state.fix === "safe" ? `Tay ${3 - ARM} chưa ở chỗ an toàn` : error; }
+  else if (name === "start") line = !state ? "Đang mở…" : state.step === "find" ? "Đang tìm bo mạch…" : state.step ? "Đang kết nối…" : "Chưa kết nối";
+  else if (name === "flash") line = `Đang cài phần mềm ${state.flash.pct}%`;
+  else if (state.other_busy) line = `Tay ${3 - ARM} đang chạy…`;
+  else if (state.flow && state.flow.running) line = `Luồng tự động: ${state.flow.title}`;
+  else if (name === "missing") line = "Không thấy tay 2";
+  else if (!s) line = "Tay máy chưa kết nối";
+  else if (name === "intro") line = "Tay máy chưa cài đặt xong";
+  else if (name === "off" || state.cut && !s.on) line = state.cut === "parked" ? "Tay máy đã tắt" : "Đã cắt xung, tay máy đang thả lỏng";
+  else if (name === "setup") line = "Đang cài đặt lần đầu";
+  else if (!allOn()) line = s.on ? `Đang bật khớp ${s.j.filter(Boolean).length}/${NAMES.length}…` : "Đã kết nối, tay máy đang tắt";
+  else if (s.busy) line = s.run[1] > 1 ? `Đang chạy bước ${s.run[0]}/${s.run[1]}` : "Đang di chuyển…";
+  else if (s.belt.run) line = "Băng tải đang chạy";
+  else if (state.parking) line = "Chờ bạn đỡ tay máy";
+  else { kind = "ok"; line = "Sẵn sàng"; }
+  $("status").dataset.kind = kind;
+  text("status", line);
+  if (name === "start") {
+    text("startTitle", error || "Tay máy ARM-6");
+    show("startSafe", !offline && !!(state && state.two && state.failed));
+    if (state && state.failed) text("startSafe", `Đã ngắt nguồn tay ${state.failed}, tay nằm an toàn`);
+    show("startGo", !offline && !!state);
+    text("startGo", busy ? "Đang tìm…" : error ? (FIX[state.fix] || "Đóng") : "BẮT ĐẦU");
+    $("startGo").disabled = busy;
+    show("startTiles", !offline && !!state && state.fix !== "off");
+    return;
+  }
+  if (name === "flash") {
+    const { pct, board } = state.flash;
+    $("flashBar").value = pct;
+    text("flashNow", board ? `${board}. ${pct ? "Đang ghi vào bo mạch." : "Bản phần mềm vừa với bo, sắp ghi."}` : "Đang chuẩn bị bản phần mềm và kiểm tra bộ nhớ của bo mạch. Lần đầu có thể mất hơn một phút, thanh vẫn ở 0%.");
+    return;
+  }
+  if (name === "intro") {
+    const count = state.cal.done.filter(Boolean).length;
+    const later = ARM === 2 && !!localStorage.getItem(LATER);  // đã bấm Thoát: chỉ còn một nút nhỏ
+    show("introJump", ARM === 2 && !later);
+    show("introPlace", !later);
+    show("introTime", !later);
+    const quick = ARM === 2 && !!state.guide;  // một nút: nhận số đã chỉnh trên DevKit, khỏi cài từng khớp
+    show("introNums", quick);
+    show("introNumsWarn", quick);
+    show("introUse", quick);
+    $("introUse").disabled = busy;
+    $("introGo").classList.toggle("main", !later && !quick);
+    if (quick) {
+      const g = state.guide;
+      show("introJump", false);
+      show("introPlace", false);
+      show("introTime", false);
+      text("introNums", `Home: ${NAMES.map((n, j) => `${n} ${g.home[j]}`).join(" · ")}. Kẹp mở ${g.min[GRIP]}, đóng ${g.max[GRIP]}.`
+        + (count ? ` ${count} khớp đã cài riêng thì giữ nguyên.` : ""));
+    }
+    show("introSkip", ARM === 1);
+    text("introLock", (count ? "" : "Bo mạch chưa có cài đặt của tay này. ") + (ARM === 2 ? "Tay máy đang bị khóa cho tới khi cài đặt xong." : "Tay máy đang bị khóa cho tới khi cài đặt xong từng khớp, hoặc bấm Bỏ qua cài đặt.")
+      + (state.guide ? ` Số của ${state.guide.from} chỉ là gợi ý, chưa kiểm tra.` : ""));
+    text("introTitle", count ? `Tay máy chưa cài đặt xong (${count}/${NAMES.length} khớp)` : "Cài đặt tay máy lần đầu");
+    text("introGo", count ? "Làm tiếp" : "Bắt đầu cài đặt");
+    if (later) {
+      text("introTitle", `Tay 2 chưa cài đặt (${count}/${NAMES.length} khớp)`);
+      text("introLock", "Tay 2 chưa chạy được. Chuyển sang Tay 1 bằng nút ở trên.");
+      text("introGo", "Cài đặt tiếp");
+    }
+    if (quick) text("introGo", "Cài đặt từng khớp");
+  }
+  if (name === "missing") {
+    const old = state.old_fw || state.flash2;
+    text("missingTitle", old ? "Tay 2 cần phần mềm bo mạch mới" : "Không thấy mạch servo của tay 2");
+    show("missingOld", old); show("missingWire", !old); show("missingFind", !old);
+  }
+  if (name === "setup") renderSetup(s);
+  if (name === "off") {
+    text("offTitle", state.cut === "parked" ? "Tay máy đã tắt ở tư thế nghỉ" : "Đã cắt xung. Tay máy đang thả lỏng.");
+    text("offText", state.cut === "parked" ? "Có thể tắt công tắc nguồn servo và đóng chương trình." : "Kiểm tra xung quanh tay máy trước khi bật lại.");
+  }
+  if (name === "ask") {
+    text("askHome", "Tư thế nghỉ (Home): " + NAMES.map((n, j) => `${n} ${state.cal.home[j]}°`).join(" · "));
+    show("askWarn", state.may_jump && !s.on);
+    $("askYes").disabled = busy;
+    text("askYes", busy ? "Đang bật…" : "Đang đỡ, bật tay máy");
+    show("askNo", !busy);
+  }
+  if (name === "park") {
+    const arrived = !s.busy && state.at_home;
+    text("parkTitle", s.busy ? "Đang về tư thế nghỉ…" : arrived ? "Hãy đỡ chắc tay máy" : "Tay máy đã dừng giữa chừng");
+    text("parkText", s.busy ? "Tay máy đi chậm. Tránh xa vùng chuyển động." : arrived ? "Tay máy sẽ thả lỏng ngay khi bạn bấm." : "Quay lại rồi bấm Tắt tay máy lần nữa.");
+    text("parkGo", s.busy ? "DỪNG (giữ vị trí)" : arrived ? "Đang đỡ, tắt đi" : "Quay lại");
+    $("parkGo").classList.toggle("stop", !!s.busy);
+    show("parkNo", arrived);
+  }
+  if (name === "ready" || name === "teach") {
+    const items = state.sequences, key = JSON.stringify(items.map(i => i.name));
+    if (!items.some(i => i.name === current)) current = items.length ? items[items.length - 1].name : "";
+    for (const id of ["seqPick", "teachPick"]) {
+      if ($(id).dataset.key !== key) {
+        $(id).replaceChildren(...items.map(i => make("option", { value: i.name, textContent: i.name })));
+        $(id).dataset.key = key;
+      }
+      $(id).value = current;
+      $(id).disabled = moving;
+    }
+  }
+  if (name === "ready") {
+    const some = state.sequences.some(i => i.steps.length);
+    text("readyTitle", moving ? (s.run[1] > 1 ? `Bước ${s.run[0]}/${s.run[1]}` : "Đang di chuyển") : some ? "Sẵn sàng" : "Sẵn sàng. Dạy tay máy bài đầu tiên nhé.");
+    show("readySeq", some || moving); show("firstTeach", !some && !moving); show("goTeach", some && !moving);
+    for (const id of ["home", "goBelt", "powerOff"]) show(id, !moving);
+    text("run", moving ? "DỪNG (giữ vị trí)" : "CHẠY");
+    $("run").classList.toggle("stop", moving);
+  }
+  if (name === "teach") renderTeach(s, moving);
+  if (name === "belt") {
+    const b = s.belt;
+    text("beltTitle", b.run ? "Băng tải đang chạy" : "Băng tải đang dừng");
+    text("beltGo", b.run ? "Dừng băng tải" : "Chạy băng tải");
+    $("beltGo").classList.toggle("stop", !!b.run);
+    text("beltDir", b.dir === "FWD" ? "Chiều: tới" : "Chiều: lùi");
+    show("beltDir", !b.run);
+    show("beltIr2", !b.run);
+    if (!beltHeld) $("beltSpeed").value = b.spd;
+    text("beltPct", $("beltSpeed").value + "%");
+    text("beltInfo", b.run ? `Tốc độ đo được ${b.rpm} vòng/phút, công suất ${Math.round(b.duty / 2.55)}%` : { IR2: "Đã dừng ở IR 2.", TIME: "Hết thời hạn mà IR 2 chưa thấy kiện, băng đã dừng." }[b.why] || "Đổi chiều được khi băng tải dừng.");
+  }
+  if (name === "auto") renderAuto();
+  if (name === "flowset") renderFlowset();
+  if (name === "scan") renderScan();
+  if (name === "order") renderOrder();
+  if (name === "scale") renderScale();
+  if (name === "adv") renderAdvanced(s);
+}
+
+// ---------- quét QR và tra đơn ----------
+let scanSince = 0, filming = false;
+async function openScan() {
+  if (!await post("scan_start")) return;
+  view = "scan"; scanSince = Date.now(); render();
+}
+async function openOrder() {
+  if (!await post("order_clear")) return;
+  view = "order"; $("orderCode").value = ""; render(); $("orderCode").focus();
+}
+const watching = () => view === "scan" ? !state.scan.preview : view === "adv" && !!state.scan.preview;
+async function film(id) {
+  if (filming) return;
+  filming = true;
+  const canvas = $(id), wanted = view, img = new Image();  // vẽ khi hình đã tải xong, nên không bị nháy
+  while (view === wanted && watching() && state.scan.on && !offline) {
+    const ok = await new Promise(done => { img.onload = () => done(true); img.onerror = () => done(false); img.src = "/api/frame.jpg?" + Date.now(); });
+    if (ok) { canvas.width = img.naturalWidth; canvas.height = img.naturalHeight; canvas.getContext("2d").drawImage(img, 0, 0); }
+    canvas.hidden = !ok;
+    await new Promise(done => setTimeout(done, ok ? 30 : 200));
+  }
+  canvas.hidden = true;
+  filming = false;
+}
+function renderScan() {
+  const { on, ready, error, seen } = state.scan, slow = Date.now() - scanSince > 8000;
+  if (on && watching()) film("camera");
+  const stopped = !on && !busy;
+  text("scanTitle", error || (stopped ? "Camera đã tắt" : "Đưa mã QR vào khung hình"));
+  text("scanHint", stopped ? "" : seen === "dark" ? "Hình quá tối. Mở nắp che camera hoặc bật đèn."
+    : ["valid", "foreign"].includes(seen) ? "Đã đọc được, đang tra đơn…"
+    : slow ? "Chưa đọc được. Đưa nhãn gần hơn, giữ yên và tránh lóa." : "Giữ nhãn cách camera khoảng 15 đến 30 cm.");
+  $("scanHint").className = seen === "dark" ? "warn" : "";
+  text("cameraWait", ready || stopped ? "" : "Đang mở camera…");
+  show("scanRetry", stopped);
+}
+function renderOrder() {
+  const order = state.order, action = order ? order.action : "type";
+  text("orderTitle", order ? order.title : "Tra đơn");
+  show("orderCard", !!order && (order.rows.length > 0 || !!order.note));
+  $("orderCard").dataset.kind = order ? order.kind : "";
+  const key = JSON.stringify(order);
+  if ($("orderRows").dataset.key !== key) {
+    $("orderRows").dataset.key = key;
+    $("orderRows").replaceChildren(...(order ? order.rows : []).flatMap(([name, value]) => [make("dt", { textContent: name }), make("dd", { textContent: value })]));
+    $("orderNote").className = order && order.kind === "warn" ? "warn" : "muted";
+  }
+  text("orderNote", order ? order.note : "");
+  show("orderRows", !!order && order.rows.length > 0); show("orderNote", !!order && !!order.note);
+  const assign = order && order.assign;  // "" là chưa gán, undefined là nhãn không cần gán
+  show("orderAssign", assign !== undefined && !!order);
+  text("assignTitle", assign ? "Đổi nơi đến:" : "Gán nơi đến:");
+  document.querySelectorAll("#orderAssign button").forEach(b => { b.disabled = busy || b.dataset.place === assign; });
+  show("codeField", !order); show("loginFields", action === "login"); show("orderType", !!order);
+  text("orderGo", busy ? "Đang tra…" : { type: "Tra đơn", scan: "Quét mã khác", retry: "Thử lại", login: "Đăng nhập" }[action]);
+  $("orderGo").disabled = busy;
+}
+
+// ---------- cân ----------
+const WIRES = "VCC vào 3V3, GND vào GND, DT vào chân 15, SCK vào chân 16.";
+const SCALE = {
+  offline: ["Chưa kết nối cân", "Cân nối chung bo mạch với tay máy. Cắm cáp USB rồi bấm Kết nối. Tay máy sẽ không động đậy."],
+  starting: ["Đang đọc cân…", ""],
+  timeout: ["Chưa kết nối cân", "Bo mạch không thấy cân. Kiểm tra dây HX711: " + WIRES],
+  stuck: ["Cân chưa đọc được", "Dây DT có thể bị chập. Kiểm tra dây HX711: " + WIRES],
+  saturated: ["Cân bị quá tải hoặc lỏng dây", "Lấy đồ ra khỏi cân. Nếu vẫn báo, kiểm tra dây cảm biến."],
+  empty: ["Lấy hết đồ ra khỏi cân", "Mặt cân trống thì bấm nút dưới đây để đặt về 0."],
+  zeroing: ["Đang đặt về 0…", "Đừng chạm vào cân."],
+  moving: ["Chờ số đứng yên…", "Đừng chạm vào cân."],
+  negative: ["Số đang âm", "Lấy hết đồ ra rồi bấm Đặt lại về 0."],
+  ready: ["Đặt kiện lên cân", ""],
+  done: ["Đã cân xong", ""],
+};
+function scaleStep() {
+  const s = state.scale;
+  if (!state.fw) return "offline";
+  if (!s) return "starting";
+  if (s.health !== "ok") return s.health;
+  if (s.zeroing) return "zeroing";
+  if (!s.zero) return "empty";
+  return !s.stable ? "moving" : s.g <= -5 ? "negative" : s.g < 5 ? "ready" : "done";
+}
+function renderScale() {
+  const step = scaleStep(), weighed = ["moving", "negative", "ready", "done"].includes(step);
+  const [title, hint] = SCALE[step];
+  text("scaleTitle", title);
+  text("scaleHint", hint || (step === "done" && !state.scale.cal ? "Cân chưa được hiệu chỉnh nên số có thể lệch vài phần trăm. Xem Nâng cao." : ""));
+  show("scaleHint", !!$("scaleHint").textContent); show("scaleFake", state.fw.endsWith("-gia"));
+  show("grams", weighed); text("grams", weighed ? `${Math.round(state.scale.g) || 0} g` : "");
+  $("grams").dataset.kind = ["ready", "done"].includes(step) ? "ok" : "wait";
+  show("scaleGo", ["offline", "empty"].includes(step)); show("scaleAgain", weighed);
+  text("scaleGo", step === "empty" ? "Cân đang trống" : busy ? "Đang kết nối…" : "Kết nối");
+  $("scaleGo").disabled = $("scaleAgain").disabled = busy;
+}
+
+// Chiều của tay trắng khi góc lệnh tăng, suy từ bài đã dạy (xem arm-config.js); Xoay thì chưa biết.
+const TURNS = ["thân tay quay từ phía Bãi A về phía băng tải", "tay ngả ra trước và hạ xuống", "khuỷu duỗi ra, đầu tay ngẩng lên",
+  "cổ tay gập, kẹp chúc xuống", "chưa ghi lại chiều của tay trắng. Không chắc thì cứ chọn đúng chiều"];
+const OLD_ARM = ARM === 2 ? "lúc thử trên DevKit" : "của tay trắng";  // nguồn của số gợi ý
+const pulse = unit => Math.round(500 + unit * 1333 / 180);  // khớp dò theo xung, khớp với WIDE_MIN, WIDE_MAX trong server.py
+function renderSetup(s) {
+  const { wide, measured } = state.setup, guide = state.guide, strange = guide && guide.unknown_servo.includes(state.setup.joint);
+  show("setupSkip", ARM === 1);
+  const { joint, stage, small, relieved, extended } = state.setup, grip = joint === GRIP, name = NAMES[joint];
+  const angle = s.a[joint], moves = ["dir", "low", "high", "home"].includes(stage), cal = state.cal;
+  if ($("setupArt").dataset.j !== String(joint)) { $("setupArt").replaceChildren(drawArm(joint)); $("setupArt").dataset.j = joint; }
+  $("dots").replaceChildren(...NAMES.map((n, i) => make("i", { className: cal.done[i] ? "done" : i === joint ? "now" : "", title: n })));
+  text("setupTitle", `Khớp ${joint + 1}/${NAMES.length}: ${name}`);
+  const asks = guide && stage === "on" || stage === "travel", key = `${joint} ${stage}`;
+  if ($("setupNumber").dataset.key !== key) {
+    $("setupNumber").dataset.key = key;
+    $("setupNumber").value = stage !== "on" || !guide ? "" : strange ? Math.round(1000 + guide.home[joint] * 1000 / 180) : state.setup.start ?? guide.home[joint];
+  }
+  show("setupAsk", asks); show("setupFlip", stage === "dir");
+  if (asks) text("setupAskText", stage === "travel" ? "Góc quay thật giữa hai vạch (độ):" : `${strange ? "Xung bắt đầu (µs)" : "Góc bắt đầu (°)"}, gợi ý ${OLD_ARM}, CHƯA KIỂM TRA:`);
+  const care = "Dừng ngay khi khớp vừa chạm hoặc bắt đầu gồng. Đừng đẩy tới cùng.";
+  text("setupText", {
+    on: guide ? `Đỡ tay máy, đưa khớp ${name} về gần tư thế nghỉ. Khi bật, khớp sẽ chạy nhanh tới chỗ bắt đầu bên dưới vì bo mạch không biết góc thật. Khớp giật mạnh thì bấm CẮT XUNG, sửa số rồi bật lại.${strange ? " Servo của khớp này chưa rõ loại, nên dò theo xung từng bước nhỏ." : ""}`
+      : `Lấy tay đỡ tay máy và đưa nó về gần tư thế nghỉ. Bo mạch không biết góc thật, nên khi bật khớp ${name} sẽ giật tới ${cal.home[joint]}°.`,
+    low: grip ? `Bấm giữ ◀ hoặc ▶ để mở kẹp hết cỡ. ${care}` : `Bấm giữ ◀ để đưa khớp đang sáng về một phía. ${care}`,
+    high: grip ? `Giờ đóng kẹp lại. ${care}` : `Bấm giữ ▶ để đi hết phía kia. ${care}`,
+    dir: `Bấm ▶ vài lần và nhìn. Đúng chiều nếu: ${ARM === 2 ? "khớp quay giống lúc thử trên DevKit khi số góc tăng. Không chắc thì chọn Đúng chiều" : TURNS[joint]}.`,
+    travel: "Lấy thước đo góc, đo khớp quay bao nhiêu độ thật giữa hai vạch vừa đánh dấu. Nhập số đo, không ước chừng.",
+    home: guide ? `Đưa khớp về giống tư thế nghỉ ${OLD_ARM}. Đây là Home, tay máy sẽ về đây khi tắt.` : "Đưa khớp về giống trong hình. Đây là tư thế nghỉ, tay máy sẽ về đây khi tắt.",
+    done: `Xong khớp ${name}. Đã lưu trên bo mạch.` + (measured ? ` Chạm ở ${measured.touch_us.join(" và ")} µs, quay ${measured.degrees}°, tức ${measured.us_per_degree} µs mỗi độ.${measured.same_home ? "" : " Home không trùng số của tay trắng, nên bài nháp sẽ lệch ở khớp này."} Các khớp đã tắt, vẫn phải đỡ tay.` : "") }[stage]
+    + (wide && ["low", "high"].includes(stage) ? " Tới nơi thì vạch bút chì đánh dấu vị trí, sau này đo góc giữa hai vạch." : ""));
+  text("setupGo", busy && !holding ? "Đang làm…" : {
+    on: "Đang đỡ, bật khớp này", low: grip ? "Đặt làm MỞ" : "Đặt làm giới hạn", high: grip ? "Đặt làm ĐÓNG" : "Đặt làm giới hạn",
+    dir: "Đúng chiều", travel: "Lưu khớp này", home: "Đặt làm Home", done: cal.done.every(Boolean) ? "Hoàn tất" : "Tiếp" }[stage]);
+  $("setupGo").disabled = busy;
+  show("setupNudge", moves);
+  text("setupAngle", wide ? `${pulse(angle)} µs` : angle + "°");
+  for (const b of $("setupNudge").querySelectorAll("button"))
+    b.style.visibility = Math.abs(b.dataset.d) > 1 && (wide || !(small >= 5)) ? "hidden" : "visible";
+  const atEnd = grip && ["low", "high"].includes(stage) && (angle === cal.min[GRIP] || angle === cal.max[GRIP]);
+  show("setupExtend", atEnd);
+  text("setupWarn", relieved ? "Khớp đứng lâu ở gần cuối hành trình nên đã tự lùi lại 5° cho khỏi nóng."
+    : atEnd ? "Đã tới cuối khoảng khởi điểm. Chỉ nới thêm nếu kẹp chưa mở hoặc đóng hết và không kêu."
+    : extended ? "Đang ở ngoài khoảng khởi điểm. Đi từng độ, nghe kẹp có gồng không."
+    : wide && moves ? "Khớp này chỉ có bước nhỏ, khoảng 7 µs mỗi lần." : moves && !(small >= 5) ? "Đi từng bước nhỏ trước. Nút bước lớn sẽ hiện sau 5 lần." : "");
+  show("wrongJoint", moves); show("noMotion", moves);
+}
+
+// Sửa tay 6 góc của một bước. "Lấy vị trí tay máy" chỉ điền số vào ô, bấm Lưu mới ghi.
+async function editStep(index, angles) {
+  const name = current, { min, max } = state.cal;
+  const fields = NAMES.map((n, j) => make("input", { type: "number", min: min[j], max: max[j], step: 1, value: angles[j], ariaLabel: `Góc ${n}` }));
+  const sync = make("button", { textContent: "Lấy vị trí tay máy", disabled: !allOn(), onclick: () => fields.forEach((f, j) => { f.value = state.status.a[j]; }) });
+  const body = make("div", {}, make("div", { className: "angles" }, ...fields.map((f, j) => make("label", {}, `${NAMES[j]} (${min[j]}–${max[j]}°)`, f))), sync);
+  fields.forEach(f => { f.onkeydown = e => { if (e.key === "Enter") answer(true); }; });
+  let hint = "Sửa số ở đây không làm tay máy chạy.";
+  while (await box(`Sửa bước ${index + 1}`, hint, [["Lưu", true], ["Hủy", null]], body)) {
+    const bad = fields.findIndex(f => !f.checkValidity() || f.value === "");
+    if (bad < 0) return post("step_set", { name, index, angles: fields.map(f => Number(f.value)) });
+    hint = `Góc ${NAMES[bad]} phải là số nguyên từ ${min[bad]} đến ${max[bad]}.`;
+  }
+}
+async function goStep(index, draft) {
+  if (!draft) return post("step_go", { name: current, index });
+  if (await box("Đi thử một bước của bài nháp?", "Góc này lấy từ tay trắng, có thể đâm vào bàn hoặc băng tải. Lấy hết hộp ra, đứng ngoài tầm với, tay để gần công tắc nguồn servo. Tay chạy chậm và dừng sau đúng một bước.",
+    [["Không có hộp, đi một bước", true], ["Hủy", null]])) post("step_go", { name: current, index, empty: true });
+}
+let gripDirty = false;  // đang gõ góc kẹp, chưa lưu
+function renderTeach(s, moving) {
+  const item = state.sequences.find(i => i.name === current), steps = item ? item.steps : [];
+  rows.forEach((row, j) => {
+    row.slider.min = state.cal.min[j]; row.slider.max = state.cal.max[j];
+    if (!row.held) { row.slider.value = s.a[j]; row.angle.textContent = s.a[j] + "°"; }
+    row.slider.disabled = row.smooth.disabled = moving;
+    if (!row.held) row.smooth.checked = !!state.smooth[j];
+    row.buttons.forEach(b => { b.disabled = moving; });
+  });
+  const flip = state.cal.done[GRIP] === 2, openAt = state.cal[flip ? "max" : "min"][GRIP], closeAt = state.cal[flip ? "min" : "max"][GRIP];
+  text("gripOpen", `Mở kẹp ${openAt}°`); text("gripClose", `Đóng kẹp ${closeAt}°`);
+  if (!gripDirty) { $("gripOpenAt").value = openAt; $("gripCloseAt").value = closeAt; }
+  $("gripSave").disabled = moving || !gripDirty;
+  text("stepSave", moving ? "DỪNG (giữ vị trí)" : "Lưu bước này");
+  $("stepSave").classList.toggle("stop", moving);
+  for (const id of ["teachHome", "homeSet", "gripOpen", "gripClose", "seqNew", "seqImport", "seqRename", "seqDelete", "teachDone"]) $(id).disabled = moving;
+  $("tryRun").disabled = moving;
+  const draft = !!(item && item.draft);
+  show("draftNote", draft); show("draftOk", draft && steps.length > 0); $("draftOk").disabled = moving;
+  show("tryRun", steps.length > 0 && !draft); show("noSteps", !steps.length);
+  const now = moving && s.run[1] === steps.length ? s.run[0] : 0, key = JSON.stringify([current, steps, now, moving, draft]);
+  if ($("steps").dataset.key !== key) {
+    const grew = steps.length > $("steps").children.length;
+    $("steps").replaceChildren(...steps.map((_, i) => make("li", { className: i + 1 === now ? "now" : "" }, make("span", {}, `Bước ${i + 1}`, make("small", { textContent: steps[i].join(" · ") })),
+      ...[["Đi tới", "Đưa tay máy tới bước", () => goStep(i, draft)],
+        ["Sửa", "Sửa bước", () => editStep(i, steps[i])],
+        ["Nhân đôi", "Nhân đôi bước", () => post("step_copy", { name: current, index: i })],
+        ["Chèn", "Chèn vị trí hiện tại sau bước", () => post("step_save", { name: current, after: i })],
+        ["Xóa", "Xóa bước", () => post("step_delete", { name: current, index: i })],
+      ].map(([label, title, onclick]) => make("button", { textContent: label, title: `${title} ${i + 1}`, ariaLabel: `${title} ${i + 1}`, disabled: moving, onclick })))));
+    $("steps").dataset.key = key;
+    if (grew) $("steps").scrollTop = $("steps").scrollHeight;
+  }
+}
+
+const usbName = id => id.toUpperCase().replace("&", " ");
+function renderCamera() {
+  const { on, ready, error, preview, camera, cameras } = state.scan;
+  text("cameraNow", `Đang dùng: ${camera ? usbName(camera) : "chưa chọn"}. Hai webcam trùng tên, nên hãy xem hình rồi chọn. Đừng xem webcam mà chương trình khác đang dùng.`);
+  const key = JSON.stringify([cameras, camera, preview, on]);
+  if ($("cameraPick").dataset.key !== key) {
+    $("cameraPick").dataset.key = key;
+    $("cameraPick").replaceChildren(
+      ...cameras.map(id => make("button", { textContent: "Xem " + usbName(id) + (id === camera ? " (đang dùng)" : ""), disabled: on && preview === id, onclick: () => post("camera_preview", { camera: id }) })),
+      make("button", { textContent: cameras.length ? "Tìm lại" : "Đổi camera", onclick: () => post("camera_list") }));
+  }
+  show("previewBox", !!preview && (on || !!error));
+  text("previewWait", error || (ready ? "" : "Đang mở camera…"));
+  text("cameraSave", `Dùng ${usbName(preview)} để quét QR`);
+  $("cameraSave").disabled = !ready || preview === camera;  // phải thấy hình rồi mới chọn được
+  if (on && preview) film("previewView");
+}
+function renderAdvanced(s) {
+  renderCamera();
+  if (!prefsHeld) { $("speed").value = state.speed; $("pause").value = state.pause; }
+  text("speedText", $("speed").value + "%");
+  show("calCard", !!s); show("disconnect", !!state.fw);
+  show("scaleCard", !!state.fw); show("moveCard", !!state.fw);
+  if (state.fw) {
+    const w = state.scale, step = scaleStep();
+    text("scaleNow", w && w.g !== null ? `Cân đang báo ${w.g} g, ${w.stable ? "đã đứng yên" : "chưa đứng yên"}. Hệ số ${w.factor}, ${w.cal ? "đã hiệu chỉnh" : "chưa hiệu chỉnh"}.` : SCALE[step][0] + (step === "empty" ? " rồi đặt về 0 ở màn Cân." : ""));
+  }
+  text("boardInfo", state.fw ? `${state.fw.endsWith("-gia") ? "Bo mạch ảo" : state.port}, phần mềm ${state.fw.replace("-gia", "")}${state.old_fw ? " (chỉ một tay)" : " (hai tay)"}` : "Chưa kết nối.");
+  text("raw", s ? JSON.stringify(s) : "Chưa có");
+  if (s) calRows.forEach((row, j) => {
+    if (!row.held) row.channel.value = state.cal.map[j];
+    const g = ARM === 2 && state.guide, raw = g && j !== GRIP && state.cal.done[j] && state.cal.min[j] === g.min[j] && state.cal.max[j] === g.max[j];
+    text2(row.name, NAMES[j] + (raw ? " (chưa đo)" : ""));
+    if (!row.dirty) for (const k of CAL_KEYS) k === "inv" ? row.fields.inv.checked = !!state.cal.inv[j] : row.fields[k].value = state.cal[k][j];
+    row.save.disabled = !row.dirty;
+  });
+  const log = $("log"), lines = state.log.join("\n");
+  if (log.textContent !== lines) {
+    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+    log.textContent = lines;
+    if (atEnd) log.scrollTop = log.scrollHeight;
+  }
+}
+
+// ---------- luồng tự động ----------
+const RESULT = { ok: "Đã thả", returned: "Trả hàng", stopped: "Đã dừng" };
+const COLORS = ["#38bdf8", "#a78bfa", "#34d399", "#f472b6", "#fbbf24", "#fb7185"];
+let yoloRunning = false, yoloImage = null, qrRunning = false;
+/** Khung camera QR ở trang Chạy tự động. Chỉ xem ké: không mở camera. Camera tắt thì giữ hình cuối, ghi "ảnh cũ". */
+async function filmQr() {
+  if (qrRunning) return;
+  qrRunning = true;
+  const canvas = $("qrView"), img = new Image();
+  let seen = false;
+  while (!$("auto").hidden && !offline) {
+    const ok = await new Promise(done => { img.onload = () => done(true); img.onerror = () => done(false); img.src = "/api/frame.jpg?" + Date.now(); });
+    if (ok) {
+      canvas.width = img.naturalWidth; canvas.height = img.naturalHeight; canvas.getContext("2d").drawImage(img, 0, 0);
+      canvas.parentElement.style.aspectRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
+      seen = true; text("qrWait", "");
+    }
+    $("qrOld").hidden = ok || !seen;
+    await new Promise(done => setTimeout(done, ok ? 100 : 700));
+  }
+  $("qrOld").hidden = !seen;
+  qrRunning = false;
+}
+const seeing = () => !$("auto").hidden || !$("flowset").hidden;
+/** Lấy hình liên tục khi đang mở một trong hai màn. Còn xin hình thì camera YOLO còn chạy. */
+async function filmYolo() {
+  if (yoloRunning) return;
+  yoloRunning = true;
+  while (seeing() && !offline && !state.flow.eye_error) {
+    const img = new Image();
+    const ok = await new Promise(done => { img.onload = () => done(true); img.onerror = () => done(false); img.src = "/api/yolo.jpg?" + Date.now(); });
+    if (ok) yoloImage = img;  // camera tắt (đang quét QR) thì giữ hình cuối
+    $("yoloOld").hidden = ok || !yoloImage;
+    drawYolo();
+    await new Promise(done => setTimeout(done, ok ? 60 : 300));
+  }
+  $("yoloOld").hidden = !yoloImage;
+  yoloRunning = false;
+}
+function drawZones(ctx, zones, W, H, shares, picked, handles) {
+  ctx.font = "600 20px Segoe UI, sans-serif";
+  zones.forEach((zone, i) => {
+    const color = zone.color || COLORS[i % COLORS.length], points = zone.points.map(([x, y]) => [x * W, y * H]);
+    ctx.beginPath(); points.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath();
+    ctx.fillStyle = color + (zone.name === picked ? "55" : "22"); ctx.fill();
+    ctx.strokeStyle = color; ctx.lineWidth = zone.name === picked ? 5 : 2; ctx.stroke();
+    const left = Math.min(...points.map(p => p[0])), top = Math.min(...points.map(p => p[1]));
+    const label = zone.name + (shares && zone.name in shares ? ` ${shares[zone.name]}%` : "");
+    ctx.fillStyle = "#090d14cc"; ctx.fillRect(left + 4, top + 4, ctx.measureText(label).width + 12, 28);
+    ctx.fillStyle = color; ctx.fillText(label, left + 10, top + 25);
+    if (handles) points.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.fillStyle = "#fff"; ctx.fill(); ctx.strokeStyle = color; ctx.lineWidth = 4; ctx.stroke(); });
+  });
+}
+function drawYolo() {
+  const editing = !$("flowset").hidden, canvas = $(editing ? "zoneView" : "yoloView"), ctx = canvas.getContext("2d"), seen = state.flow.view;
+  const [W, H] = yoloImage ? [yoloImage.naturalWidth, yoloImage.naturalHeight] : [960, 540];
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  canvas.parentElement.style.aspectRatio = `${W} / ${H}`;
+  ctx.clearRect(0, 0, W, H);
+  if (yoloImage) ctx.drawImage(yoloImage, 0, 0);
+  if (editing && !draft) return;
+  const belt = (editing ? draft : state.flow.config).belt;
+  if (belt.length) drawZones(ctx, [{ name: "Mặt băng", points: belt, color: "#ffffff" }], W, H, null, "", editing);
+  drawZones(ctx, editing ? draft.zones : state.flow.config.zones, W, H, seen && !editing ? seen.shares : null, seen && !editing ? seen.zone : "", editing);
+  if (seen && yoloImage) for (const [cx, cy, w, h, conf] of seen.boxes) {
+    const kx = W / seen.size[0], ky = H / seen.size[1];
+    ctx.strokeStyle = seen.why ? "#f59e0b" : "#22c55e"; ctx.lineWidth = 4;
+    ctx.strokeRect((cx - w / 2) * kx, (cy - h / 2) * ky, w * kx, h * ky);
+    const label = `${Math.round(conf * 100)}%${seen.shape ? " " + state.flow.shapes[seen.shape] : ""}`;
+    ctx.font = "600 20px Segoe UI, sans-serif";
+    ctx.fillStyle = "#090d14cc"; ctx.fillRect((cx - w / 2) * kx, (cy + h / 2) * ky - 30, ctx.measureText(label).width + 14, 30);
+    ctx.fillStyle = "#fff"; ctx.fillText(label, (cx - w / 2) * kx + 7, (cy + h / 2) * ky - 8);
+  }
+  if (editing && drag && drag.from) { ctx.strokeStyle = "#fff"; ctx.setLineDash([8, 6]); ctx.strokeRect(...rect(drag).map((v, i) => v * (i % 2 ? H : W))); ctx.setLineDash([]); }
+}
+function seenText(seen) {
+  if (!seen) return "";
+  const parts = [];
+  if (seen.shape) parts.push(state.flow.shapes[seen.shape]);
+  const shares = Object.entries(seen.shares).filter(([, v]) => v > 0).map(([n, v]) => `${n} ${v}%`);
+  if (shares.length) parts.push(shares.join(", "));
+  if (seen.pick) parts.push(`bài gắp ${seen.pick}`);
+  return parts.join(" · ") + (seen.why ? (parts.length ? ". " : "") + seen.why : "");
+}
+/** Chỉ dựng lại khi dữ liệu đổi, để không mất con trỏ và tiêu điểm. */
+function fill(id, data, build) {
+  const key = JSON.stringify(data);
+  if ($(id).dataset.key === key) return;
+  $(id).dataset.key = key;
+  $(id).replaceChildren(...build());
+}
+function renderEye(wait, retry) {
+  const f = state.flow;
+  if (!f.eye_error) filmYolo();
+  text(wait, f.eye_error || (yoloImage ? "" : "Đang mở camera YOLO và nạp mô hình…"));
+  show(retry, !!f.eye_error);
+  for (const p of document.querySelectorAll(".beltUnset")) p.hidden = f.config.belt.length > 0;
+}
+function renderAuto() {
+  const f = state.flow, ask = f.prompt, i = f.info;
+  renderEye("yoloWait", "yoloRetry");
+  filmQr();
+  text("seen", seenText(f.view)); $("seen").className = f.view && f.view.why ? "warn" : "";
+  $("flowMode").dataset.kind = !state.fw ? "" : f.simulated ? "sim" : f.locked ? "locked" : "real";
+  text("flowMode", !state.fw ? "Chưa kết nối bo mạch" : f.simulated ? "MÔ PHỎNG: không có gì thật chuyển động" : f.locked ? "CHẾ ĐỘ THẬT ĐANG KHÓA" : "CHẾ ĐỘ THẬT: băng tải và tay máy sẽ chạy");
+  text("flowTitle", f.running ? f.title : f.state ? `${f.title}${f.results[0] && f.results[0].result === "returned" ? ", đã trả hàng" : ""}` : "Chạy tự động");
+  text("flowNote", f.running ? f.note : ""); show("flowNote", f.running && !!f.note);
+  show("flowAsk", !!ask);
+  if (ask) {
+    $("flowAsk").dataset.kind = ask.kind;
+    text("flowAskText", ask.text);
+    if (!ask.choices.includes("code")) $("flowText").value = "";
+    if (!ask.choices.includes("weight")) $("flowGrams").value = "";
+    show("flowText", ask.choices.includes("code")); show("flowGrams", ask.choices.includes("weight"));
+  }
+  fill("flowButtons", ask ? ask.choices : [], () => (ask ? ask.choices : []).map((c, n) => make("button", { textContent: f.choices[c], className: n ? "" : "main", onclick: () => answerFlow(c) })));
+  show("flowMissing", !f.running && f.missing.length > 0);
+  fill("flowMissingList", f.missing, () => f.missing.map(m => make("li", { textContent: m })));
+  show("flowStart", !f.running); $("flowStart").disabled = busy || f.missing.length > 0;
+  show("flowUnlock", !!state.fw && f.locked); $("flowUnlock").disabled = !f.allow_real;
+  text("flowUnlock", f.allow_real ? "Mở khóa chế độ thật" : "Mở khóa: đóng chương trình, mở lại bằng run_that.bat");
+  show("flowSafe2", !f.running && f.missing.some(m => m.startsWith("Chưa xác nhận tay 2")));
+  show("damaged", f.running); $("damaged").disabled = !f.may_damage;
+  if (!busy) $("flowStep").checked = f.step;
+  show("goFlowset", !f.running); show("simCard", !!f.sim);
+  const rows = [["Cân được", i.weight_g && `${i.weight_g} g`], ["Nhãn", i.code], ["Đơn ghi", i.expected_g && `${i.expected_g} g`], ["Bãi", i.area],
+    ["Zone băng", i.zone && `${i.zone} (${i.share}%)`], ["Hình dạng", i.shape && f.shapes[i.shape]], ["Bài gắp", i.pick], ["Bài thả", i.drop]].filter(r => r[1]);
+  fill("flowInfo", rows, () => rows.flatMap(([k, v]) => [make("dt", { textContent: k }), make("dd", { textContent: v })]));
+  fill("flowRows", f.results, () => f.results.map(r => make("tr", {}, ...[r.time.slice(11), RESULT[r.result] + (r.mode === "gia" ? " (giả)" : ""), r.weight_g ? `${r.weight_g} g` : "", r.area,
+    [r.zone, f.shapes[r.shape]].filter(Boolean).join(", "), r.reason].map(v => make("td", { textContent: v })))));
+}
+const answerFlow = choice => post("flow_answer", { id: state.flow.prompt && state.flow.prompt.id, choice, value: choice === "code" ? $("flowText").value : choice === "weight" ? Number($("flowGrams").value) : null });
+
+// ---------- cài đặt luồng: sửa trên bản nháp, bấm Lưu mới gửi ----------
+let draft = null, dirty = false, drag = null;
+const NUMBERS = [["tolerance_g", "Lệch cho phép so với đơn (g)", 0.1], ["min_share", "Phần kiện nằm trong zone, ít nhất (%)", 1], ["frames", "Số khung hình phải giống nhau", 1],
+  ["square_max", "Hộp vuông: cạnh dài/ngắn tới", 0.01], ["rect_min", "Chữ nhật: cạnh dài/ngắn từ", 0.01], ["look_limit_s", "Chờ nhận dạng (s)", 1], ["qr_limit_s", "Chờ quét QR (s)", 1],
+  ["belt_speed", "Tốc độ băng (%)", 1], ["belt_limit_s", "Băng chạy tối đa (s)", 1], ["ir_ms", "Lọc nhiễu IR (ms)", 10], ["back_limit_s", "Thời gian chạy băng trả hàng (giây)", 1]];
+const field = (label, input) => make("label", {}, label + " ", input);
+const touch = () => { dirty = true; render(); };
+const numberInput = (value, step, set) => make("input", { type: "number", step, value, oninput: e => { set(e.target.value === "" ? null : Number(e.target.value)); touch(); } });
+function sequencePick(value, set, label) {
+  const names = state.sequences.map(s => s.name);
+  if (value && !names.includes(value)) names.unshift(value);
+  return make("select", { ariaLabel: label, onchange: e => { set(e.target.value); touch(); } }, ...["", ...names].map(n => make("option", { value: n, textContent: n || "chưa gán", selected: n === (value || "") })));
+}
+function assignTable(id, rows, columns, table, corner) {
+  const names = state.sequences.map(s => s.name);
+  fill(id, [rows, columns, table, names], () => [
+    make("tr", {}, make("th", { textContent: corner }), ...columns.map(([, title]) => make("th", { textContent: title }))),
+    ...rows.map(([row, title]) => make("tr", {}, make("td", { textContent: title }), ...columns.map(([col, name]) =>
+      make("td", {}, sequencePick((table[row] || {})[col], v => { table[row] = { ...table[row], [col]: v }; if (!v) delete table[row][col]; }, `${title}, ${name}`)))))]);
+}
+function renderFlowset() {
+  const f = state.flow, s = state.status;
+  if (!draft) { draft = structuredClone(f.config); dirty = false; for (const id of ["zoneList", "areaRows", "numberRows"]) $(id).dataset.key = ""; }
+  renderEye("zoneWait", "zoneRetry");
+  if (!yoloRunning) drawYolo();
+  show("beltSet", !draft.belt.length);
+  text("zoneSeen", dirty ? "Lưu cài đặt để thấy kết quả theo zone mới." : seenText(f.view));
+  fill("zoneList", draft.zones.map((_, n) => n), () => draft.zones.map((zone, n) => make("div", { className: "row" },
+    make("input", { type: "text", maxLength: 20, value: zone.name, ariaLabel: `Tên zone ${n + 1}`, style: `width:150px;border-color:${COLORS[n % COLORS.length]}`, oninput: e => {
+      const name = e.target.value; if (zone.name in draft.pick && !(name in draft.pick)) { draft.pick[name] = draft.pick[zone.name]; delete draft.pick[zone.name]; } zone.name = name; touch(); } }),
+    make("button", { textContent: "Xóa", ariaLabel: `Xóa ${zone.name}`, onclick: () => { delete draft.pick[zone.name]; draft.zones.splice(n, 1); $("zoneList").dataset.key = ""; touch(); } }))));
+  const shapes = Object.entries(f.shapes);
+  assignTable("pickTable", draft.zones.map(z => [z.name, z.name]), shapes, draft.pick, "Zone băng");
+  assignTable("dropTable", shapes, ["A", "B", "C"].map(a => [a, `Bãi ${a}`]), draft.drop, "Hình dạng");
+  const bad = f.assigned.filter(a => a.why.length), odd = f.assigned.filter(a => !a.why.length && a.warn.length);
+  const line = (a, list, head) => make("li", { textContent: `${head}${a.name} (${a.kind === "pick" ? "gắp" : "thả"}: ${a.for}): ${list.join(" ")}` });
+  fill("refusedList", [bad, odd, f.assigned.length], () => [...(bad.length ? bad.map(a => line(a, a.why, ""))
+    : [make("li", { textContent: f.assigned.length ? "Không có. Mọi bài đã gán đều dùng được." : "Chưa gán bài nào." })]),
+    ...odd.map(a => line(a, a.warn, "Cảnh báo, vẫn chạy được: "))]);
+  fill("areaRows", 1, () => Object.keys(draft.areas).map(a => make("div", { className: "card" }, make("b", { textContent: `Bãi ${a} ` }),
+    field("từ", numberInput(draft.areas[a][0], 1, v => { draft.areas[a][0] = v; })), field(" đến", numberInput(draft.areas[a][1], 1, v => { draft.areas[a][1] = v; })), " g")));
+  fill("numberRows", 1, () => NUMBERS.map(([key, label, step]) => field(label, numberInput(draft[key], step, v => { draft[key] = v; }))));
+  $("fsAxis").value = draft.belt_axis; $("fsOnly").value = draft.only_shape; $("fsReturn").value = draft.return; $("fsIr1").value = draft.ir_high[0]; $("fsIr2").value = draft.ir_high[1];
+  for (const n of [1, 2]) {
+    const known = s && s.ir;
+    $("lamp" + n).classList.toggle("seen", !known || !!s.ir[n - 1]);
+    text("lamp" + n, `IR ${n} (chân ${21 - n}): ${!known ? "chưa đọc được" : s.ir[n - 1] ? "CÓ VẬT" : "trống"}`);
+  }
+  $("fsSave").disabled = $("fsUndo").disabled = busy || !dirty;
+}
+$("beltSet").onclick = () => { draft.belt = [[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]; touch(); render(); };
+$("fsAxis").onchange = e => { draft.belt_axis = e.target.value; touch(); };
+$("fsOnly").onchange = e => { draft.only_shape = e.target.value; touch(); };
+$("fsReturn").onchange = e => { draft.return = e.target.value; touch(); };
+for (const n of [0, 1]) $("fsIr" + (n + 1)).onchange = e => { draft.ir_high[n] = Number(e.target.value); touch(); };
+$("fsSave").onclick = async () => { if (await post("flow_config", { config: draft })) { draft = null; render(); } };
+$("fsUndo").onclick = () => { draft = null; render(); };
+$("fsBack").onclick = async () => {
+  if (dirty && !await box("Bỏ các thay đổi chưa lưu?", "Các thay đổi trên màn này sẽ mất.", [["Bỏ thay đổi", true], ["Ở lại", null]])) return;
+  draft = null; view = "auto"; render();
+};
+const clamp01 = v => Math.round(Math.min(1, Math.max(0, v)) * 1e4) / 1e4;
+const rect = ({ from: [a, b], to: [c, d] }) => [Math.min(a, c), Math.min(b, d), Math.abs(a - c), Math.abs(b - d)];
+const pointer = e => { const r = $("zoneView").getBoundingClientRect(); return [clamp01((e.clientX - r.left) / r.width), clamp01((e.clientY - r.top) / r.height)]; };
+$("zoneView").onpointerdown = e => {
+  const [x, y] = pointer(e), r = $("zoneView").getBoundingClientRect();
+  $("zoneView").setPointerCapture(e.pointerId);
+  let best = 18;
+  drag = { from: [x, y], to: [x, y] };
+  [...draft.zones, { points: draft.belt }].forEach(zone => zone.points.forEach((p, k) => {
+    const far = Math.hypot((p[0] - x) * r.width, (p[1] - y) * r.height);
+    if (far < best) { best = far; drag = { zone, k }; }
+  }));
+};
+$("zoneView").onpointermove = e => {
+  if (!drag) return;
+  if (drag.zone) { drag.zone.points[drag.k] = pointer(e); dirty = true; } else drag.to = pointer(e);
+  drawYolo();
+};
+$("zoneView").onpointerup = () => {
+  if (drag && drag.from) {
+    const [x, y, w, h] = rect(drag);
+    if (w > 0.03 && h > 0.03 && draft.zones.length < 12) {
+      const name = Array.from({ length: 13 }, (_, n) => `Zone ${n + 1}`).find(n => !draft.zones.some(z => z.name === n));
+      draft.zones.push({ name, points: [[x, y], [clamp01(x + w), y], [clamp01(x + w), clamp01(y + h)], [x, clamp01(y + h)]] });
+      dirty = true;
+    }
+  }
+  drag = null;
+  render();
+};
+$("zoneView").onpointercancel = () => { drag = null; };
+$("goFlowset").onclick = () => { draft = null; view = "flowset"; render(); };
+$("yoloRetry").onclick = $("zoneRetry").onclick = () => post("eye_retry");
+$("flowStart").onclick = () => post("flow_start", { step: $("flowStep").checked });
+$("flowStep").onchange = () => post("flow_step", { on: $("flowStep").checked });
+$("damaged").onclick = () => post("flow_damaged");
+$("flowSafe2").onclick = () => confirmSafe(2);
+$("flowUnlock").onclick = async () => {
+  if (await box("Mở khóa chế độ thật?", "Băng tải và tay máy thật sẽ chạy. Không có ai trong tầm với, tay để gần công tắc nguồn servo, và đã thử từng bài bằng tay. Kết nối lại bo mạch thì phải mở khóa lại.",
+    [["Đã kiểm tra, mở khóa", true], ["Hủy", null]])) post("flow_unlock", { sure: true });
+};
+for (const id of ["flowText", "flowGrams"]) $(id).onkeydown = e => { if (e.key === "Enter") answerFlow(id === "flowText" ? "code" : "weight"); };
+$("simPut").onclick = () => post("flow_sim", { op: "put", grams: Number($("simGrams").value), shape: $("simShape").value, slip: $("simSlip").checked });
+$("simMove").onclick = () => post("flow_sim", { op: "move" });
+$("simTake").onclick = () => post("flow_sim", { op: "take" });
+$("simShape").append(...[["vuong", "hộp vuông"], ["doc", "chữ nhật dọc băng"], ["ngang", "chữ nhật ngang băng"]].map(([value, textContent]) => make("option", { value, textContent })));
+
+// ---------- nút ----------
+let beltHeld = false, prefsHeld = false;
+$("cut").onclick = () => { if (answer) answer(null); again = false; post("off"); };
+$("hold").onclick = () => post("stop");
+$("startSafe").onclick = () => confirmSafe(state.failed);
+$("missingFind").onclick = () => post("find");
+$("advTitle").textContent = `Nâng cao, Tay ${ARM}`;
+for (const b of $("arms").children) {
+  b.disabled = Number(b.dataset.arm) === ARM;
+  b.onclick = () => { location.search = `?arm=${b.dataset.arm}`; };
+}
+$("startGo").onclick = () => state.error ? fix(state.fix) : post("start");
+$("alertFix").onclick = () => fix(state && state.fix);
+$("setupFlip").onclick = async () => {
+  if (state.setup.wide || await support("Phần mềm sẽ đảo chiều khớp này, rồi bật lại từ đầu.")) post("setup_dir", { same: false });
+};
+$("introUse").onclick = () => { localStorage.removeItem(LATER); post("setup_skip", { sure: true }); };
+$("introGo").onclick = () => { localStorage.removeItem(LATER); post("setup_begin"); };
+$("offGo").onclick = () => { again = true; render(); };
+$("askYes").onclick = () => post("power");
+$("askNo").onclick = () => post("disconnect");
+
+for (const b of $("setupNudge").querySelectorAll("button")) holdable(b, () => post("setup_nudge", { delta: Number(b.dataset.d) }));
+$("setupGo").onclick = async () => {
+  const { stage } = state.setup, number = $("setupNumber").value === "" ? null : Number($("setupNumber").value);
+  if (stage === "on") return post("setup_on", state.guide ? { start: number } : {});
+  if (stage === "dir") return post("setup_dir", { same: true });
+  if (stage === "travel") return await support("Lưu thang đo mới sẽ tắt mọi khớp.") && post("setup_travel", { degrees: number });
+  post(stage === "done" ? "setup_next" : "setup_mark");
+};
+$("setupExtend").onclick = async () => {
+  if (state.setup.extended || await box("Nới khoảng của kẹp?", "Ngoài khoảng 70° đến 105° chưa ai kiểm chứng. Kẹp có thể gồng và nóng. Mỗi lần chỉ nới 1°, dừng ngay khi kẹp vừa chạm hoặc kêu.", [["Nới 1°", true], ["Hủy", null]]))
+    post("setup_extend");
+};
+$("wrongJoint").onclick = async () => {
+  const joint = state.setup.joint, drawing = drawArm(joint, j => answer && answer(j));
+  const list = make("div", { className: "row" }, ...NAMES.map((n, j) => make("button", { textContent: n, onclick: () => answer(j) })));
+  const moved = await box("Khớp nào vừa động?", "Bấm vào khớp đó trong hình.", [["Đóng", null]], make("div", {}, drawing, list));
+  if (moved === null) return;
+  if (moved === joint) return box("Đúng khớp rồi", `${NAMES[joint]} chính là khớp đang cài. Cứ làm tiếp.`, [["Làm tiếp", null]]);
+  if (await support(`Sẽ đổi dây của ${NAMES[joint]} và ${NAMES[moved]} trong phần mềm.`)) post("setup_swap", { moved });
+};
+$("noMotion").onclick = async () => {
+  const next = await box("Không có gì chuyển động?", "Kiểm tra công tắc nguồn servo đang bật và giắc của khớp này cắm chặt, rồi thử nhích lại. Nếu vẫn không động, thử ổ cắm khác trên mạch servo.",
+    [["Thử nhích lại", "wiggle"], ["Thử ổ cắm khác", "socket"], ["Đóng", null]]);
+  if (next === "wiggle") post("setup_wiggle");
+  if (next === "socket" && await support("Phần mềm sẽ chuyển sang ổ cắm trống kế tiếp, không cần rút dây.")) post("setup_socket");
+};
+$("setupLeave").onclick = async () => {
+  if (!state.status.on || await support("Đây là nút THOÁT, không phải bước tiếp theo. Khớp đang làm dở phải làm lại từ đầu, các khớp đã xong vẫn được lưu.")) {
+    if (ARM === 2) localStorage.setItem(LATER, "1");
+    post("setup_leave");
+  }
+};
+$("introSkip").onclick = $("setupSkip").onclick = async () => {
+  const where = state.guide ? `sẽ dùng giới hạn và Home của ${state.guide.from}. Đế và Vai của tay này dùng servo khác, nên góc thật có thể khác nhiều.` : "sẽ dùng giới hạn chưa kiểm chứng (thường là 0° đến 180°, kẹp 70° đến 105°).";
+  if (await box("Bỏ qua cài đặt?", `Các khớp chưa cài ${where} Khi bật, khớp có thể giật mạnh tới Home, đâm vào cữ chặn hoặc va vào người. Tay sẽ thả lỏng ngay khi bấm: hãy đỡ tay. Khi bật lại, đứng ngoài tầm với và để tay ở công tắc nguồn servo.`,
+    [["Bỏ qua, tôi hiểu", true], ["Hủy", null]])) post("setup_skip", { sure: true });
+};
+
+$("parkGo").onclick = () => post(state.status.busy || !state.at_home ? "park_cancel" : "park_off");
+$("parkNo").onclick = () => post("park_cancel");
+$("powerOff").onclick = () => toHome("park");
+$("run").onclick = () => post(...(state.status.busy ? ["stop"] : ["seq_run", { name: current }]));
+$("home").onclick = () => toHome("home");
+$("goBelt").onclick = () => { view = "belt"; render(); };
+$("goAdv").onclick = () => { view = "adv"; render(); };
+$("goTeach").onclick = $("firstTeach").onclick = async () => {
+  if (state.sequences.length || await post("seq_new")) { view = "teach"; render(); }
+};
+document.querySelectorAll(".back").forEach(b => { b.onclick = () => { if (state && state.scan.preview && state.scan.on) post("scan_stop"); view = "ready"; render(); }; });
+for (const id of ["tiles", "startTiles"]) $(id).append(...TILES.map(t => make("button", { textContent: t.name, onclick: t.open })));
+
+$("scanRetry").onclick = openScan;
+$("previewStop").onclick = () => post("scan_stop");
+$("cameraSave").onclick = () => post("camera_save", { camera: state.scan.preview });
+$("scanType").onclick = async () => { await post("scan_stop"); openOrder(); };
+$("scanBack").onclick = async () => { await post("scan_stop"); view = "ready"; render(); };
+$("orderType").onclick = openOrder;
+document.querySelectorAll("#orderAssign button").forEach(b => { b.onclick = () => post("order_assign", { code: state.order.code, place: b.dataset.place }); });
+$("orderBack").onclick = () => { view = "ready"; render(); };
+$("orderGo").onclick = async () => {
+  const { action, code } = state.order || { action: "type" };
+  if (action === "scan") return openScan();
+  if (action === "retry") return post("order_lookup", { code });
+  if (action === "type") return post("order_lookup", { code: $("orderCode").value });
+  await post("order_login", { code, username: $("loginName").value.trim().toLowerCase(), password: $("loginPass").value });
+  $("loginPass").value = "";
+};
+$("scaleGo").onclick = () => post(state.fw ? "scale_zero" : "start");
+$("scaleCal").onclick = () => post("scale_cal", { grams: Number($("scaleGrams").value) });
+$("scaleAgain").onclick = async () => { if (await box("Cân đã trống chưa?", "Lấy hết đồ ra trước. Nếu còn đồ trên cân, các số sau sẽ sai.", [["Đã trống, đặt về 0", true], ["Hủy", null]])) post("scale_zero"); };
+for (const id of ["orderCode", "loginName", "loginPass"]) $(id).onkeydown = e => { if (e.key === "Enter") $("orderGo").click(); };
+
+$("seqPick").onchange = $("teachPick").onchange = e => { current = e.target.value; render(); };
+$("seqNew").onclick = async () => { if (await post("seq_new")) { current = state.sequences[state.sequences.length - 1].name; render(); } };
+$("seqImport").onclick = () => $("seqFile").click();
+$("seqFile").onchange = async () => {
+  const file = $("seqFile").files[0];
+  if (!file) return;
+  let data = null;
+  try { data = JSON.parse((await file.text()).replace(/^\uFEFF/, "")); } catch { /* máy chủ sẽ báo sai định dạng */ }
+  $("seqFile").value = "";  // để chọn lại đúng file đó vẫn chạy
+  const steps = data && Array.isArray(data.steps) && data.steps.length <= 30 ? data.steps : null;
+  if (await post("seq_import", { name: file.name.replace(/\.json$/i, ""), steps })) { current = state.sequences[state.sequences.length - 1].name; render(); }
+};
+$("seqRename").onclick = async () => {
+  const field = make("input", { type: "text", maxLength: 30, value: current, ariaLabel: "Tên bài" });
+  const done = box("Đổi tên bài", "Đặt tên dễ nhớ, ví dụ Gắp hộp.", [["Lưu tên", true], ["Hủy", null]], field);
+  field.onkeydown = e => { if (e.key === "Enter") answer(true); };
+  field.select();
+  if (await done) { const name = field.value.trim(); if (await post("seq_rename", { name: current, new: name })) { current = name; render(); } }
+};
+$("seqDelete").onclick = async () => { if (await box(`Xóa ${current}?`, "Không khôi phục lại được.", [["Xóa", true], ["Hủy", null]])) post("seq_delete", { name: current }); };
+$("stepSave").onclick = async () => {
+  if (state.status.busy && !holding) return post("stop");
+  if (!current && !await post("seq_new")) return;
+  post("step_save", { name: current });
+};
+$("draftOk").onclick = async () => {
+  if (await box("Bỏ nhãn nháp?", "Chỉ làm khi mọi bước đã đi thử và tay không chạm vào đâu. Sau đó bài chạy liền được và dùng được trong luồng tự động.", [["Đã kiểm tra từng bước", true], ["Hủy", null]]))
+    post("seq_approve", { name: current, sure: true });
+};
+$("tryRun").onclick = () => post("seq_run", { name: current });
+$("teachDone").onclick = () => { view = "ready"; render(); };
+$("teachHome").onclick = () => toHome("home");
+$("homeSet").onclick = async () => {
+  if (await box("Đặt tư thế này làm Home?", "Tay máy sẽ về đây khi bấm Về Home, khi tắt và khi bật lại. Đây cũng là tư thế nghỉ: khi tay này nằm ở đây, tay kia được phép chạy. Chọn tư thế mà tay máy tự đứng vững khi mất điện và không cản tay kia.",
+    [["Đặt làm Home", true], ["Hủy", null]])) post("set_home");
+};
+$("gripOpen").onclick = () => post("gripper", { open: true });
+$("gripClose").onclick = () => post("gripper", { open: false });
+$("gripOpenAt").oninput = $("gripCloseAt").oninput = () => { gripDirty = true; render(); };
+$("gripSave").onclick = async () => {
+  const angle = id => $(id).value === "" ? null : Number($(id).value);
+  if (await post("grip_range", { open: angle("gripOpenAt"), close: angle("gripCloseAt") })) { gripDirty = false; render(); }
+};
+
+$("beltGo").onclick = () => post("belt", { op: state.status.belt.run ? "STOP" : "START" });
+$("beltIr2").onclick = () => post("belt", { op: "IR2" });
+$("beltDir").onclick = () => post("belt", { op: state.status.belt.dir === "FWD" ? "DIR:REV" : "DIR:FWD" });
+$("beltSpeed").oninput = () => { beltHeld = true; text("beltPct", $("beltSpeed").value + "%"); };
+$("beltSpeed").onchange = async () => { await post("belt", { op: "speed", value: Number($("beltSpeed").value) }); beltHeld = false; };
+$("speed").oninput = $("pause").oninput = () => { prefsHeld = true; text("speedText", $("speed").value + "%"); };
+$("prefsSave").onclick = async () => { if (await post("prefs", { speed: Number($("speed").value), pause: Number($("pause").value) })) prefsHeld = false; };
+$("arm2Out").onclick = async () => {
+  let data = null;
+  try { data = await (await fetch("/api/arm2_export")).json(); } catch { offline = true; return render(); }
+  if (data.error) return box("Chưa xuất được", data.error, [["Đóng", null]]);
+  const now = new Date(), two = n => String(n).padStart(2, "0");
+  const link = make("a", { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" })),
+    download: `tay2_${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}_${two(now.getHours())}${two(now.getMinutes())}.json` });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+};
+$("arm2In").onclick = () => $("arm2File").click();
+$("arm2File").onchange = async () => {
+  const file = $("arm2File").files[0];
+  if (!file) return;
+  let data = null;
+  try { data = JSON.parse((await file.text()).replace(/^\uFEFF/, "")); } catch { /* máy chủ sẽ báo sai định dạng */ }
+  $("arm2File").value = "";
+  if (!await post("arm2_import", { data })) return;
+  const rows = state.changes;
+  if (!rows.length) return box("Không có gì khác", "Tay 2 trên máy này đã giống hệt file.", [["Đóng", null]]);
+  const cell = value => make("td", { textContent: value, style: "padding:4px 10px 4px 0;overflow-wrap:anywhere;vertical-align:top" });
+  const table = make("table", { style: "width:100%;font-size:15px;text-align:left" }, make("thead", {}, make("tr", {}, ...["Mục", "Đang có", "Trong file"].map(t => make("th", { textContent: t })))),
+    make("tbody", {}, ...rows.map(row => make("tr", {}, ...row.map(cell)))));
+  if (await box("Nhập tay 2 từ file này?", `${rows.length} chỗ khác nhau. Các bài của tay 2 không có trong file sẽ bị xóa. Bản cũ được lưu lại trong thư mục hmi2 (tay2_truoc_nhap_...). Tay 1 không đổi, không tay nào chạy. Mục Đã cài đặt cũng được chép, nên tay 2 bật được mà không phải cài đặt lại: chỉ nhập khi đây đúng là tay 2 đó, cùng servo, cùng cách cắm dây (SDA 10, SCL 11).`,
+    [["Đúng tay 2 đó, nhập", true], ["Hủy", null]], make("div", { style: "max-height:45vh;overflow:auto" }, table)) && await post("arm2_import", { data, sure: true })) {
+    for (const row of calRows) row.dirty = false;
+    box("Đã nhập tay 2", "Trước khi bật tay 2: đưa tay về gần Home mới. Nếu Home, xung, chiều hoặc kênh đã đổi thì phải bấm Đặt làm Home lại để xác nhận tư thế nghỉ.", [["Đã hiểu", null]]);
+  }
+};
+$("flashGo").onclick = flash;
+$("disconnect").onclick = async () => { if (!state.status.on || await support("Ngắt kết nối sẽ tắt tay máy.")) { view = "ready"; post("disconnect"); } };
+render();
+poll();
+new Worker("/nhip.js");  // báo còn trang đang mở, kể cả khi trang bị ẩn hoặc đang hiện hộp thoại
+</script>
+</body>
+</html>

@@ -10,9 +10,26 @@ samples/
 dataset/raw/
 tools/capture_settings.json
 .venv/
+.playwright-mcp/
 tools/label_settings.json
 dataset/labeled/
 dist/
 
 CLAUDE.md
 tools/live_detect_settings.json
+
+# Local developer artifacts
+/graphify-out/
+/.playwright-mcp/
+/.mentor-hmi/
+/.env
+/.kilo-hmi/
+dataset/
+.codex
+backup/
+.review-pytest-*/
+*.lock
+firmware/.pio/
+
+# 186 MB, vượt giới hạn 100 MB của GitHub; bản sao ở C:\Work\_backup
+models/patchcore/*.pt

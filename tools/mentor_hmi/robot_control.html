@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="hmi-token" content="__HMI_TOKEN__">
+    <title>Mentor Robot Teaching · Phase 4A</title>
+    <link rel="stylesheet" href="/mentor.css">
+    <script src="/commissioning.js" defer></script>
+</head>
+<body>
+<div class="app-shell">
+    <header class="topbar">
+        <div class="topbar-left">
+            <span class="brand-mark">ARM-6</span>
+            <span class="brand-title">Robot Arm 6 DOF</span>
+            <span class="topbar-sep"></span>
+            <span class="view-breadcrumb" id="activeViewTitle">Teaching Studio</span>
+        </div>
+        <div class="topbar-right">
+            <div class="uart-group">
+                <select id="portSelect" aria-label="Serial port"></select>
+                <button id="refreshPorts" class="btn btn-secondary" type="button">Refresh</button>
+                <select id="baudrate" aria-label="Baud rate">
+                    <option value="115200" selected>115200</option>
+                    <option value="57600">57600</option>
+                    <option value="230400">230400</option>
+                    <option value="460800">460800</option>
+                </select>
+                <button id="connectBtn" class="btn btn-success">Connect</button>
+                <button id="disconnectBtn" class="btn btn-secondary" disabled>Disconnect</button>
+            </div>
+            <button id="stop" class="btn-estop-top" disabled>Software STOP</button>
+        </div>
+    </header>
+    <aside class="sidebar">
+        <nav class="nav-list" aria-label="Primary">
+            
+<button class="nav-item active" data-view="teaching">
+                    <svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2"/><circle cx="12" cy="10" r="2"/><circle cx="19" cy="6" r="2"/><path d="M7.5 16.5 10.8 11.6M13.7 9 17.3 6.8"/></svg>
+                    <span>Teaching Studio</span>
+                </button>
+<button class="nav-item" data-view="vision">
+                    <svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>
+                    <span>Vision</span>
+                </button>
+
+        </nav>
+        <div class="sidebar-footer">ESP32-S3 · Phase 4A</div>
+    </aside>
+    <main class="workspace">
+        <div class="telemetry-strip" aria-label="Persistent controller status">
+            <span id="connStatus" class="status-badge status-disconnected">Disconnected</span>
+            <span class="telemetry-item">Port: <strong id="telemetryPort">—</strong></span>
+            <span class="telemetry-item">Firmware: <strong id="telemetryFirmware">—</strong></span>
+            <span class="telemetry-item">Heartbeat: <strong id="telemetryHb">—</strong></span>
+            <span id="faultStatus" class="telemetry-item">Fault —</span>
+            <span id="outputStatus" class="status-badge status-error">Unconfirmed</span>
+            <div class="telemetry-actions">
+                <button id="arm" class="btn btn-secondary" disabled>Arm Virtual</button>
+                <button id="reset" class="btn btn-secondary" disabled>Reset Fault</button>
+            </div>
+        </div>
+        <p id="message" class="hmi-note" role="status" aria-live="polite"></p>
+        <section id="view-teaching" class="view-section active">
+            <div class="view-header"><h2>Teaching Studio</h2></div>
+            <div class="surface" id="readinessPanel">
+                <div class="readiness-row">
+                    <span id="probeStatus" class="status-badge status-disconnected">I2C unverified</span>
+                    <span id="savedMapStatus" class="status-badge status-disconnected">Map unset</span>
+                    <span id="seedPoseStatus" class="status-badge status-disconnected">Pose not seeded</span>
+                    <span id="j5LimitsStatus" class="status-badge status-disconnected">J5 Limits: Accepted (unverified)</span>
+                    <span id="j5PoseStatus" class="status-badge status-disconnected">J5 Position: Unverified</span>
+                    <span id="hwConfigStatus" class="hmi-note" style="margin:0;"></span>
+                </div>
+                <div class="section-subtitle">Initial Resting Pose (enter actual angles; never assume 90°)</div>
+                <div class="joint-grid-6">
+                    <label class="joint-field">J0 Base<input id="initPose0" class="hmi-input" type="number" min="0" max="180" placeholder="deg"></label>
+                    <label class="joint-field">J1 Shoulder<input id="initPose1" class="hmi-input" type="number" min="0" max="180" placeholder="deg"></label>
+                    <label class="joint-field">J2 Elbow<input id="initPose2" class="hmi-input" type="number" min="0" max="180" placeholder="deg"></label>
+                    <label class="joint-field">J3 Wrist<input id="initPose3" class="hmi-input" type="number" min="0" max="180" placeholder="deg"></label>
+                    <label class="joint-field">J4 Tool<input id="initPose4" class="hmi-input" type="number" min="0" max="180" placeholder="deg"></label>
+                    <label class="joint-field">J5 Gripper<input id="initPose5" class="hmi-input" type="number" min="70" max="105" placeholder="deg"></label>
+                </div>
+                <div class="readiness-actions">
+                    <button id="seedPose" class="btn btn-secondary" disabled>Set Resting Pose</button>
+                    <label class="serial-check"><input type="checkbox" id="chkJ5PoseVerified"> Physically verified J5 jaw/horn matches seeded J5 angle (never assume 90°)</label>
+                    <button id="verifyJ5Pose" class="btn btn-secondary" disabled>Confirm Physical J5 Position</button>
+                </div>
+                <div class="readiness-actions">
+                    <label class="serial-check"><input type="checkbox" id="chkPhysicalReady"> Power isolation &amp; power-loss support verified (no E-STOP; Arm 1 &amp; conveyor isolated; unloaded)</label>
+                </div>
+                <div class="readiness-actions">
+                    <select id="singleJointSelect" class="hmi-input" style="width:auto;margin:0;" aria-label="Single joint">
+                        <option value="0">J0 · Base</option>
+                        <option value="1">J1 · Shoulder</option>
+                        <option value="2">J2 · Elbow</option>
+                        <option value="3">J3 · Wrist</option>
+                        <option value="4">J4 · Tool Rotate</option>
+                        <option value="5">J5 · Gripper</option>
+                    </select>
+                    <button id="authSingle" class="btn btn-primary" disabled>Arm Single-Joint (≤15°)</button>
+                    <button id="authFull" class="btn btn-primary" disabled>Arm Full-Arm</button>
+                    <button id="inhibitOutputs" class="btn btn-secondary" disabled>Inhibit</button>
+                </div>
+                <div class="section-subtitle">Restricted J5 Calibration Mode (single-axis · 1–2° diagnostic jogs only · separate from normal operation)</div>
+                <div class="readiness-actions">
+                    <label class="serial-check"><input type="checkbox" id="chkCalibrateJ5Ready"> J5 gripper unloaded &amp; clear for restricted 1–2° single-axis calibration</label>
+                    <button id="authCalibrateJ5" class="btn btn-secondary" disabled>Arm J5 Calibration (1–2°)</button>
+                </div>
+                <details class="map-details">
+                    <summary>Edit PCA9685 channel map &amp; gripper limits</summary>
+                    <div class="joint-grid-6" style="margin-top:8px;">
+                        <label class="joint-field">J0 Base<input id="mapCh0" class="hmi-input" type="number" min="0" max="15" placeholder="ch"></label>
+                        <label class="joint-field">J1 Shoulder<input id="mapCh1" class="hmi-input" type="number" min="0" max="15" placeholder="ch"></label>
+                        <label class="joint-field">J2 Elbow<input id="mapCh2" class="hmi-input" type="number" min="0" max="15" placeholder="ch"></label>
+                        <label class="joint-field">J3 Wrist<input id="mapCh3" class="hmi-input" type="number" min="0" max="15" placeholder="ch"></label>
+                        <label class="joint-field">J4 Tool<input id="mapCh4" class="hmi-input" type="number" min="0" max="15" placeholder="ch"></label>
+                        <label class="joint-field">J5 Gripper<input id="mapCh5" class="hmi-input" type="number" min="0" max="15" placeholder="ch"></label>
+                    </div>
+                    <div class="row">
+                        <button id="probeI2c" class="btn btn-secondary" disabled>Re-probe I2C</button>
+                        <button id="loadMentorMapPreset" class="btn btn-secondary" type="button">Load Mentor Preset [0, 1, 8, 3, 4, 5]</button>
+                        <button id="applyMap" class="btn btn-secondary" disabled>Apply &amp; Save Map</button>
+                    </div>
+                    <label class="serial-check" style="margin-bottom:8px;"><input type="checkbox" id="chkConfirmWiring"> Verified channels against physical wiring</label>
+                    <div class="row">
+                        <label class="joint-field">Gripper Min (°)<input id="limitMin5" class="hmi-input" type="number" min="0" max="180" value="70"></label>
+                        <label class="joint-field">Gripper Max (°)<input id="limitMax5" class="hmi-input" type="number" min="0" max="180" value="105"></label>
+                        <button id="applyGripperLimits" class="btn btn-secondary" disabled>Apply Gripper Limits (Accepted Config · Non-Actuating)</button>
+                    </div>
+                    <div class="row" style="margin-top:6px;">
+                        <label class="serial-check"><input type="checkbox" id="chkJ5LimitsVerified"> Physically verified J5 mechanical open/close limits with current pulse range</label>
+                        <button id="verifyJ5Limits" class="btn btn-secondary" disabled>Mark J5 Limits Physically Verified</button>
+                    </div>
+                </details>
+            </div>
+            <div class="grid-2">
+                <div class="surface">
+                    <div class="surface-title">Joint teaching</div>
+                    <p id="motionStatus" class="hmi-note">Disconnected</p>
+                    <p id="teachingGateHint" class="gate-hint" role="status"></p>
+                    <p class="hmi-note">Measured physical positions: unavailable</p>
+                    <div class="servo-list">
+                            <div class="servo-item">
+                                <div class="servo-header">
+                                    <span class="servo-name" id="joint0">Base (Servo 0)</span>
+                                    <span class="servo-value">Target <span id="value0">90°</span> · Commanded <output id="commanded0">—</output></span>
+                                </div>
+                                <input type="range" min="0" max="180" value="90" class="slider" id="servo0" aria-labelledby="joint0">
+                                <div class="nudge-group">
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="0" data-nudge-delta="-5">-5°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="0" data-nudge-delta="-1">-1°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="0" data-nudge-delta="1">+1°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="0" data-nudge-delta="5">+5°</button>
+                                </div>
+                            </div>
+                            <div class="servo-item">
+                                <div class="servo-header">
+                                    <span class="servo-name" id="joint1">Shoulder (Servo 1)</span>
+                                    <span class="servo-value">Target <span id="value1">90°</span> · Commanded <output id="commanded1">—</output></span>
+                                </div>
+                                <input type="range" min="0" max="180" value="90" class="slider" id="servo1" aria-labelledby="joint1">
+                                <div class="nudge-group">
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="1" data-nudge-delta="-5">-5°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="1" data-nudge-delta="-1">-1°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="1" data-nudge-delta="1">+1°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="1" data-nudge-delta="5">+5°</button>
+                                </div>
+                            </div>
+                            <div class="servo-item">
+                                <div class="servo-header">
+                                    <span class="servo-name" id="joint2">Elbow (Servo 2)</span>
+                                    <span class="servo-value">Target <span id="value2">90°</span> · Commanded <output id="commanded2">—</output></span>
+                                </div>
+                                <input type="range" min="0" max="180" value="90" class="slider" id="servo2" aria-labelledby="joint2">
+                                <div class="nudge-group">
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="2" data-nudge-delta="-5">-5°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="2" data-nudge-delta="-1">-1°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="2" data-nudge-delta="1">+1°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="2" data-nudge-delta="5">+5°</button>
+                                </div>
+                            </div>
+                            <div class="servo-item">
+                                <div class="servo-header">
+                                    <span class="servo-name" id="joint3">Wrist (Servo 3)</span>
+                                    <span class="servo-value">Target <span id="value3">90°</span> · Commanded <output id="commanded3">—</output></span>
+                                </div>
+                                <input type="range" min="0" max="180" value="90" class="slider" id="servo3" aria-labelledby="joint3">
+                                <div class="nudge-group">
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="3" data-nudge-delta="-5">-5°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="3" data-nudge-delta="-1">-1°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="3" data-nudge-delta="1">+1°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="3" data-nudge-delta="5">+5°</button>
+                                </div>
+                            </div>
+                            <div class="servo-item">
+                                <div class="servo-header">
+                                    <span class="servo-name" id="joint4">Tool Rotate (Servo 4)</span>
+                                    <span class="servo-value">Target <span id="value4">90°</span> · Commanded <output id="commanded4">—</output></span>
+                                </div>
+                                <input type="range" min="0" max="180" value="90" class="slider" id="servo4" aria-labelledby="joint4">
+                                <div class="nudge-group">
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="4" data-nudge-delta="-5">-5°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="4" data-nudge-delta="-1">-1°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="4" data-nudge-delta="1">+1°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="4" data-nudge-delta="5">+5°</button>
+                                </div>
+                            </div>
+                            <div class="servo-item">
+                                <div class="servo-header">
+                                    <span class="servo-name" id="joint5">Gripper (Servo 5)</span>
+                                    <span class="servo-value">Target <span id="value5">90°</span> · Commanded <output id="commanded5">—</output></span>
+                                </div>
+                                <input type="range" min="70" max="105" value="90" class="slider" id="servo5" aria-labelledby="joint5">
+                                <div class="nudge-group">
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="5" data-nudge-delta="-2">-2°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="5" data-nudge-delta="-1">-1°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="5" data-nudge-delta="1">+1°</button>
+                                    <button type="button" class="btn btn-secondary nudge-btn" data-nudge-joint="5" data-nudge-delta="2">+2°</button>
+                                </div>
+                                <div class="row" style="margin-top:6px;">
+                                    <label class="joint-field">J5 Motion Mode
+                                        <select id="j5MotionMode" class="hmi-input" disabled>
+                                            <option value="scurve">S-Curve</option>
+                                            <option value="direct">Direct PWM (J5 only)</option>
+                                        </select>
+                                    </label>
+                                    <span id="j5PulseRange" class="hmi-note">J5 PWM: 500–2500 µs (102–512 ticks)</span>
+                                </div>
+                            </div>
+                        </div>
+
+                    <button id="returnHome" class="btn btn-primary btn-block" disabled>Return to Home</button>
+                    <button id="setHome" class="btn btn-secondary btn-block" disabled>Set Home Pose</button>
+                    <output id="homePose" aria-live="polite"></output>
+                    <div id="homeConfirmation" hidden>
+                        <p id="homeReplacement"></p>
+                        <button id="confirmHome" class="btn btn-primary">Save Home Pose</button>
+                        <button id="cancelHome" class="btn btn-secondary">Cancel</button>
+                    </div>
+                    <button id="setTransition" class="btn btn-secondary btn-block">Set Common Transition Pose</button>
+                    <button id="insertTransition" class="btn btn-secondary btn-block" disabled>Add Transition Pose Step</button>
+                    <output id="transitionPose" aria-live="polite"></output>
+                    <div id="transitionConfirmation" hidden>
+                        <p id="transitionReplacement"></p>
+                        <button id="confirmTransition" class="btn btn-primary">Save Transition Pose</button>
+                        <button id="cancelTransition" class="btn btn-secondary">Cancel</button>
+                    </div>
+                    <label id="jogTiming" for="jogDuration" hidden>Manual move duration (ms)
+                        <input id="jogDuration" class="hmi-input" type="number" min="100" max="10000" step="1" value="1000" required>
+                    </label>
+                    <button id="syncSliders" class="btn btn-secondary btn-block" disabled>Sync Sliders to Controller</button>
+                    <button id="apply" class="btn btn-secondary btn-block" disabled>Apply current target</button>
+                    <button id="capture" class="btn btn-success btn-block" disabled>Capture commanded waypoint</button>
+                </div>
+                <div class="surface" id="studioEditor">
+                    <div class="surface-title">Virtual worksheets</div>
+                    <button id="newScenario" class="btn btn-secondary btn-block">New scenario</button>
+                    <label for="scenarioName">Scenario name</label>
+                    <input id="scenarioName" class="hmi-input" maxlength="80" required>
+                    <output id="saveStatus" aria-live="polite"></output>
+                    <button id="save" class="btn btn-success btn-block">Save scenario</button>
+                    <button id="duplicate" class="btn btn-secondary">Duplicate scenario</button>
+                    <button id="delete" class="btn btn-secondary">Delete saved scenario</button>
+                    <div class="surface-title">Waypoints and virtual playback</div>
+                    <div id="scenarioList"></div>
+                    <p id="transitionAlignment" class="hmi-note"></p>
+                    <button id="append" class="btn btn-secondary btn-block">Add step from sliders</button>
+                    <button id="clearSteps" class="btn btn-secondary btn-block">Clear steps</button>
+                    <button id="preview" class="btn btn-primary btn-block" disabled>Preview virtual script</button>
+                    <button id="cancelPreview" class="btn btn-secondary btn-block" disabled>Cancel preview</button>
+                    <output id="previewStatus" class="hmi-note" aria-live="polite"></output>
+                    <p><output id="previewAngles" class="hmi-note"></output></p>
+                    <p id="timingSupport" class="hmi-note"></p>
+                    <button id="runSimulation" class="btn btn-secondary btn-block" disabled>Run controller simulation</button>
+                    <details class="scenario-library" open>
+                        <summary>Scenario library</summary>
+                    <label for="savedScenarios">Saved on this computer</label>
+                    <select id="savedScenarios" class="hmi-input"></select>
+                    <button id="openSaved" class="btn btn-secondary btn-block">Open saved scenario</button>
+                    <label for="browserScenarios">Previous saves in this browser</label>
+                    <select id="browserScenarios" class="hmi-input"></select>
+                    <button id="openBrowser" class="btn btn-secondary">Open browser copy</button>
+                    <button id="migrateBrowser" class="btn btn-secondary">Copy to server</button>
+                    <label for="scenarioFileSelect">Arm 2 scenario templates</label>
+                    <select id="scenarioFileSelect" class="hmi-input">
+                        <option value="PICK_P1">PICK_P1 (Upper pickup)</option>
+                        <option value="PICK_P2">PICK_P2 (Middle pickup)</option>
+                        <option value="PICK_P3">PICK_P3 (Lower pickup)</option>
+                        <option value="PLACE_A">PLACE_A (Accepted destination)</option>
+                        <option value="PLACE_B">PLACE_B (Rejected destination)</option>
+                    </select>
+                    <button id="load" class="btn btn-secondary btn-block">Load script</button>
+                    <label for="import">Import Mentor v2 JSON</label>
+                    <input id="import" class="hmi-input" type="file" accept=".json,application/json">
+                    <button id="export" class="btn btn-secondary btn-block" disabled>Export JSON</button>
+                    </details>
+                </div>
+            </div>
+        </section>
+        <section id="view-vision" class="view-section">
+            <div class="view-header"><h2>Live Vision</h2></div>
+            <div class="surface"><p class="hmi-note">Camera feed and YOLO detection are disconnected.</p></div>
+        </section>
+        <details id="serialMonitor" class="surface serial-monitor">
+            <summary id="serialMonitorSummary">Live Serial Monitor · TX 0 · RX 0 · ERR 0</summary>
+            <div class="serial-toolbar">
+                <select id="logFilter" aria-label="Log filter">
+                    <option value="ALL">All events</option>
+                    <option value="TX">TX only</option>
+                    <option value="RX">RX only</option>
+                    <option value="INFO">INFO</option>
+                    <option value="WARN">WARN</option>
+                    <option value="ERROR">ERROR</option>
+                </select>
+                <input id="logSearch" type="text" placeholder="Filter text..." aria-label="Filter log text">
+                <label class="serial-check"><input type="checkbox" id="logHideNoisy" checked> Hide HB/STATUS</label>
+                <label class="serial-check"><input type="checkbox" id="logAutoscroll" checked> Autoscroll</label>
+                <button id="logPause" class="btn btn-secondary" type="button">Pause</button>
+                <button id="logClear" class="btn btn-secondary" type="button">Clear</button>
+                <button id="logExport" class="btn btn-secondary" type="button">Export Log</button>
+            </div>
+            <div id="serialLogViewport" class="log-viewport" role="log" aria-live="off"></div>
+        </details>
+    </main>
+</div>
+</body>
+</html>

@@ -1,0 +1,151 @@
+{
+  "shared_eval": {
+    "status": "experimental",
+    "provisional_threshold_used": 60.9578800201416,
+    "locked_test_sha256": "b8259f23d506d67ccadec1564792553c125751413313663bf18143f02385665d",
+    "crop_failures_in_test": 0,
+    "ambiguous_in_test": 0,
+    "full_patchcore_unseen": {
+      "n": 133,
+      "n_normal": 45,
+      "n_damaged": 88,
+      "auroc": 0.9924242424242424,
+      "precision": 1.0,
+      "recall": 0.7159090909090909,
+      "f1": 0.8344370860927153,
+      "fpr": 0.0,
+      "tp": 63,
+      "fp": 0,
+      "tn": 45,
+      "fn": 25
+    },
+    "strict_e2e_unseen_S03_S07_S11": {
+      "n": 72,
+      "n_normal": 45,
+      "n_damaged": 27,
+      "auroc": 0.9851851851851852,
+      "precision": 1.0,
+      "recall": 0.6296296296296297,
+      "f1": 0.7727272727272727,
+      "fpr": 0.0,
+      "tp": 17,
+      "fp": 0,
+      "tn": 45,
+      "fn": 10
+    },
+    "by_session": {
+      "S03": {
+        "n": 32,
+        "n_normal": 32,
+        "n_damaged": 0,
+        "auroc": null,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "fpr": 0.0,
+        "tp": 0,
+        "fp": 0,
+        "tn": 32,
+        "fn": 0
+      },
+      "S07": {
+        "n": 13,
+        "n_normal": 13,
+        "n_damaged": 0,
+        "auroc": null,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "fpr": 0.0,
+        "tp": 0,
+        "fp": 0,
+        "tn": 13,
+        "fn": 0
+      },
+      "S09": {
+        "n": 61,
+        "n_normal": 0,
+        "n_damaged": 61,
+        "auroc": null,
+        "precision": 1.0,
+        "recall": 0.7540983606557377,
+        "f1": 0.8598130841121495,
+        "fpr": 0.0,
+        "tp": 46,
+        "fp": 0,
+        "tn": 0,
+        "fn": 15
+      },
+      "S11": {
+        "n": 27,
+        "n_normal": 0,
+        "n_damaged": 27,
+        "auroc": null,
+        "precision": 1.0,
+        "recall": 0.6296296296296297,
+        "f1": 0.7727272727272727,
+        "fpr": 0.0,
+        "tp": 17,
+        "fp": 0,
+        "tn": 0,
+        "fn": 10
+      }
+    }
+  },
+  "size_comparison": {
+    "size_3x2_normal_only": {
+      "auroc": null,
+      "recall": null,
+      "f1": null,
+      "note": "0 damaged samples; normal-only FPR/score stats only",
+      "val/good": {
+        "n": 31,
+        "mean": 57.17115759080456,
+        "median": 57.71599197387695,
+        "p95": 65.3210678100586,
+        "max": 66.63018798828125,
+        "fpr_at_shared_provisional_thr": 0.3225806451612903
+      },
+      "test/good": {
+        "n": 13,
+        "mean": 54.69656049288236,
+        "median": 53.630767822265625,
+        "p95": 62.3354148864746,
+        "max": 66.11099243164062,
+        "fpr_at_shared_provisional_thr": 0.07692307692307693
+      }
+    },
+    "size_6x3_normal_only": {
+      "auroc": null,
+      "recall": null,
+      "f1": null,
+      "note": "0 damaged samples; normal-only FPR/score stats only",
+      "test/good": {
+        "n": 32,
+        "mean": 57.816643595695496,
+        "median": 57.7039852142334,
+        "p95": 70.04780883789063,
+        "max": 70.94805145263672,
+        "fpr_at_shared_provisional_thr": 0.21875
+      }
+    },
+    "size_4x4_leaky_diagnostic": {
+      "warning": "LEAKY_WITHIN_SESSION_DIAGNOSTIC (S08 temporal split; upper-bound only; NEVER use for primary threshold)",
+      "test_auroc": 0.8130165289256198,
+      "test_at_shared_provisional_thr": {
+        "n": 99,
+        "n_normal": 11,
+        "n_damaged": 88,
+        "auroc": 0.8130165289256198,
+        "precision": 0.9518072289156626,
+        "recall": 0.8977272727272727,
+        "f1": 0.9239766081871345,
+        "fpr": 0.36363636363636365,
+        "tp": 79,
+        "fp": 4,
+        "tn": 7,
+        "fn": 9
+      }
+    }
+  }
+}

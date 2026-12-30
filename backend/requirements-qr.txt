@@ -1,0 +1,4 @@
+-r requirements.txt
+opencv-python-headless==5.1.0.95
+PyMuPDF==1.26.7
+zxing-cpp==3.2.2

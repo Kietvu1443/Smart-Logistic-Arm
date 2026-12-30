@@ -1,8 +1,8 @@
-"""Kịch bản an toàn cho firmware/arm_control.
+"""Kịch bản an toàn cho firmware/old/arm_control.
 
 Chạy trên 2 backend:
 - "py": tools/arm_sim.py (bản dịch Python của arm_logic.cpp), luôn chạy.
-- "cpp": firmware/arm_control/src/arm_logic.cpp thật, biên dịch cùng test/host_sim.cpp bằng g++/clang++
+- "cpp": firmware/old/arm_control/src/arm_logic.cpp thật, biên dịch cùng test/host_sim.cpp bằng g++/clang++
   (hoặc `python -m ziglang c++`). Bỏ qua nếu máy không có trình biên dịch C++ cho host.
 test_backends_identical so sánh từng dòng in ra của hai bản để bắt lệch khi sửa một bên.
 """
@@ -16,7 +16,7 @@ import pytest
 from tools.arm_sim import MockFirmware, ticks_from_us
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FW = os.path.join(ROOT, "firmware", "arm_control")
+FW = os.path.join(ROOT, "firmware", "old", "arm_control")
 
 
 def _compiler():

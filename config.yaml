@@ -5,7 +5,7 @@ zones:            # toạ độ thả (mm) trong hệ toạ độ của cánh ta
   C: {x: 200, y: -100}
   REJECT: {x: 0, y: 200}
 
-origin_to_zone: {HN: A, HCM: B, DN: C}   # nơi gửi -> vùng
+origin_to_zone: {HN: A, HCM: B, DN: C}   # nơi đến -> vùng thả
 
 thresholds:
   max_weight_kg: 2.0     # TODO: đặt tải trọng thật của cánh tay (hiện là giá trị tạm)
@@ -20,5 +20,8 @@ coords:   # shortcut: tuyến tính; nếu camera nghiêng hãy nâng cấp lên
 
 serial: {port: COM5, baud: 115200}
 backend: {url: "http://localhost:8000", poll_interval_s: 1.0}
+inspection:
+  api_base_url: "http://127.0.0.1:8000/api/v1"
+  qr_hostname: "kiloarm.qd.je"
 yolo: {weights: models/best.pt, device: auto, half: true}   # device: auto|cpu|cuda:0; half chỉ có tác dụng trên cuda
 camera: {source: dataset/raw/box}   # thư mục ảnh (sim) hoặc số webcam, vd 0

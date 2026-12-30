@@ -1,6 +1,6 @@
 # Project instructions
 
-Smart-Logistic-Arm "brain": YOLO finds parcels → QR picks the drop zone → fuzzy logic rates risk/grip → FSM runs the cycle → commands go to an ESP32-S3 over serial and state is reported to a REST backend. README.md (Vietnamese) holds the full config, serial and REST protocol details. ESP32 firmware and backend are not in this repo; nothing has been verified on real hardware or a trained model.
+Smart-Logistic-Arm "brain": YOLO finds parcels → QR picks the drop zone → fuzzy logic rates risk/grip → FSM runs the cycle → commands go to an ESP32-S3 over serial and state is reported to a REST backend. README.md (Vietnamese) holds the full config, serial and REST protocol details. ESP32 firmware is in `firmware/` and the FastAPI/PostgreSQL backend is in `backend/`. Offline tests do not verify the physical arm; `.codex/ACTIVE_PLAN.md` records what has been checked on hardware.
 
 ## Commands
 - Install: `pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121` first (otherwise ultralytics pulls CPU torch), then `pip install -r requirements.txt`.
@@ -8,6 +8,15 @@ Smart-Logistic-Arm "brain": YOLO finds parcels → QR picks the drop zone → fu
 - Run sim (image-folder camera, mock scale/ESP32, no backend): `python main.py --sim [--show]`. Needs `models/best.pt` or it exits. `--show` opens a cv2 debug overlay (q quits). Real run: `python main.py`.
 - Train: `python train.py` (YOLOv8n → `models/best.pt`); Colab path: `python tools/pack_dataset.py` then `colab/train_yolo_colab_boxes.ipynb`.
 - Dataset tools (Tkinter GUIs): `python tools/capture_gui.py`, `python -m tools.label_gui`.
+
+## Graphify (development only)
+
+- From the repo root, query the existing graph before broad repository exploration. Use `graphify query "<question>" --budget <tokens>` with a focused question and a small budget. Use `graphify explain "<symbol>"`, `graphify path "<from>" "<to>" --undirected`, and `graphify affected "<symbol>"` for targeted navigation and impact analysis.
+- Verify every inferred relationship you rely on and every safety-critical relationship against the source. For safety-critical paths, trace the actual conditions and call sites and check the relevant tests.
+- Run `graphify update .` for local structural updates after major code milestones. Never run a full rebuild automatically. Run semantic document updates only when architectural documentation changes materially. Skip semantic extraction for minor documentation edits and get explicit user approval before spawning any Graphify semantic workers.
+- Prefer deterministic local processing over LLM calls. Avoid repeated help commands, large graph dumps, and redundant validation.
+- Keep `graphify-out/` local. Before building or sharing, review `.graphifyignore` and check the graph, report, HTML and cache for secrets, private paths, and captured data. Keep Git ignore rules enabled during extraction.
+- The initial Kilo-Arm build skipped `docs/So_do_chan_dau_noi_ARM.docx` because Office conversion was unavailable, and partially parsed the vendored `HX711.cpp`. Unresolved edge references and collapsed relationships can leave gaps in dependency paths.
 
 ## Architecture
 - `main.py` wires config + modules and loops `Brain.step()`. `--sim` swaps in `ImageFolderCamera`, `sim/mocks.py:MockESP32`, `MockScale`, no backend.

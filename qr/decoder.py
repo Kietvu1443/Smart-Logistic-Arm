@@ -1,10 +1,15 @@
-"""Đọc mã QR (OpenCV) và tra vùng thả. Payload: 'P001|HN' = mã kiện | nơi gửi."""
+"""Đọc mã QR (OpenCV) và tra vùng thả. Payload: 'P001|HN' = mã kiện | nơi đến."""
 import cv2
+
+
+def decode_qr_with_bounds(frame):
+    text, corners, _ = cv2.QRCodeDetector().detectAndDecode(frame)
+    return text, corners
 
 
 def decode_qr(frame):
     """Trả về chuỗi trong QR, hoặc '' nếu không đọc được."""
-    text, _, _ = cv2.QRCodeDetector().detectAndDecode(frame)
+    text, _ = decode_qr_with_bounds(frame)
     return text
 
 
@@ -17,5 +22,5 @@ def parse_payload(text):
 
 
 def zone_for_origin(origin, origin_to_zone):
-    """Nơi gửi không có trong bảng -> None (tính là lỗi QR)."""
+    """Nơi đến không có trong bảng -> None (tính là lỗi QR)."""
     return origin_to_zone.get(origin)

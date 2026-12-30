@@ -1,0 +1,47 @@
+/* Design tokens dùng chung (Light / Dark Glass): ứng dụng chính + trang Điều khiển (Armature) */
+:root{
+  color-scheme:light;
+  --bg-a:#f8f9fa;--bg-b:#eceff2;--bg-c:#dfe3e8;
+  --ink:#1b1d22;--tx:#1b1d22;--mut:#5d6672;--soft:#46505c;
+  --glass:rgba(255,255,255,.62);--glass-hi:rgba(255,255,255,.82);--glass-lo:rgba(255,255,255,.42);
+  --panel:rgba(255,255,255,.92);
+  --edge:rgba(255,255,255,.9);--hair:rgba(27,29,34,.08);--fill:rgba(27,29,34,.055);
+  --blur:20px;
+  --sh1:0 1px 2px rgba(20,24,32,.05),0 8px 20px rgba(20,24,32,.07);
+  --sh2:0 2px 4px rgba(20,24,32,.05),0 16px 36px rgba(20,24,32,.10);
+  --sh3:0 4px 8px rgba(20,24,32,.06),0 28px 60px rgba(20,24,32,.17);
+  --sh=var(--sh1);
+  --inset:inset 0 1px 0 rgba(255,255,255,.95);
+  --acc:#ef9f27;--acc-soft:rgba(239,159,39,.16);--acc-ring:rgba(239,159,39,.6);
+  --ok:#17a05d;--ok-bg:#e3f6ec;--ok-tx:#0f7d47;
+  --no:#d93a3a;--no-bg:#fde8e8;--no-tx:#b32626;
+  --wait-bg:#eef1f5;--wait-tx:#5d6672;
+  --run-bg:#e2edff;--run-tx:#1648a8;
+  --hold-bg:#fff4d6;--hold-tx:#8a6200;
+  --nav-on-bg:#1b1d22;--nav-on-tx:#fff;
+  --dock:rgba(27,29,34,.9);--dock-tx:#fff;
+  --scrim:rgba(8,20,36,.42);
+  --glow-1:rgba(239,159,39,.17);--glow-2:rgba(29,95,209,.12);--glow-3:rgba(23,160,93,.10);--glow-c:rgba(255,255,255,.95);
+}
+[data-theme="dark"]{
+  color-scheme:dark;
+  --bg-a:#070b14;--bg-b:#0b1220;--bg-c:#101b30;
+  --ink:#eef3fc;--tx:#eef3fc;--mut:#9aa7bd;--soft:#bcc7da;
+  --glass:rgba(22,32,52,.58);--glass-hi:rgba(34,48,78,.78);--glass-lo:rgba(18,27,44,.42);
+  --panel:rgba(13,21,37,.93);
+  --edge:rgba(150,185,255,.18);--hair:rgba(255,255,255,.09);--fill:rgba(255,255,255,.06);
+  --sh1:0 10px 26px rgba(0,0,0,.42);
+  --sh2:0 18px 44px rgba(0,0,0,.5),0 0 0 1px rgba(90,150,255,.05);
+  --sh3:0 30px 70px rgba(0,0,0,.62),0 0 44px rgba(60,140,255,.10);
+  --inset:inset 0 1px 0 rgba(160,200,255,.13);
+  --acc:#ffa63d;--acc-soft:rgba(255,166,61,.18);--acc-ring:rgba(255,166,61,.72);
+  --ok-bg:rgba(23,160,93,.2);--ok-tx:#5fe3a2;
+  --no-bg:rgba(240,70,70,.2);--no-tx:#ff9393;
+  --wait-bg:rgba(255,255,255,.08);--wait-tx:#a9b5ca;
+  --run-bg:rgba(60,140,255,.2);--run-tx:#93c4ff;
+  --hold-bg:rgba(255,190,60,.18);--hold-tx:#ffd27a;
+  --nav-on-bg:rgba(80,150,255,.24);--nav-on-tx:#fff;
+  --dock:rgba(28,46,82,.86);
+  --scrim:rgba(2,6,14,.62);
+  --glow-1:rgba(255,150,40,.15);--glow-2:rgba(40,130,255,.24);--glow-3:rgba(0,220,220,.13);--glow-c:rgba(70,120,220,.17);
+}

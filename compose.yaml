@@ -1,0 +1,42 @@
+name: kilo-arm-m1
+
+x-postgres: &postgres
+  image: postgres:17
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d $${POSTGRES_DB}"]
+    interval: 2s
+    timeout: 3s
+    retries: 30
+
+x-postgres-environment: &postgres-environment
+  POSTGRES_PASSWORD: ${KILO_DB_BOOTSTRAP_PASSWORD:?Set a local bootstrap password}
+  KILO_DB_MIGRATION_PASSWORD: ${KILO_DB_MIGRATION_PASSWORD:?Set a local migration password}
+  KILO_DB_RUNTIME_PASSWORD: ${KILO_DB_RUNTIME_PASSWORD:?Set a local runtime password}
+
+services:
+  postgres:
+    <<: *postgres
+    environment:
+      <<: *postgres-environment
+      POSTGRES_DB: kilo_arm_dev
+    ports:
+      - "127.0.0.1:${KILO_DB_PORT:-55432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/db/init.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+
+  postgres-test:
+    <<: *postgres
+    profiles: [test]
+    environment:
+      <<: *postgres-environment
+      POSTGRES_DB: kilo_arm_test
+    ports:
+      - "127.0.0.1:${KILO_DB_TEST_PORT:-55433}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes:
+      - ./backend/db/init.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+
+volumes:
+  postgres_data:

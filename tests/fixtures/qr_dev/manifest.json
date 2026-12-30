@@ -1,0 +1,1424 @@
+{
+  "split": "dev",
+  "seed": 3001,
+  "frozen": false,
+  "hostname": "kiloarm.qd.je",
+  "origin_to_zone": {
+    "HN": "A",
+    "HCM": "B",
+    "DN": "C"
+  },
+  "total_images": 57,
+  "images": [
+    {
+      "id": "dev_001_clean_plain",
+      "filename": "dev_001_clean_plain.png",
+      "split": "dev",
+      "category": "clean",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00010",
+      "expected_public_id": "PKG-0000DEV00010",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 4,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 148,
+      "total_symbol_px_with_qz": 180,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "dev_002_clean_branded",
+      "filename": "dev_002_clean_branded.png",
+      "split": "dev",
+      "category": "clean",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00011",
+      "expected_public_id": "PKG-0000DEV00011",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 4,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 148,
+      "total_symbol_px_with_qz": 180,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "dev_003_clean_plain",
+      "filename": "dev_003_clean_plain.png",
+      "split": "dev",
+      "category": "clean",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00012",
+      "expected_public_id": "PKG-0000DEV00012",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "dev_004_clean_branded",
+      "filename": "dev_004_clean_branded.png",
+      "split": "dev",
+      "category": "clean",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00013",
+      "expected_public_id": "PKG-0000DEV00013",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "dev_005_clean_plain",
+      "filename": "dev_005_clean_plain.png",
+      "split": "dev",
+      "category": "clean",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00014",
+      "expected_public_id": "PKG-0000DEV00014",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 8,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 296,
+      "total_symbol_px_with_qz": 360,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "degradation_params": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "dev_006_clean_branded",
+      "filename": "dev_006_clean_branded.png",
+      "split": "dev",
+      "category": "clean",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00015",
+      "expected_public_id": "PKG-0000DEV00015",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 8,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 296,
+      "total_symbol_px_with_qz": 360,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "degradation_params": {
+        "kind": "none"
+      }
+    },
+    {
+      "id": "dev_007_clean_plain",
+      "filename": "dev_007_clean_plain.png",
+      "split": "dev",
+      "category": "clean",
+      "expected_status": "VALID_QR",
+      "expected_payload": "D001|HN",
+      "expected_public_id": null,
+      "expected_legacy": {
+        "parcel_id": "D001",
+        "origin": "HN",
+        "zone": "A"
+      },
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 6,
+      "qr_version": 1,
+      "modules_count": 21,
+      "symbol_px": 126,
+      "total_symbol_px_with_qz": 174,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "kind": "none",
+        "legacy": true
+      }
+    },
+    {
+      "id": "dev_008_clean_branded",
+      "filename": "dev_008_clean_branded.png",
+      "split": "dev",
+      "category": "clean",
+      "expected_status": "VALID_QR",
+      "expected_payload": "D002|HN",
+      "expected_public_id": null,
+      "expected_legacy": {
+        "parcel_id": "D002",
+        "origin": "HN",
+        "zone": "A"
+      },
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 6,
+      "qr_version": 3,
+      "modules_count": 29,
+      "symbol_px": 174,
+      "total_symbol_px_with_qz": 222,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "kind": "none",
+        "legacy": true
+      }
+    },
+    {
+      "id": "dev_009_gaussian_blur_plain",
+      "filename": "dev_009_gaussian_blur_plain.png",
+      "split": "dev",
+      "category": "gaussian_blur",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00020",
+      "expected_public_id": "PKG-0000DEV00020",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ksize": 5,
+        "sigma": 1.2
+      }
+    },
+    {
+      "id": "dev_010_gaussian_blur_branded",
+      "filename": "dev_010_gaussian_blur_branded.png",
+      "split": "dev",
+      "category": "gaussian_blur",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00021",
+      "expected_public_id": "PKG-0000DEV00021",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ksize": 5,
+        "sigma": 1.2
+      }
+    },
+    {
+      "id": "dev_011_gaussian_blur_plain",
+      "filename": "dev_011_gaussian_blur_plain.png",
+      "split": "dev",
+      "category": "gaussian_blur",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00022",
+      "expected_public_id": "PKG-0000DEV00022",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ksize": 7,
+        "sigma": 1.6
+      }
+    },
+    {
+      "id": "dev_012_gaussian_blur_branded",
+      "filename": "dev_012_gaussian_blur_branded.png",
+      "split": "dev",
+      "category": "gaussian_blur",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00023",
+      "expected_public_id": "PKG-0000DEV00023",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ksize": 7,
+        "sigma": 1.6
+      }
+    },
+    {
+      "id": "dev_013_motion_blur_plain",
+      "filename": "dev_013_motion_blur_plain.png",
+      "split": "dev",
+      "category": "motion_blur",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00030",
+      "expected_public_id": "PKG-0000DEV00030",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "length": 7,
+        "angle_deg": 0.0
+      }
+    },
+    {
+      "id": "dev_014_motion_blur_branded",
+      "filename": "dev_014_motion_blur_branded.png",
+      "split": "dev",
+      "category": "motion_blur",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00031",
+      "expected_public_id": "PKG-0000DEV00031",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "length": 7,
+        "angle_deg": 0.0
+      }
+    },
+    {
+      "id": "dev_015_motion_blur_plain",
+      "filename": "dev_015_motion_blur_plain.png",
+      "split": "dev",
+      "category": "motion_blur",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00032",
+      "expected_public_id": "PKG-0000DEV00032",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "length": 11,
+        "angle_deg": 25.0
+      }
+    },
+    {
+      "id": "dev_016_motion_blur_branded",
+      "filename": "dev_016_motion_blur_branded.png",
+      "split": "dev",
+      "category": "motion_blur",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00033",
+      "expected_public_id": "PKG-0000DEV00033",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "length": 11,
+        "angle_deg": 25.0
+      }
+    },
+    {
+      "id": "dev_017_low_contrast_plain",
+      "filename": "dev_017_low_contrast_plain.png",
+      "split": "dev",
+      "category": "low_contrast",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00040",
+      "expected_public_id": "PKG-0000DEV00040",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "alpha": 0.28,
+        "beta": 120.0
+      }
+    },
+    {
+      "id": "dev_018_low_contrast_branded",
+      "filename": "dev_018_low_contrast_branded.png",
+      "split": "dev",
+      "category": "low_contrast",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00041",
+      "expected_public_id": "PKG-0000DEV00041",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "alpha": 0.28,
+        "beta": 120.0
+      }
+    },
+    {
+      "id": "dev_019_low_contrast_plain",
+      "filename": "dev_019_low_contrast_plain.png",
+      "split": "dev",
+      "category": "low_contrast",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00042",
+      "expected_public_id": "PKG-0000DEV00042",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "alpha": 0.2,
+        "beta": 145.0
+      }
+    },
+    {
+      "id": "dev_020_low_contrast_branded",
+      "filename": "dev_020_low_contrast_branded.png",
+      "split": "dev",
+      "category": "low_contrast",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00043",
+      "expected_public_id": "PKG-0000DEV00043",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "alpha": 0.2,
+        "beta": 145.0
+      }
+    },
+    {
+      "id": "dev_021_uneven_illumination_plain",
+      "filename": "dev_021_uneven_illumination_plain.png",
+      "split": "dev",
+      "category": "uneven_illumination",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00050",
+      "expected_public_id": "PKG-0000DEV00050",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "angle_deg": 20.0,
+        "shadow_min": 0.25,
+        "glare": 85.0
+      }
+    },
+    {
+      "id": "dev_022_uneven_illumination_branded",
+      "filename": "dev_022_uneven_illumination_branded.png",
+      "split": "dev",
+      "category": "uneven_illumination",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00051",
+      "expected_public_id": "PKG-0000DEV00051",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "angle_deg": 20.0,
+        "shadow_min": 0.25,
+        "glare": 85.0
+      }
+    },
+    {
+      "id": "dev_023_uneven_illumination_plain",
+      "filename": "dev_023_uneven_illumination_plain.png",
+      "split": "dev",
+      "category": "uneven_illumination",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00052",
+      "expected_public_id": "PKG-0000DEV00052",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "angle_deg": -35.0,
+        "shadow_min": 0.2,
+        "glare": 110.0
+      }
+    },
+    {
+      "id": "dev_024_uneven_illumination_branded",
+      "filename": "dev_024_uneven_illumination_branded.png",
+      "split": "dev",
+      "category": "uneven_illumination",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00053",
+      "expected_public_id": "PKG-0000DEV00053",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "angle_deg": -35.0,
+        "shadow_min": 0.2,
+        "glare": 110.0
+      }
+    },
+    {
+      "id": "dev_025_rotation_plain",
+      "filename": "dev_025_rotation_plain.png",
+      "split": "dev",
+      "category": "rotation",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00060",
+      "expected_public_id": "PKG-0000DEV00060",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "angle_deg": 15.0
+      }
+    },
+    {
+      "id": "dev_026_rotation_branded",
+      "filename": "dev_026_rotation_branded.png",
+      "split": "dev",
+      "category": "rotation",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00061",
+      "expected_public_id": "PKG-0000DEV00061",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "angle_deg": 15.0
+      }
+    },
+    {
+      "id": "dev_027_rotation_plain",
+      "filename": "dev_027_rotation_plain.png",
+      "split": "dev",
+      "category": "rotation",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00062",
+      "expected_public_id": "PKG-0000DEV00062",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "angle_deg": 30.0
+      }
+    },
+    {
+      "id": "dev_028_rotation_branded",
+      "filename": "dev_028_rotation_branded.png",
+      "split": "dev",
+      "category": "rotation",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00063",
+      "expected_public_id": "PKG-0000DEV00063",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "angle_deg": 30.0
+      }
+    },
+    {
+      "id": "dev_029_rotation_plain",
+      "filename": "dev_029_rotation_plain.png",
+      "split": "dev",
+      "category": "rotation",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00064",
+      "expected_public_id": "PKG-0000DEV00064",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "angle_deg": 45.0
+      }
+    },
+    {
+      "id": "dev_030_rotation_branded",
+      "filename": "dev_030_rotation_branded.png",
+      "split": "dev",
+      "category": "rotation",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00065",
+      "expected_public_id": "PKG-0000DEV00065",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "angle_deg": 45.0
+      }
+    },
+    {
+      "id": "dev_031_perspective_plain",
+      "filename": "dev_031_perspective_plain.png",
+      "split": "dev",
+      "category": "perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00070",
+      "expected_public_id": "PKG-0000DEV00070",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "tilt_frac": 0.12,
+        "direction": "top"
+      }
+    },
+    {
+      "id": "dev_032_perspective_branded",
+      "filename": "dev_032_perspective_branded.png",
+      "split": "dev",
+      "category": "perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00071",
+      "expected_public_id": "PKG-0000DEV00071",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "tilt_frac": 0.12,
+        "direction": "top"
+      }
+    },
+    {
+      "id": "dev_033_perspective_plain",
+      "filename": "dev_033_perspective_plain.png",
+      "split": "dev",
+      "category": "perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00072",
+      "expected_public_id": "PKG-0000DEV00072",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "tilt_frac": 0.18,
+        "direction": "bottom"
+      }
+    },
+    {
+      "id": "dev_034_perspective_branded",
+      "filename": "dev_034_perspective_branded.png",
+      "split": "dev",
+      "category": "perspective",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00073",
+      "expected_public_id": "PKG-0000DEV00073",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "tilt_frac": 0.18,
+        "direction": "bottom"
+      }
+    },
+    {
+      "id": "dev_035_small_qr_ppm_plain",
+      "filename": "dev_035_small_qr_ppm_plain.png",
+      "split": "dev",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "D010|HN",
+      "expected_public_id": null,
+      "expected_legacy": {
+        "parcel_id": "D010",
+        "origin": "HN",
+        "zone": "A"
+      },
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 1,
+      "qr_version": 1,
+      "modules_count": 21,
+      "symbol_px": 21,
+      "total_symbol_px_with_qz": 29,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 1
+      }
+    },
+    {
+      "id": "dev_036_small_qr_ppm_branded",
+      "filename": "dev_036_small_qr_ppm_branded.png",
+      "split": "dev",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "D015|HCM",
+      "expected_public_id": null,
+      "expected_legacy": {
+        "parcel_id": "D015",
+        "origin": "HCM",
+        "zone": "B"
+      },
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 1,
+      "qr_version": 3,
+      "modules_count": 29,
+      "symbol_px": 29,
+      "total_symbol_px_with_qz": 37,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 1
+      }
+    },
+    {
+      "id": "dev_037_small_qr_ppm_plain",
+      "filename": "dev_037_small_qr_ppm_plain.png",
+      "split": "dev",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00082",
+      "expected_public_id": "PKG-0000DEV00082",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 2,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 74,
+      "total_symbol_px_with_qz": 90,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ppm": 2
+      }
+    },
+    {
+      "id": "dev_038_small_qr_ppm_branded",
+      "filename": "dev_038_small_qr_ppm_branded.png",
+      "split": "dev",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00083",
+      "expected_public_id": "PKG-0000DEV00083",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 2,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 74,
+      "total_symbol_px_with_qz": 90,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ppm": 2
+      }
+    },
+    {
+      "id": "dev_039_small_qr_ppm_plain",
+      "filename": "dev_039_small_qr_ppm_plain.png",
+      "split": "dev",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00084",
+      "expected_public_id": "PKG-0000DEV00084",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "degradation_params": {
+        "ppm": 3
+      }
+    },
+    {
+      "id": "dev_040_small_qr_ppm_branded",
+      "filename": "dev_040_small_qr_ppm_branded.png",
+      "split": "dev",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00085",
+      "expected_public_id": "PKG-0000DEV00085",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 3,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 111,
+      "total_symbol_px_with_qz": 135,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "degradation_params": {
+        "ppm": 3
+      }
+    },
+    {
+      "id": "dev_041_small_qr_ppm_plain",
+      "filename": "dev_041_small_qr_ppm_plain.png",
+      "split": "dev",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00086",
+      "expected_public_id": "PKG-0000DEV00086",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 4,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 148,
+      "total_symbol_px_with_qz": 180,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 4
+      }
+    },
+    {
+      "id": "dev_042_small_qr_ppm_branded",
+      "filename": "dev_042_small_qr_ppm_branded.png",
+      "split": "dev",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00087",
+      "expected_public_id": "PKG-0000DEV00087",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 4,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 148,
+      "total_symbol_px_with_qz": 180,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "ppm": 4
+      }
+    },
+    {
+      "id": "dev_043_small_qr_ppm_plain",
+      "filename": "dev_043_small_qr_ppm_plain.png",
+      "split": "dev",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00088",
+      "expected_public_id": "PKG-0000DEV00088",
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ppm": 6
+      }
+    },
+    {
+      "id": "dev_044_small_qr_ppm_branded",
+      "filename": "dev_044_small_qr_ppm_branded.png",
+      "split": "dev",
+      "category": "small_qr_ppm",
+      "expected_status": "VALID_QR",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000DEV00089",
+      "expected_public_id": "PKG-0000DEV00089",
+      "expected_legacy": null,
+      "branded": true,
+      "logo_modules": 7,
+      "ppm": 6,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 222,
+      "total_symbol_px_with_qz": 270,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "ppm": 6
+      }
+    },
+    {
+      "id": "dev_045_negative_plain",
+      "filename": "dev_045_negative_plain.png",
+      "split": "dev",
+      "category": "negative",
+      "expected_status": "QR_NOT_FOUND",
+      "expected_payload": null,
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 0,
+      "qr_version": 0,
+      "modules_count": 0,
+      "symbol_px": 0,
+      "total_symbol_px_with_qz": 0,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "kind": "blank_white"
+      }
+    },
+    {
+      "id": "dev_046_negative_plain",
+      "filename": "dev_046_negative_plain.png",
+      "split": "dev",
+      "category": "negative",
+      "expected_status": "QR_NOT_FOUND",
+      "expected_payload": null,
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 0,
+      "qr_version": 0,
+      "modules_count": 0,
+      "symbol_px": 0,
+      "total_symbol_px_with_qz": 0,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "kind": "cardboard_noise"
+      }
+    },
+    {
+      "id": "dev_047_negative_plain",
+      "filename": "dev_047_negative_plain.png",
+      "split": "dev",
+      "category": "negative",
+      "expected_status": "QR_NOT_FOUND",
+      "expected_payload": null,
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 0,
+      "qr_version": 0,
+      "modules_count": 0,
+      "symbol_px": 0,
+      "total_symbol_px_with_qz": 0,
+      "resolution": [
+        1920,
+        1080
+      ],
+      "degradation_params": {
+        "kind": "finder_distractor"
+      }
+    },
+    {
+      "id": "dev_048_negative_plain",
+      "filename": "dev_048_negative_plain.png",
+      "split": "dev",
+      "category": "negative",
+      "expected_status": "QR_NOT_FOUND",
+      "expected_payload": null,
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 0,
+      "qr_version": 0,
+      "modules_count": 0,
+      "symbol_px": 0,
+      "total_symbol_px_with_qz": 0,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "kind": "parcel_no_qr"
+      }
+    },
+    {
+      "id": "dev_049_malformed_plain",
+      "filename": "dev_049_malformed_plain.png",
+      "split": "dev",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "https://evil.example/p/PKG-0000DEV00991",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "reason": "wrong_host"
+      }
+    },
+    {
+      "id": "dev_050_malformed_plain",
+      "filename": "dev_050_malformed_plain.png",
+      "split": "dev",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "http://kiloarm.qd.je/p/PKG-0000DEV00992",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "reason": "http_scheme"
+      }
+    },
+    {
+      "id": "dev_051_malformed_plain",
+      "filename": "dev_051_malformed_plain.png",
+      "split": "dev",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-0000ILOU0099",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 5,
+      "modules_count": 37,
+      "symbol_px": 185,
+      "total_symbol_px_with_qz": 225,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "reason": "forbidden_crockford"
+      }
+    },
+    {
+      "id": "dev_052_malformed_plain",
+      "filename": "dev_052_malformed_plain.png",
+      "split": "dev",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "https://kiloarm.qd.je/p/PKG-12345",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 4,
+      "modules_count": 33,
+      "symbol_px": 165,
+      "total_symbol_px_with_qz": 205,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "reason": "wrong_length"
+      }
+    },
+    {
+      "id": "dev_053_malformed_plain",
+      "filename": "dev_053_malformed_plain.png",
+      "split": "dev",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "P001",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 1,
+      "modules_count": 21,
+      "symbol_px": 105,
+      "total_symbol_px_with_qz": 145,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "reason": "broken_legacy_no_pipe"
+      }
+    },
+    {
+      "id": "dev_054_malformed_plain",
+      "filename": "dev_054_malformed_plain.png",
+      "split": "dev",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "a|b|c",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 1,
+      "modules_count": 21,
+      "symbol_px": 105,
+      "total_symbol_px_with_qz": 145,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "reason": "broken_legacy_multi_pipe"
+      }
+    },
+    {
+      "id": "dev_055_malformed_plain",
+      "filename": "dev_055_malformed_plain.png",
+      "split": "dev",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "|HN",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 1,
+      "modules_count": 21,
+      "symbol_px": 105,
+      "total_symbol_px_with_qz": 145,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "reason": "broken_legacy_empty_id"
+      }
+    },
+    {
+      "id": "dev_056_malformed_plain",
+      "filename": "dev_056_malformed_plain.png",
+      "split": "dev",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "P001|XX",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 1,
+      "modules_count": 21,
+      "symbol_px": 105,
+      "total_symbol_px_with_qz": 145,
+      "resolution": [
+        1280,
+        720
+      ],
+      "degradation_params": {
+        "reason": "unknown_origin"
+      }
+    },
+    {
+      "id": "dev_057_malformed_plain",
+      "filename": "dev_057_malformed_plain.png",
+      "split": "dev",
+      "category": "malformed",
+      "expected_status": "INVALID_PAYLOAD",
+      "expected_payload": "NOT_A_PARCEL",
+      "expected_public_id": null,
+      "expected_legacy": null,
+      "branded": false,
+      "logo_modules": 0,
+      "ppm": 5,
+      "qr_version": 2,
+      "modules_count": 25,
+      "symbol_px": 125,
+      "total_symbol_px_with_qz": 165,
+      "resolution": [
+        640,
+        480
+      ],
+      "degradation_params": {
+        "reason": "plain_text"
+      }
+    }
+  ]
+}
